@@ -32,6 +32,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     label: '经营',
     items: [
       { label: '今日 Agent', path: '/app/today' },
+      { label: '出海验证', path: '/app/validation' },
       { label: '商品库', path: '/app/products' },
       { label: 'Listing 中心', path: '/app/catalog' },
       { label: '仪表盘', path: '/app/dashboard' },
@@ -45,6 +46,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
       { label: '营销 Agent', path: '/app/marketing-agent' },
       { label: '图片工作台', path: '/app/images' },
       { label: '视频工作台', path: '/app/videos' },
+      { label: '投放中心', path: '/app/advertising' },
       { label: '素材中心', path: '/app/assets' },
     ],
   },
@@ -53,6 +55,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     label: '运营',
     items: [
       { label: '运营监控', path: '/app/operations' },
+      { label: '营销决策', path: '/app/marketing' },
       { label: '店铺与渠道', path: '/app/stores' },
     ],
   },
@@ -85,6 +88,11 @@ const HEADER_CONTEXTS: Record<string, HeaderContext> = {
     title: '商品库',
     description: '来源商品、价格与商品资料',
   },
+  '/app/validation': {
+    group: '经营',
+    title: '出海验证',
+    description: '用最低成本验证产品是否值得继续出海',
+  },
   '/app/catalog': {
     group: '经营',
     title: 'Listing 中心',
@@ -115,6 +123,11 @@ const HEADER_CONTEXTS: Record<string, HeaderContext> = {
     title: '视频工作台',
     description: '营销成片与单镜头生成',
   },
+  '/app/advertising': {
+    group: 'AI 创作',
+    title: '投放中心',
+    description: 'Meta 与 YouTube 广告账户、预算和投放草稿',
+  },
   '/app/assets': {
     group: 'AI 创作',
     title: '素材中心',
@@ -124,6 +137,11 @@ const HEADER_CONTEXTS: Record<string, HeaderContext> = {
     group: '运营',
     title: '运营监控',
     description: 'SKU、库存与经营风险',
+  },
+  '/app/marketing': {
+    group: '运营',
+    title: '营销决策',
+    description: '跨渠道营销效果、数据健康与下一步决策',
   },
   '/app/activity': {
     group: '运营',

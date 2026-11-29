@@ -20,6 +20,7 @@ import {
   Save,
   X,
   PlayCircle,
+  ScanSearch,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -289,10 +290,19 @@ export default function ProductDetailPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-      {/* 返回按钮 */}
-      <Button variant="ghost" size="sm" onClick={() => navigate('/app/products')}>
-        <ArrowLeft className="h-4 w-4 mr-1" /> 返回商品列表
-      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button variant="ghost" size="sm" onClick={() => navigate('/app/products')}>
+          <ArrowLeft className="h-4 w-4 mr-1" /> 返回商品列表
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => navigate(`/app/validation?product_id=${product.id}`)}
+        >
+          <ScanSearch className="mr-1 h-4 w-4" />
+          验证市场
+        </Button>
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* 左：商品信息 */}

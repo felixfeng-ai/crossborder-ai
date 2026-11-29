@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Check,
   Captions,
@@ -978,6 +978,18 @@ export function MarketingVideoPreview({
             <Download className="mr-2 h-4 w-4" />
             下载 MP4
           </Button>
+           <div className="grid grid-cols-2 gap-2">
+             <Button variant="outline" size="sm" asChild>
+               <Link to={`/app/advertising?channel=meta&project=${project.id}`}>
+                 投放 Meta
+               </Link>
+             </Button>
+             <Button variant="outline" size="sm" asChild>
+               <Link to={`/app/advertising?channel=youtube&project=${project.id}`}>
+                 投放 YouTube
+               </Link>
+             </Button>
+           </div>
           {project.subtitle_url && (
             <Button
               variant="outline"

@@ -4,6 +4,165 @@
 
 # Web 发布记录
 
+## v1.4.5 - 2026-11-30
+
+### 交付主题
+
+新增 P0 营销决策中心，把单活动效果快照汇总为跨活动、跨渠道营销事实，
+并生成可确认的放量、暂停、创意优化和继续观察建议。
+
+### 业务变化
+
+- 运营侧栏新增“营销决策”，路由 `/app/marketing`。
+- 页面以待处理决策为主角，展示建议、原因、置信度、花费、收入、ROAS 和 CVR。
+- 支持接受或暂不采用建议；本轮不会修改真实广告或自动扣费。
+- 新增营销效果汇总和数据健康，区分无数据、正常和过期状态。
+- 展示 Meta、TikTok 等渠道的花费、收入、ROAS、订单、曝光和点击。
+- 展示归因窗口、基础币种、时区、ROAS 止损线和最小样本口径。
+
+### 技术变化
+
+- 新增 `MarketingPerformanceDailyFact`、`MarketingDecisionRecommendation`
+  和 `MarketingReportingSettings` 模型。
+- 新增 `086_marketing_decision` 迁移。
+- 新增 `POST /api/v1/marketing/decisions/refresh`、
+  `GET /api/v1/marketing/overview`、`GET /api/v1/marketing/decisions`、
+  `PATCH /api/v1/marketing/decisions/{id}` 和报表设置接口。
+- 旧 `marketing_performance_snapshots` 可幂等归一化到统一事实表。
+- 规则引擎先检查样本门槛，再根据 ROAS、CVR、点击和订单生成决策。
+- 决策保存证据 JSON、严重度、置信度、确认人和确认时间。
+- 新增行为规格 `specs/marketing-decision-center/spec.md`。
+
+### 验证
+
+- 营销决策专项后端：`5 passed`。
+- 后端 P0 逻辑覆盖率：`94%`。
+- 前端营销决策规则覆盖率：`89.36%`。
+- 前端营销决策、导航专项：`10 passed`。
+- 营销决策、出海验证、投放中心和迁移门禁组合回归：`31 passed`。
+- 前端全量：`77 files / 257 tests passed`。
+- TypeScript、Vite 生产构建、设计源码 lint：通过。
+- 后端全量：`1174 passed / 6 failed / 4 skipped`。6 个失败均为
+  可独立复现的既有 Windows 临时文件路径和每日计划用例，与营销决策中心无关。
+- 真实浏览器：`1440 × 1000`、`390 × 844`；
+  手机页面与文档宽度均为 `390`，无横向溢出。
+- 已真实验证：两条旧快照汇总为 2 条营销事实、总收入 `$465`、
+  总花费 `$210`、ROAS `2.21×`，生成 1 条放量和 1 条止损建议，
+  接受建议后状态持久化。
+- 页面控制台错误数：`0`。
+- Alembic 唯一 head：`086_marketing_decision`。
+
+### 当前边界
+
+- P0 只使用已有活动效果快照、CSV 和手工录入数据。
+- 平台归因收入与店铺确认收入分别保存，尚未执行订单级去重。
+- 尚未自动修改广告预算、受众或暂停广告。
+- Google Ads / YouTube 自动效果回收和验证页转化事件仍属 P1。
+
+## v1.4.4 - 2026-11-30
+
+### 交付主题
+
+新增通用“出海验证”一级入口，用最低成本验证硬件、实体商品、软件或服务是否值得继续出海。
+
+### 业务变化
+
+- 经营侧栏在“今日 Agent”之后新增“出海验证”。
+- 用户可按商品类型、目标市场、价格、目标客户、验证假设、证据等级和测试预算创建实验。
+- 高客单硬件默认使用可退款预订，实体商品、美妆、软件和服务分别使用不同的承接动作。
+- 每个实验自动生成痛点场景、真实演示和使用结果三个创意方向。
+- 自动生成目标证据、必需素材、继续/调整/停止条件和测试预算停止线。
+- 商品详情新增“验证市场”，可直接带入当前商品创建实验。
+- 实验保存后可刷新读取，并显示历史实验和当前验证计划。
+
+### 技术变化
+
+- 新增 `MarketValidationExperiment` 模型和 `085_market_validation` 迁移。
+- 新增 `GET /api/v1/market-validations`、`POST /api/v1/market-validations`
+  和 `GET /api/v1/market-validations/{id}`。
+- 创建接口要求 `Idempotency-Key`，同键同内容返回原实验，同键不同内容返回 409。
+- 新增确定性验证计划生成器，不依赖外部模型即可生成商品类型化承接动作和停止条件。
+- 商品关联只接受当前用户、当前工作区商品；越权按不存在处理。
+- 新增 `/app/validation` 页面及经营组导航，商品详情通过
+  `/app/validation?product_id=...` 深链带入商品名称。
+- 新增中文产品方案 `出海机会验证产品方案.md` 和行为规格 `specs/market-validation/spec.md`。
+
+### 验证
+
+- 出海验证后端专项：`12 passed`，逻辑覆盖率 `88%`。
+- 投放中心与出海验证组合回归：`25 passed`。
+- 前端全量：`75 files / 251 tests passed`。
+- 前端验证规则覆盖率：`81.03%`。
+- TypeScript、Vite 生产构建、设计源码 lint：通过。
+- 真实浏览器：`1440 × 1000`、`390 × 844`；
+  `390` 宽度下页面与文档宽度均为 `390`，无横向溢出。
+- 已真实验证：商品详情“验证市场”深链带入、硬件 E3 可退款预订计划、三个创意方向、
+  停止条件、实验保存和刷新后读取。
+- Alembic 唯一 head：`085_market_validation`。
+- 后端全量首轮：`1168 passed / 7 failed / 4 skipped`。其中 1 个为本次迁移
+  revision 字符串超长，已改为 `085_market_validation` 并通过迁移门禁专项；
+  剩余 2 个既有每日计划用例和 4 个 Windows 临时文件路径用例可独立复现，
+  与出海验证无关。
+
+### 当前边界
+
+- 尚未生成公开验证落地页。
+- 尚未接入留资、预订、试用和付款转化事件。
+- 验证实验暂不自动创建真实 Meta / YouTube 广告。
+- 自动继续、调整或停止报告仍待效果数据链路完成后接入。
+
+## v1.4.3 - 2026-11-29
+
+### 交付主题
+
+新增 Meta 与 YouTube 广告投放中心、权限申请清单、预算与受众确认，以及可持久化
+且幂等的投放草稿链路。
+
+### 业务变化
+
+- AI 创作侧栏新增“投放中心”，同时提供 Meta 广告与 YouTube 广告两个入口。
+- 渠道页真实展示应用凭据、OAuth scope、业务验证、Developer Token 和广告账户条件。
+- 已完成营销视频旁新增“投放 Meta”和“投放 YouTube”，可直接进入投放中心并预选视频。
+- 投放草稿支持目标、市场、语言、视频、日预算、币种、投放天数、年龄和兴趣配置。
+- 用户必须分别确认预算与受众；修改预算或核心受众后旧确认自动失效。
+- 渠道权限未完成时只保存草稿，不显示“投放成功”，不创建真实广告，也不产生广告费。
+
+### 技术变化
+
+- 新增 `AdLaunchDraft` 模型和 `084_ad_launch_drafts` 迁移。
+- 新增 `GET /api/v1/ad-launches/overview`、`GET /api/v1/ad-launches` 和
+  `POST /api/v1/ad-launches`。
+- 创建草稿要求 `Idempotency-Key`；同键同内容返回原草稿，同键不同内容返回 409。
+- 草稿保存用户确认快照和 SHA-256 参数指纹，预算按 `日预算 × 天数` 计算。
+- 视频关联只接受当前用户、当前工作区且状态为 `succeeded` 的营销视频。
+- 新增 `Meta / YouTube 广告权限申请清单`，记录 OAuth scope、Google Ads Developer
+  Token、Business 验证和用户广告账户条件。
+- 新增 `AD_LAUNCH_LIVE_PUBLISH_ENABLED`、Meta 与 Google Ads 应用凭据环境变量；
+  当前真实发布实现未接入，渠道始终保持不可真实发布状态。
+
+### 验证
+
+- 投放中心专项：`13 passed`。
+- 后端专项覆盖率（`COVERAGE_CORE=sysmon`）：
+  `ad_launches.py 93%`、`ad_launch_catalog.py 100%`。
+- 前端全量：`73 files / 244 tests passed`。
+- TypeScript、Vite 生产构建和设计源码 lint：通过。
+- 真实浏览器：`1440 × 1000`、`768 × 1024`、`390 × 844`。
+- 移动端页面宽度 `390`，文档宽度 `390`，无横向溢出。
+- 已完成视频深链自动预选、预算/受众确认、草稿保存、刷新后仍存在。
+- 页面控制台错误数：`0`。
+- Alembic 唯一 head：`084_ad_launch_drafts`。
+- 后端全量：`1152 passed / 4 failed / 4 skipped`。4 个失败均为 Windows
+  当前 worktree 的移动端临时文件写入/替换路径问题，与投放中心无关；
+  投放中心专项全部通过。
+
+### 当前边界
+
+- 尚未接收 Meta / Google OAuth 回调，也未保存用户广告账户 Token。
+- 尚未调用 Meta Marketing API 或 Google Ads API 创建真实广告。
+- YouTube 视频上传、Google Ads Campaign、Ad Group、Video Ad 和效果回收仍在后续阶段。
+- 应用凭据存在不等于用户广告账户已连接，草稿会持续显示“待完成渠道授权”。
+
 ## v1.4.2 - 2026-11-29
 
 ### 交付主题

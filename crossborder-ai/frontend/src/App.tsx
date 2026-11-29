@@ -37,11 +37,14 @@ const LedgerPage = lazyWithRetry(() => import('@/pages/ledger/LedgerPage'))
 const AgentPage = lazyWithRetry(() => import('@/pages/agent/AgentPage'))
 const ImagesPage = lazyWithRetry(() => import('@/pages/images/ImagesPage'))
 const VideoWorkspacePage = lazyWithRetry(() => import('@/pages/videos/VideoWorkspacePage'))
+const AdvertisingPage = lazyWithRetry(() => import('@/pages/advertising/AdvertisingPage'))
 const MaterialsPage = lazyWithRetry(() => import('@/pages/assets/MaterialsPage'))
 const CatalogPage = lazyWithRetry(() => import('@/pages/catalog/CatalogPage'))
 const OperationsPage = lazyWithRetry(() => import('@/pages/operations/OperationsPage'))
+const MarketingDecisionPage = lazyWithRetry(() => import('@/pages/marketing/MarketingDecisionPage'))
 const TutorialPage = lazyWithRetry(() => import('@/pages/tutorial/TutorialPage'))
 const TodayPage = lazyWithRetry(() => import('@/pages/agent-work/TodayPage'))
+const MarketValidationPage = lazyWithRetry(() => import('@/pages/validation/MarketValidationPage'))
 const WorkItemPage = lazyWithRetry(
   () => import('@/pages/agent-work/WorkItemPage'),
 )
@@ -121,6 +124,7 @@ export default function App() {
         <Route index element={<Navigate to="/app/dashboard" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="today" element={<TodayPage />} />
+         <Route path="validation" element={<MarketValidationPage />} />
         <Route path="tasks/:workItemId" element={<WorkItemPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route
@@ -135,6 +139,7 @@ export default function App() {
         <Route path="content" element={<ContentPage />} />
         <Route path="images" element={<ImagesPage />} />
         <Route path="videos" element={<VideoWorkspacePage />} />
+         <Route path="advertising" element={<AdvertisingPage />} />
         <Route
           path="marketing-videos"
           element={<Navigate to="/app/videos?tab=marketing" replace />}
@@ -142,6 +147,7 @@ export default function App() {
         <Route path="assets" element={<MaterialsPage />} />
         <Route path="catalog" element={<CatalogPage />} />
         <Route path="operations" element={<OperationsPage />} />
+         <Route path="marketing" element={<MarketingDecisionPage />} />
         <Route path="shopify" element={<ShopifyPage />} />
         <Route path="batch" element={<BatchPage />} />
         <Route path="radar" element={<RadarPage />} />

@@ -268,6 +268,20 @@ class Settings(BaseSettings):
     TEMU_REDIRECT_URI: Optional[str] = None
     TEMU_DEFAULT_REGION: str = "global"
 
+    # --- 广告投放 ---
+    # 这里只保存平台级 OAuth 应用配置；用户广告账户凭据必须走加密连接表。
+    META_AD_APP_ID: Optional[str] = None
+    META_AD_APP_SECRET: Optional[str] = None
+    META_AD_REDIRECT_URI: Optional[str] = None
+    META_AD_API_VERSION: str = ""
+    GOOGLE_OAUTH_CLIENT_ID: Optional[str] = None
+    GOOGLE_OAUTH_CLIENT_SECRET: Optional[str] = None
+    GOOGLE_OAUTH_REDIRECT_URI: Optional[str] = None
+    GOOGLE_ADS_DEVELOPER_TOKEN: Optional[str] = None
+    GOOGLE_ADS_LOGIN_CUSTOMER_ID: Optional[str] = None
+    # 默认关闭真实扣费发布；审批与端到端验收完成后再显式打开。
+    AD_LAUNCH_LIVE_PUBLISH_ENABLED: bool = False
+
     # --- Creem.io ---
     CREEM_API_KEY: Optional[str] = None
     CREEM_WEBHOOK_SECRET: Optional[str] = None

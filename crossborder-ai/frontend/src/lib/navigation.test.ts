@@ -23,6 +23,8 @@ describe('navigation architecture', () => {
     expect(paths).not.toContain('/app/batch')
     expect(paths).not.toContain('/app/content')
     expect(paths).toContain('/app/marketing-agent')
+    expect(paths).toContain('/app/advertising')
+    expect(paths).toContain('/app/validation')
     expect(paths).toContain('/app/tutorial')
     expect(paths).not.toContain('/app/activity')
     expect(paths).not.toContain('/app/shopify')
@@ -32,6 +34,7 @@ describe('navigation architecture', () => {
       ),
     ).toEqual([
       '/app/today',
+      '/app/validation',
       '/app/products',
       '/app/catalog',
       '/app/dashboard',
@@ -40,7 +43,7 @@ describe('navigation architecture', () => {
       NAVIGATION_GROUPS.find((group) => group.id === 'operations')?.items.map(
         (item) => item.path,
       ),
-    ).toEqual(['/app/operations', '/app/stores'])
+    ).toEqual(['/app/operations', '/app/marketing', '/app/stores'])
     expect(paths).toEqual(
       expect.arrayContaining([
         '/app/today',
@@ -68,9 +71,17 @@ describe('navigation architecture', () => {
       group: 'AI 创作',
       title: '视频工作台',
     })
+    expect(getHeaderContext('/app/validation')).toMatchObject({
+      group: '经营',
+      title: '出海验证',
+    })
     expect(getHeaderContext('/app/marketing-agent')).toMatchObject({
       group: 'AI 创作',
       title: '营销 Agent',
+    })
+    expect(getHeaderContext('/app/advertising')).toMatchObject({
+      group: 'AI 创作',
+      title: '投放中心',
     })
     expect(getHeaderContext('/app/agent')).toMatchObject({
       group: 'AI 创作',
@@ -87,6 +98,10 @@ describe('navigation architecture', () => {
     expect(getHeaderContext('/app/stores')).toMatchObject({
       group: '运营',
       title: '店铺与渠道',
+    })
+    expect(getHeaderContext('/app/marketing')).toMatchObject({
+      group: '运营',
+      title: '营销决策',
     })
   })
 

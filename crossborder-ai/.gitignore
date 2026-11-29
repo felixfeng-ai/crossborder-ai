@@ -52,6 +52,8 @@ logs/
 
 # Testing
 .pytest_cache/
+backend/.pytest_runtime/
+backend/.tmp/
 .coverage
 coverage/
 htmlcov/

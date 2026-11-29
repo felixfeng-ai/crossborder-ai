@@ -1,0 +1,773 @@
+/** 广告投放中心：统一管理 Meta、YouTube 权限状态与投放草稿。 */
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import {
+  ArrowRight,
+  CheckCircle2,
+  ChevronDown,
+  CircleAlert,
+  Facebook,
+  FileVideo2,
+  Loader2,
+  LockKeyhole,
+  Megaphone,
+  OctagonAlert,
+  Save,
+  ShieldCheck,
+  Youtube,
+} from 'lucide-react'
+import apiClient from '@/api/client'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import {
+  adLaunchStatusLabel,
+  audienceSummary,
+  missingRequirementLabels,
+  totalAdBudget,
+  type AdAudience,
+} from '@/lib/advertising/launch'
+import { toErrorMessage } from '@/utils/errorMessage'
+import { cn } from '@/utils/cn'
+
+
+interface PermissionItem {
+  key: string
+  label: string
+  scope: string
+  kind: string
+  configured: boolean
+}
+
+interface AdChannel {
+  channel: 'meta' | 'youtube'
+  name: string
+  description: string
+  oauth_scopes: string[]
+  permission_items: PermissionItem[]
+  required_accounts: string[]
+  app_credentials_configured: boolean
+  live_publish_enabled: boolean
+  state: string
+}
+
+interface AdLaunchOverview {
+  channels: AdChannel[]
+  total_channels: number
+  live_channels: number
+}
+
+interface AdLaunchDraft {
+  id: string
+  channel: 'meta' | 'youtube'
+  status: string
+  title: string
+  objective: string
+  creative_video_project_id: string | null
+  market: string
+  language: string
+  daily_budget: number
+  currency: string
+  duration_days: number
+  total_budget: number
+  audience: AdAudience
+  missing_requirements: string[]
+  external_url: string | null
+  error: string | null
+  created_at: string
+}
+
+interface MarketingVideoOption {
+  id: string
+  title: string
+  product_name: string
+  status: string
+  duration: number
+  created_at: string
+}
+
+const MARKET_OPTIONS = [
+  { value: 'US', label: '美国' },
+  { value: 'GB', label: '英国' },
+  { value: 'DE', label: '德国' },
+  { value: 'JP', label: '日本' },
+  { value: 'SG', label: '新加坡' },
+  { value: 'AE', label: '阿联酋' },
+  { value: 'CA', label: '加拿大' },
+  { value: 'AU', label: '澳大利亚' },
+]
+
+const LANGUAGE_OPTIONS = [
+  { value: 'en', label: '英语' },
+  { value: 'de', label: '德语' },
+  { value: 'ja', label: '日语' },
+  { value: 'fr', label: '法语' },
+  { value: 'es', label: '西班牙语' },
+]
+
+const OBJECTIVE_OPTIONS = [
+  { value: 'sales', label: '促进成交' },
+  { value: 'traffic', label: '引入流量' },
+  { value: 'awareness', label: '品牌认知' },
+  { value: 'leads', label: '获取询盘' },
+]
+
+const CURRENCY_OPTIONS = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY']
+
+
+/** 渠道图标是唯一允许的渠道识别色，页面其余层级继续使用设计令牌。 */
+function ChannelIcon({ channel }: { channel: AdChannel['channel'] }) {
+  if (channel === 'meta') {
+    return <Facebook className="h-5 w-5 shrink-0" aria-hidden="true" />
+  }
+  return <Youtube className="h-5 w-5 shrink-0" aria-hidden="true" />
+}
+
+function formatCurrency(total: number, currency: string): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency,
+    minimumFractionDigits: currency === 'JPY' ? 0 : 2,
+    maximumFractionDigits: currency === 'JPY' ? 0 : 2,
+  }).format(total)
+}
+
+function channelStatusLabel(channel: AdChannel): string {
+  if (channel.live_publish_enabled) return '可创建真实投放'
+  if (channel.app_credentials_configured) return '应用凭据已配置，权限待确认'
+  return '待申请渠道权限'
+}
+
+function draftCreatives(videos: MarketingVideoOption[]) {
+  return videos.filter((video) => video.status === 'succeeded')
+}
+
+
+export default function AdvertisingPage() {
+  const queryClient = useQueryClient()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedChannel = searchParams.get('channel')
+  const requestedProject = searchParams.get('project') || ''
+  const [selectedChannelId, setSelectedChannelId] = useState<'meta' | 'youtube'>(
+    requestedChannel === 'youtube' ? 'youtube' : 'meta',
+  )
+  const [selectedProjectId, setSelectedProjectId] = useState(requestedProject)
+  const [title, setTitle] = useState('')
+  const [objective, setObjective] = useState('sales')
+  const [market, setMarket] = useState('US')
+  const [language, setLanguage] = useState('en')
+  const [dailyBudget, setDailyBudget] = useState('35')
+  const [currency, setCurrency] = useState('USD')
+  const [durationDays, setDurationDays] = useState('7')
+  const [ageMin, setAgeMin] = useState('18')
+  const [ageMax, setAgeMax] = useState('45')
+  const [interests, setInterests] = useState('')
+  const [budgetConfirmed, setBudgetConfirmed] = useState(false)
+  const [audienceConfirmed, setAudienceConfirmed] = useState(false)
+  const [actionError, setActionError] = useState('')
+  const [successMessage, setSuccessMessage] = useState('')
+
+  const overviewQuery = useQuery<AdLaunchOverview>({
+    queryKey: ['ad-launch-overview'],
+    queryFn: async () => {
+      const response = await apiClient.get('/ad-launches/overview')
+      return response.data
+    },
+  })
+
+  const draftsQuery = useQuery<{ total: number; items: AdLaunchDraft[] }>({
+    queryKey: ['ad-launch-drafts'],
+    queryFn: async () => {
+      const response = await apiClient.get('/ad-launches')
+      return response.data
+    },
+  })
+
+  const videosQuery = useQuery<MarketingVideoOption[]>({
+    queryKey: ['marketing-video-projects'],
+    queryFn: async () => {
+      const response = await apiClient.get('/marketing-videos/projects')
+      return response.data || []
+    },
+  })
+
+  const channels = overviewQuery.data?.channels || []
+  const completedVideos = useMemo(
+    () => draftCreatives(videosQuery.data || []),
+    [videosQuery.data],
+  )
+  const selectedChannel =
+    channels.find((channel) => channel.channel === selectedChannelId) || null
+  const selectedVideo =
+    completedVideos.find((video) => video.id === selectedProjectId) || null
+  const budgetNumber = Number(dailyBudget) || 0
+  const daysNumber = Number(durationDays) || 0
+  const calculatedBudget = totalAdBudget(budgetNumber, daysNumber)
+  const audience: AdAudience = {
+    country_codes: [market],
+    age_min: Number(ageMin) || 18,
+    age_max: Number(ageMax) || 45,
+    languages: [language],
+    interests: interests
+      .split(/[,，]/)
+      .map((item) => item.trim())
+      .filter(Boolean),
+    exclusions: [],
+  }
+
+  useEffect(() => {
+    if (requestedChannel === 'meta' || requestedChannel === 'youtube') {
+      setSelectedChannelId(requestedChannel)
+    }
+  }, [requestedChannel])
+
+  useEffect(() => {
+    if (requestedProject) {
+      setSelectedProjectId(requestedProject)
+      return
+    }
+    if (!selectedProjectId && completedVideos[0]) {
+      setSelectedProjectId(completedVideos[0].id)
+    }
+  }, [completedVideos, requestedProject, selectedProjectId])
+
+  useEffect(() => {
+    if (!selectedVideo) return
+    if (!title.trim()) {
+      setTitle(`${selectedVideo.product_name || selectedVideo.title} · ${market} 投放`)
+    }
+  }, [market, selectedVideo, title])
+
+  const createMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiClient.post<AdLaunchDraft>(
+        '/ad-launches',
+        {
+          channel: selectedChannelId,
+          title: title.trim(),
+          objective,
+          creative_video_project_id: selectedProjectId || null,
+          market,
+          language,
+          daily_budget: budgetNumber,
+          currency,
+          duration_days: daysNumber,
+          audience,
+          budget_confirmed: budgetConfirmed,
+          audience_confirmed: audienceConfirmed,
+        },
+        { headers: { 'Idempotency-Key': crypto.randomUUID() } },
+      )
+      return response.data
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: (draft) => {
+      setSuccessMessage(
+        `${selectedChannel?.name || '渠道'}投放草稿已保存，${draft.missing_requirements.length ? '仍有条件待完成' : '参数已齐全'}`,
+      )
+      setBudgetConfirmed(false)
+      setAudienceConfirmed(false)
+      queryClient.invalidateQueries({ queryKey: ['ad-launch-drafts'] })
+    },
+    onError: (error) => setActionError(toErrorMessage(error, '投放草稿保存失败')),
+  })
+
+  const chooseChannel = (channel: AdChannel['channel']) => {
+    setSelectedChannelId(channel)
+    setSuccessMessage('')
+    setActionError('')
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      next.set('channel', channel)
+      return next
+    }, { replace: true })
+  }
+
+  const canSaveDraft =
+    Boolean(selectedChannel) &&
+    title.trim().length > 0 &&
+    budgetNumber > 0 &&
+    daysNumber > 0 &&
+    budgetConfirmed &&
+    audienceConfirmed &&
+    !createMutation.isPending
+
+  return (
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="page-title">投放中心</h1>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+            选择已完成视频，确认渠道、预算和受众，再把投放任务交给 Meta 或 YouTube。
+          </p>
+        </div>
+        <div className="flex min-h-9 items-center gap-2 border border-border px-3 text-xs text-muted-foreground">
+          <ShieldCheck className="h-4 w-4 text-[color:var(--factory-mint)]" />
+          真实发布由应用审批状态控制
+        </div>
+      </header>
+
+      {actionError && (
+        <div className="flex items-start gap-2 border border-[color:rgba(217,139,112,0.35)] bg-[rgba(217,139,112,0.08)] px-3 py-2 text-sm text-[color:var(--factory-coral)]">
+          <OctagonAlert className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
+      {successMessage && (
+        <div className="flex items-start gap-2 border border-[color:rgba(157,187,173,0.35)] bg-[rgba(157,187,173,0.08)] px-3 py-2 text-sm text-[color:var(--factory-mint)]">
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{successMessage}</span>
+        </div>
+      )}
+
+      <section className="grid grid-cols-3 divide-x divide-border border border-border bg-[var(--factory-panel)]">
+        <div className="px-4 py-3">
+          <p className="text-[11px] text-muted-foreground">渠道</p>
+          <p className="metric-number mt-1 text-xl">{overviewQuery.data?.total_channels || 2}</p>
+        </div>
+        <div className="px-4 py-3">
+          <p className="text-[11px] text-muted-foreground">真实发布已开启</p>
+          <p className="metric-number mt-1 text-xl">{overviewQuery.data?.live_channels || 0}</p>
+        </div>
+        <div className="px-4 py-3">
+          <p className="text-[11px] text-muted-foreground">投放草稿</p>
+          <p className="metric-number mt-1 text-xl">{draftsQuery.data?.total || 0}</p>
+        </div>
+      </section>
+
+      <section className="border border-border bg-[var(--factory-panel)]">
+        <div className="flex min-h-[52px] items-center justify-between gap-3 border-b border-border px-4">
+          <div>
+            <h2 className="text-sm font-semibold">广告渠道</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">选择本次投放使用的渠道</p>
+          </div>
+          <span className="text-[11px] text-muted-foreground">平台只使用用户自己的广告账户</span>
+        </div>
+
+        {overviewQuery.isLoading ? (
+          <div className="grid min-h-36 place-items-center text-sm text-muted-foreground">
+            <Loader2 className="h-5 w-5 animate-spin" />
+          </div>
+        ) : (
+          <div className="divide-y divide-border">
+            {channels.map((channel) => {
+              const selected = selectedChannelId === channel.channel
+              return (
+                <div
+                  key={channel.channel}
+                  className={cn(
+                    'grid gap-4 px-4 py-4 transition-colors lg:grid-cols-[minmax(0,1fr)_320px_auto] lg:items-center',
+                    selected && 'bg-secondary/55',
+                  )}
+                >
+                  <button
+                    type="button"
+                    className="flex min-h-11 min-w-0 items-start gap-3 text-left"
+                    onClick={() => chooseChannel(channel.channel)}
+                    aria-pressed={selected}
+                  >
+                    <span className="mt-0.5 text-foreground">
+                      <ChannelIcon channel={channel.channel} />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold">{channel.name}</span>
+                        <Badge variant={channel.live_publish_enabled ? 'success' : 'warning'}>
+                          {channelStatusLabel(channel)}
+                        </Badge>
+                      </span>
+                      <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                        {channel.description}
+                      </span>
+                    </span>
+                  </button>
+
+                  <details className="group min-w-0 text-xs">
+                    <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 text-muted-foreground marker:content-none">
+                      <span>{channel.permission_items.length} 项权限与账户条件</span>
+                      <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+                    </summary>
+                    <div className="mt-2 space-y-1.5 border-t border-border pt-2">
+                      {channel.permission_items.map((item) => (
+                        <div key={item.key} className="flex items-start justify-between gap-3">
+                          <span className="min-w-0 text-muted-foreground">{item.label}</span>
+                          <span className={cn(
+                            'shrink-0 text-[11px]',
+                            item.configured
+                              ? 'text-[color:var(--factory-mint)]'
+                              : 'text-[color:var(--factory-coral)]',
+                          )}>
+                            {item.configured ? '应用已配置' : '待申请'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+
+                  <Button
+                    type="button"
+                    variant={selected ? 'default' : 'outline'}
+                    className="min-h-11 w-full lg:w-auto"
+                    onClick={() => chooseChannel(channel.channel)}
+                  >
+                    {selected ? '正在准备' : '准备投放'}
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </Button>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="border border-border bg-[var(--factory-panel)]">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Megaphone className="h-4 w-4 text-[color:var(--factory-accent)]" />
+              <h2 className="text-sm font-semibold">{selectedChannel?.name || '投放草稿'}</h2>
+            </div>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              {selectedChannelId === 'youtube'
+                ? '视频会先上传为不公开素材，再通过 Google Ads 创建广告。'
+                : '选择公共主页、广告账户与 Pixel 后创建 Meta 广告。'}
+            </p>
+          </div>
+          <Badge variant={selectedChannel?.live_publish_enabled ? 'success' : 'outline'}>
+            {selectedChannel ? channelStatusLabel(selectedChannel) : '读取渠道状态'}
+          </Badge>
+        </div>
+
+        <div className="grid xl:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="space-y-5 border-b border-border p-4 xl:border-b-0 xl:border-r">
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-1.5 md:col-span-2">
+                <Label htmlFor="ad-launch-title">投放名称</Label>
+                <Input
+                  id="ad-launch-title"
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="例如：身体油美国市场测试"
+                  maxLength={255}
+                />
+              </div>
+              <div className="space-y-1.5 md:col-span-2">
+                <Label htmlFor="ad-creative">已完成视频</Label>
+                <select
+                  id="ad-creative"
+                  value={selectedProjectId}
+                  onChange={(event) => setSelectedProjectId(event.target.value)}
+                  className="min-h-11 w-full border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring sm:min-h-9"
+                >
+                  <option value="">
+                    {videosQuery.isLoading ? '读取视频中' : '暂不选择，先保存草稿'}
+                  </option>
+                  {completedVideos.map((video) => (
+                    <option key={video.id} value={video.id}>
+                      {video.product_name || video.title} · {video.duration}s
+                    </option>
+                  ))}
+                </select>
+                {!videosQuery.isLoading && !completedVideos.length && (
+                  <p className="text-[11px] leading-4 text-muted-foreground">
+                    暂无已完成视频，可以先保存参数，视频生成完成后再回来关联。
+                  </p>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ad-objective">广告目标</Label>
+                <select
+                  id="ad-objective"
+                  value={objective}
+                  onChange={(event) => setObjective(event.target.value)}
+                  className="min-h-11 w-full border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring sm:min-h-9"
+                >
+                  {OBJECTIVE_OPTIONS.map((item) => (
+                    <option key={item.value} value={item.value}>{item.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ad-market">目标市场</Label>
+                <select
+                  id="ad-market"
+                  value={market}
+                  onChange={(event) => {
+                    setMarket(event.target.value)
+                    setAudienceConfirmed(false)
+                  }}
+                  className="min-h-11 w-full border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring sm:min-h-9"
+                >
+                  {MARKET_OPTIONS.map((item) => (
+                    <option key={item.value} value={item.value}>{item.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ad-language">广告语言</Label>
+                <select
+                  id="ad-language"
+                  value={language}
+                  onChange={(event) => {
+                    setLanguage(event.target.value)
+                    setAudienceConfirmed(false)
+                  }}
+                  className="min-h-11 w-full border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring sm:min-h-9"
+                >
+                  {LANGUAGE_OPTIONS.map((item) => (
+                    <option key={item.value} value={item.value}>{item.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ad-daily-budget">日预算</Label>
+                <Input
+                  id="ad-daily-budget"
+                  type="number"
+                  min="1"
+                  step="1"
+                  inputMode="decimal"
+                  value={dailyBudget}
+                  onChange={(event) => {
+                    setDailyBudget(event.target.value)
+                    setBudgetConfirmed(false)
+                  }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ad-duration">投放天数</Label>
+                <Input
+                  id="ad-duration"
+                  type="number"
+                  min="1"
+                  max="365"
+                  inputMode="numeric"
+                  value={durationDays}
+                  onChange={(event) => {
+                    setDurationDays(event.target.value)
+                    setBudgetConfirmed(false)
+                  }}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="ad-currency">币种</Label>
+                <select
+                  id="ad-currency"
+                  value={currency}
+                  onChange={(event) => {
+                    setCurrency(event.target.value)
+                    setBudgetConfirmed(false)
+                  }}
+                  className="min-h-11 w-full border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring sm:min-h-9"
+                >
+                  {CURRENCY_OPTIONS.map((item) => (
+                    <option key={item} value={item}>{item}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="border-t border-border pt-4">
+              <h3 className="text-sm font-semibold">受众</h3>
+              <div className="mt-3 grid gap-4 md:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ad-age-min">最小年龄</Label>
+                  <Input
+                    id="ad-age-min"
+                    type="number"
+                    min="13"
+                    max="65"
+                    value={ageMin}
+                    onChange={(event) => {
+                      setAgeMin(event.target.value)
+                      setAudienceConfirmed(false)
+                    }}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ad-age-max">最大年龄</Label>
+                  <Input
+                    id="ad-age-max"
+                    type="number"
+                    min="13"
+                    max="65"
+                    value={ageMax}
+                    onChange={(event) => {
+                      setAgeMax(event.target.value)
+                      setAudienceConfirmed(false)
+                    }}
+                  />
+                </div>
+                <div className="space-y-1.5 md:col-span-2">
+                  <Label htmlFor="ad-interests">兴趣方向，可选</Label>
+                  <Input
+                    id="ad-interests"
+                    value={interests}
+                    onChange={(event) => {
+                      setInterests(event.target.value)
+                      setAudienceConfirmed(false)
+                    }}
+                    placeholder="例如：beauty, wellness, skincare"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <aside className="space-y-4 p-4">
+            <div>
+              <h3 className="text-sm font-semibold">确认摘要</h3>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+               Agent 可以准备参数，但费用和受众必须由你确认。
+              </p>
+            </div>
+
+            <div className="space-y-2 border-y border-border py-3 text-xs">
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-muted-foreground">渠道</span>
+                <span className="text-right font-medium">{selectedChannel?.name || '—'}</span>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-muted-foreground">素材</span>
+                <span className="max-w-[190px] truncate text-right">
+                  {selectedVideo?.product_name || selectedVideo?.title || '待选择视频'}
+                </span>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-muted-foreground">受众</span>
+                <span className="max-w-[210px] text-right leading-5">
+                  {audienceSummary(audience)}
+                </span>
+              </div>
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-muted-foreground">总预算</span>
+                <span className="metric-number text-right text-base font-medium">
+                  {formatCurrency(calculatedBudget, currency)}
+                </span>
+              </div>
+            </div>
+
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 border border-border px-3 py-2.5">
+              <input
+                type="checkbox"
+                checked={budgetConfirmed}
+                onChange={(event) => setBudgetConfirmed(event.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[var(--factory-accent)]"
+              />
+              <span>
+                <span className="block text-xs font-medium">确认预算</span>
+                <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                  允许按 {formatCurrency(calculatedBudget, currency)} 的上限准备投放，不包含后续 Agent 自动加价。
+                </span>
+              </span>
+            </label>
+
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 border border-border px-3 py-2.5">
+              <input
+                type="checkbox"
+                checked={audienceConfirmed}
+                onChange={(event) => setAudienceConfirmed(event.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[var(--factory-accent)]"
+              />
+              <span>
+                <span className="block text-xs font-medium">确认受众</span>
+                <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                  首次投放使用上方国家和年龄范围；后续改变核心受众时需要重新确认。
+                </span>
+              </span>
+            </label>
+
+            <Button
+              type="button"
+              className="min-h-11 w-full"
+              onClick={() => createMutation.mutate()}
+              disabled={!canSaveDraft}
+            >
+              {createMutation.isPending ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="mr-2 h-4 w-4" />
+              )}
+              {createMutation.isPending ? '正在保存' : '保存投放草稿'}
+            </Button>
+
+            {!selectedChannel?.live_publish_enabled && (
+              <div className="flex items-start gap-2 text-[11px] leading-4 text-muted-foreground">
+                <LockKeyhole className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--factory-accent)]" />
+                渠道权限完成前只保存草稿，不会创建真实广告，也不会产生广告费。
+              </div>
+            )}
+          </aside>
+        </div>
+      </section>
+
+      <section className="border border-border bg-[var(--factory-panel)]">
+        <div className="flex min-h-[52px] flex-wrap items-center justify-between gap-3 border-b border-border px-4">
+          <div>
+            <h2 className="text-sm font-semibold">投放草稿</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">已确认预算和受众的任务</p>
+          </div>
+          <span className="metric-number text-xs text-muted-foreground">
+            {draftsQuery.data?.total || 0} 条
+          </span>
+        </div>
+
+        {draftsQuery.isLoading ? (
+          <div className="grid min-h-32 place-items-center">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        ) : draftsQuery.data?.items.length ? (
+          <div className="divide-y divide-border">
+            {draftsQuery.data.items.slice(0, 6).map((draft) => (
+              <div
+                key={draft.id}
+                className="grid gap-3 px-4 py-3.5 md:grid-cols-[minmax(0,1fr)_170px_180px] md:items-center"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm font-medium">{draft.title}</span>
+                    <Badge variant="outline">{adLaunchStatusLabel(draft.status)}</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {draft.channel === 'meta' ? 'Meta 广告' : 'YouTube 广告'} · {draft.market} · {draft.duration_days} 天
+                  </p>
+                  {draft.missing_requirements.length > 0 && (
+                    <p className="mt-1 text-[11px] leading-4 text-[color:var(--factory-coral)]">
+                      {missingRequirementLabels(draft.missing_requirements).join('；')}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <p className="text-[11px] text-muted-foreground">确认预算</p>
+                  <p className="metric-number mt-0.5 text-sm">
+                    {formatCurrency(draft.total_budget, draft.currency)}
+                  </p>
+                </div>
+                <div className="flex items-center justify-between gap-3 md:justify-end">
+                  <span className="text-[11px] text-muted-foreground">
+                    {new Date(draft.created_at).toLocaleDateString('zh-CN')}
+                  </span>
+                  <Button variant="ghost" size="sm" type="button" disabled>
+                    等待授权
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="flex min-h-32 items-center gap-3 px-4 text-sm text-muted-foreground">
+            <FileVideo2 className="h-5 w-5" />
+            还没有投放草稿。完成视频后在上方选择渠道并确认预算。
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+

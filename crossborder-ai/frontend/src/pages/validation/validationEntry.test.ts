@@ -1,0 +1,42 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+describe('market validation entry', () => {
+  it('提供创建验证、证据等级和停止条件', () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/pages/validation/MarketValidationPage.tsx'),
+      'utf8',
+    )
+
+    expect(source).toContain('新建验证')
+    expect(source).toContain('证据等级')
+    expect(source).toContain('停止条件')
+    expect(source).toContain('apiClient.get(`/products/${productFromQuery}`)')
+  })
+
+  it('商品详情可以带入当前商品创建验证', () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/pages/products/ProductDetailPage.tsx'),
+      'utf8',
+    )
+
+    expect(source).toContain('/app/validation?product_id=${product.id}')
+    expect(source).toContain('验证市场')
+  })
+
+  it('出海验证路由位于受保护应用壳层', () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/App.tsx'),
+      'utf8',
+    )
+
+    expect(source).toContain(
+      "const MarketValidationPage = lazyWithRetry(() => import('@/pages/validation/MarketValidationPage'))",
+    )
+    expect(source).toContain(
+      '<Route path="validation" element={<MarketValidationPage />} />',
+    )
+  })
+})
+

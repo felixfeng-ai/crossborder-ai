@@ -43,6 +43,13 @@ from app.models.marketing_distribution import (
     MarketingCampaignPublication,
     MarketingPerformanceSnapshot,
 )
+from app.models.ad_launch import AdLaunchDraft
+from app.models.market_validation import MarketValidationExperiment
+from app.models.marketing_analytics import (
+    MarketingDecisionRecommendation,
+    MarketingPerformanceDailyFact,
+    MarketingReportingSettings,
+)
 from app.models.data_retention import DataRetentionRun
 from app.models.shopify_compliance_event import ShopifyComplianceEvent
 from app.models.credit_transaction import CreditTransaction
@@ -140,6 +147,11 @@ __all__ = [
     "MarketingImageSuiteItem",
     "MarketingCopyAsset",
     "MarketingCreativeTrendAnalysis",
+    "AdLaunchDraft",
+    "MarketValidationExperiment",
+    "MarketingPerformanceDailyFact",
+    "MarketingDecisionRecommendation",
+    "MarketingReportingSettings",
     "MarketingCampaignPublication",
     "MarketingPerformanceSnapshot",
     "DataRetentionRun",

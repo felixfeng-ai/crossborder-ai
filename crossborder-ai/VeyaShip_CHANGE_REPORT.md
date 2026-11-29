@@ -50,6 +50,21 @@ JustOneAPI Facebook 公共帖子和评论创意趋势链路。
 - Alembic 唯一 head：`083_marketing_creative_trends`。
 - 本地真实页面：`1440 × 1000`、`390 × 844`、`375 × 812`，无页面级横向溢出。
 
+### 发布
+
+- 提交：`55db764 feat(marketing): add Facebook creative trend intelligence`。
+- 生产加密备份：
+  `/opt/veyaship/backups/veyaship_pg_20261129_205824.dump.gz.enc`。
+- GitHub Deploy：`46266029870`，结果 `success`。
+- GitHub CI：`46266029856`，结果 `success`；Backend SQLite Tests、
+  PostgreSQL Production Gate、Frontend Typecheck And Build 全部通过。
+- 生产数据库迁移：`083_marketing_creative_trends (head)`。
+- 新表已落库：`marketing_creative_trend_analyses`。
+- 公网 `/health`：`healthy`，数据库 `connected`。
+- 公网首页：`200`。
+- 营销活动鉴权路由和创意趋势分析路由：未登录均返回 `401`。
+- 生产部署后 warning 日志：无新增条目。
+
 ### 已知边界
 
 - 公开互动不代表广告曝光、触达、转化率、销售额或 ROAS。

@@ -24,12 +24,24 @@ export function splitAgentMessageSteps(steps: AgentStep[] = []) {
       step.action === 'search_platform_policies' &&
       Array.isArray(step.data?.items),
   )
+  const creativeTrendSteps = steps.filter(
+    (step) =>
+      step.action === 'analyze_facebook_creative_trends' &&
+      step.data?.creative_trends != null,
+  )
   const plainSteps = steps.filter(
     (step) =>
       step.data?.structured == null &&
       step.action !== 'search_platform_policies' &&
-      step.action !== 'create_marketing_campaign_plan',
+      step.action !== 'create_marketing_campaign_plan' &&
+      step.action !== 'analyze_facebook_creative_trends',
   )
 
-  return { planSteps, reportSteps, policySteps, plainSteps }
+  return {
+    planSteps,
+    reportSteps,
+    policySteps,
+    creativeTrendSteps,
+    plainSteps,
+  }
 }

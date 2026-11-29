@@ -23,6 +23,7 @@ from app.models.product import Product
 from app.models.user import InsufficientCreditsError, User
 from app.services.agent_context import (
     compact_conversation_history,
+    extract_creative_trend_context,
     extract_pending_action,
     is_confirmation,
 )
@@ -295,10 +296,21 @@ async def execute_agent_task(task_id) -> None:
                     for message in history_rows
                 ]
                 pending_action = extract_pending_action(raw_history)
+                creative_trend_context = extract_creative_trend_context(
+                    raw_history
+                )
                 if campaign is not None:
                     instruction = (
                         f"{instruction}\n\n[营销活动上下文]\n"
                         f"{build_campaign_context(campaign, product)}"
+                    )
+                if creative_trend_context:
+                    instruction = (
+                        f"{instruction}\n\n[最近一次 Facebook 创意趋势]\n"
+                        f"{creative_trend_context}\n"
+                        "如果用户要求继续生成营销视频或文案，必须优先复用其中的"
+                        "推荐形式、钩子、视频结构和限制；不得把公开互动描述为"
+                        "投放曝光、转化率或 ROAS。"
                     )
                 page_context_text = build_page_context(
                     params.get("page_context")

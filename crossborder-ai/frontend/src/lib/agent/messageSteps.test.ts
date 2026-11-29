@@ -50,4 +50,18 @@ describe('agent message step routing', () => {
     expect(result.policySteps).toEqual([policy])
     expect(result.plainSteps).toEqual([])
   })
+
+  it('keeps creative trend results out of plain execution steps', () => {
+    const trend = step('analyze_facebook_creative_trends', {
+      creative_trends: {
+        status: 'completed',
+        keyword: 'portable cleaner',
+      },
+    })
+
+    const result = splitAgentMessageSteps([trend])
+
+    expect(result.creativeTrendSteps).toEqual([trend])
+    expect(result.plainSteps).toEqual([])
+  })
 })

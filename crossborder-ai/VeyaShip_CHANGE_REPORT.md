@@ -4,6 +4,59 @@
 
 # Web 发布记录
 
+## v1.4.0 - 2026-11-29
+
+### 交付主题
+
+JustOneAPI Facebook 公共帖子和评论创意趋势链路。
+
+### 业务变化
+
+- 营销 Agent 新增“Facebook 爆款创意”入口，可围绕当前活动商品搜索
+  Facebook 公开帖子、视频、评论和公开互动。
+- 系统提炼视频/图片/纯文本的互动中位数、问题型/演示型/故事型开头、
+  高频 hashtag、评论购买意向和使用疑问。
+- 分析结果保存为营销活动快照，Agent 后续生成视频或文案时继续复用推荐形式、
+  钩子、镜头结构和数据限制。
+- 趋势卡展示来源帖、公开互动、推荐视频结构、评论信号和可展开的数据边界。
+
+### 技术变化
+
+- 新增 JustOneAPI Facebook Post Search 和 Post Comments Provider。
+- 搜索支持 1 至 30 天窗口、游标分页、最多 30 条帖子和本地严格日期过滤。
+- 评论只补证互动最高的少量帖子，最多 3 条帖子、单帖 20 条评论，控制调用成本。
+- 公开互动评分统一为
+  `reactions_count + comments_count + 2 * reshare_count`，并在结果中公开公式。
+- 新增营销活动趋势快照表，保存请求参数、来源样本、趋势结论和数据质量。
+- 新增 Agent 工具 `analyze_facebook_creative_trends`，并把最近一次趋势摘要注入
+  后续营销视频或文案生成上下文。
+- JustOneAPI Token 继续复用管理员现有的 `justone` Provider 配置。
+
+### 接口与迁移
+
+- `POST /api/v1/marketing-campaigns/{campaign_id}/creative-trends/analyze`
+- `GET /api/v1/marketing-campaigns/{campaign_id}/creative-trends`
+- `GET /api/v1/marketing-campaigns/{campaign_id}/creative-trends/{analysis_id}`
+- 数据库迁移：`083_marketing_creative_trends`
+
+### 验证
+
+- 后端创意趋势、Agent 上下文和结构化结果专项：`44 passed`。
+- 后端全量：`1143 passed, 4 skipped`；Windows 本地托管 worktree 长路径导致
+  3 个文件写入用例失败，短路径复跑后通过；另有 1 个既有移动端替换文件读取用例
+  在 Windows 本地返回 404，本次未修改该模块。
+- 前端全量：`70 files / 235 tests passed`。
+- TypeScript（CI 配置）、Vite 生产构建、初始包体积检查：通过。
+- Alembic 唯一 head：`083_marketing_creative_trends`。
+- 本地真实页面：`1440 × 1000`、`390 × 844`、`375 × 812`，无页面级横向溢出。
+
+### 已知边界
+
+- 公开互动不代表广告曝光、触达、转化率、销售额或 ROAS。
+- 评论只读取互动最高帖子的有限样本，不能代表全部公开讨论。
+- 当前环境未使用正式 Token 执行线上 Facebook 请求，生产权限、费用和字段差异
+  仍需发布后验收。
+
 ## v1.3.5 - 2026-11-25
 
 ### 交付主题

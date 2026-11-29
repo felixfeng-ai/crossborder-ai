@@ -8,6 +8,7 @@ export type AgentActionIcon =
   | 'clapperboard'
   | 'folder'
   | 'megaphone'
+  | 'trending-up'
 
 export interface AgentQuickAction {
   label: string
@@ -117,6 +118,12 @@ export const AGENT_WORKSPACES: Record<
         prompt:
           '基于商品信息和目标市场生成 TikTok、Amazon 和 Shopify 可复用的广告文案、卖点和 CTA。',
         icon: 'megaphone',
+      },
+      {
+        label: 'Facebook 爆款创意',
+        prompt:
+          '分析当前营销活动绑定商品在 Facebook 近 14 天的公开热门视频、帖子和评论，提炼可复用的开头、内容形式和视频结构，并把结论保存到活动。',
+        icon: 'trending-up',
       },
     ],
   },

@@ -21,6 +21,7 @@ const ACTION_LABELS: Record<string, string> = {
   generate_product_video: '生成商品视频',
   create_marketing_campaign_plan: '生成营销方案',
   create_marketing_video_plan: '生成营销视频方案',
+  analyze_facebook_creative_trends: '分析 Facebook 创意趋势',
   get_listing: '读取 Listing',
   edit_listing: '编辑 Listing',
   sync_shopify_operations: '同步 Shopify 运营数据',

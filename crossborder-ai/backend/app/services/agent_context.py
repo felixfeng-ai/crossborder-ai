@@ -126,6 +126,40 @@ def extract_pending_action(messages: list[dict[str, Any]]) -> PendingAction | No
     return None
 
 
+def extract_creative_trend_context(
+    messages: list[dict[str, Any]],
+) -> str:
+    """提取最近一次 Facebook 创意趋势，供下一次视频或文案生成继续使用。"""
+
+    for message in reversed(messages):
+        if str(message.get("role") or "") != "assistant":
+            continue
+        for step in reversed(_parse_steps(message.get("steps"))):
+            if step.get("action") != "analyze_facebook_creative_trends":
+                continue
+            data = step.get("data")
+            if not isinstance(data, dict):
+                continue
+            report = data.get("creative_trends")
+            if not isinstance(report, dict):
+                continue
+            context = {
+                "analysis_id": str(data.get("analysis_id") or ""),
+                "keyword": str(report.get("keyword") or "")[:160],
+                "window": report.get("window") or {},
+                "summary": report.get("summary") or {},
+                "recommended_video_brief": (
+                    report.get("recommended_video_brief") or {}
+                ),
+                "limitations": (
+                    (report.get("data_quality") or {}).get("limitations")
+                    or []
+                )[:4],
+            }
+            return json.dumps(context, ensure_ascii=False)[:5000]
+    return ""
+
+
 def build_system_prompt(workspace: str) -> str:
     """按工作区构造角色提示，共享安全规则和工具使用边界。"""
     base_rules = (

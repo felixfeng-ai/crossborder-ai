@@ -40,11 +40,11 @@ from uuid import UUID
 from app.core.config import settings
 from app.models.user import User
 from app.models.product import Product
+from app.models.marketing_campaign import MarketingCampaign
 from app.models.product_variant import ProductVariant
 from app.models.publication import Publication
 from app.models.image_asset import ImageAsset
 from app.models.listing_draft import ListingDraft
-from app.models.marketing_campaign import MarketingCampaign
 from app.services.ai.deepseek import DeepSeekService
 from app.services.listing_service import (
     generate_and_persist_listing,
@@ -53,7 +53,12 @@ from app.services.listing_service import (
     serialize_listing,
     update_listing_content,
 )
-from app.services import agent_capability_service, marketing_copy_service, provider_config
+from app.services import (
+    agent_capability_service,
+    marketing_copy_service,
+    marketing_creative_trends,
+    provider_config,
+)
 from app.services.amazon_sp_api import AmazonSpApiService
 from app.services.temu_order_read import TemuOrderReadService
 from app.services.temu_product_read import TemuProductReadService
@@ -865,6 +870,35 @@ class AgentOrchestrator:
                         },
                     },
                     "required": ["platforms"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "analyze_facebook_creative_trends",
+                "description": (
+                    "分析当前营销活动商品在 Facebook 近期的公开帖子、视频、"
+                    "评论和公开互动，提炼可执行的创意模式并保存活动快照。"
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "keyword": {
+                            "type": "string",
+                            "description": (
+                                "可选搜索词；未填时使用活动绑定商品标题"
+                            ),
+                        },
+                        "window_days": {
+                            "type": "integer",
+                            "description": "回溯天数，1-30，默认 14",
+                        },
+                        "max_posts": {
+                            "type": "integer",
+                            "description": "最多分析的公开帖子数，1-30",
+                        },
+                    },
                 },
             },
         },
@@ -2161,6 +2195,7 @@ class AgentOrchestrator:
 - 用户要求营销方案、活动方案或投放方案 → 用 create_marketing_campaign_plan
 - 用户提到营销视频想法、分镜或方案 → 用 create_marketing_video_plan
 - 用户提到广告文案、TikTok/Amazon/Shopify 文案或 A/B 测试 → 用 generate_marketing_copy
+- 用户提到 Facebook/Meta 热门视频、爆款创意、竞品帖子或创意趋势 → 用 analyze_facebook_creative_trends
 - 用户提到素材、最近图片/视频 → 用 list_materials
 - 用户提到同步 Shopify 销量/库存 → 用 sync_shopify_operations
 - 用户明确要求修改已发布 SKU 的价格 → 用 update_shopify_price
@@ -2257,6 +2292,10 @@ class AgentOrchestrator:
 18. generate_marketing_copy — 生成多平台 A/B 文案资产
    参数: {"platforms": ["tiktok", "amazon", "shopify"], "language": "en", "instructions": "..."}
    注意: 必须在已选择营销活动时使用
+
+18b. analyze_facebook_creative_trends — 分析 Facebook 公开创意趋势
+   参数: {"keyword": "可选搜索词", "window_days": 14, "max_posts": 20}
+   注意: 必须在已选择营销活动时使用；只基于公开帖子和评论，不生成投放转化数据
 
 19. sync_shopify_operations — 同步 Shopify 订单销量和库存
 25. publish_to_amazon — 准备 Amazon Listing 发布，必须等待用户确认
@@ -2375,6 +2414,8 @@ class AgentOrchestrator:
                 return await self._do_create_marketing_video_plan(params)
             elif action == "generate_marketing_copy":
                 return await self._do_generate_marketing_copy(params)
+            elif action == "analyze_facebook_creative_trends":
+                return await self._do_analyze_facebook_creative_trends(params)
             elif action == "compliance_check":
                 return await self._do_compliance(params)
             elif action == "screen_ip_risk":
@@ -3242,6 +3283,149 @@ class AgentOrchestrator:
             self._live_market_analysis_count += 1
             self._market_analysis_cache[cache_key] = copy.deepcopy(structured)
             return copy.deepcopy(structured)
+
+    async def _do_analyze_facebook_creative_trends(
+        self,
+        params: dict,
+    ) -> dict:
+        """读取 Facebook 公开内容并把趋势快照绑定到当前营销活动。"""
+
+        action = "analyze_facebook_creative_trends"
+        if not self.campaign_id:
+            return {
+                "action": action,
+                "status": "failed",
+                "error": "请先选择营销活动",
+            }
+        try:
+            campaign_id = UUID(str(self.campaign_id))
+        except (TypeError, ValueError):
+            return {
+                "action": action,
+                "status": "failed",
+                "error": "营销活动 ID 无效",
+            }
+        query = select(MarketingCampaign).where(
+            MarketingCampaign.id == campaign_id,
+            MarketingCampaign.user_id == self.user.id,
+        )
+        if self.workspace_id is not None:
+            query = query.where(
+                MarketingCampaign.workspace_id == self.workspace_id
+            )
+        campaign = (
+            await self.db.execute(query)
+        ).scalar_one_or_none()
+        if campaign is None:
+            return {
+                "action": action,
+                "status": "failed",
+                "error": "营销活动不存在或不属于当前工作区",
+            }
+        product = (
+            await self.db.get(Product, campaign.product_id)
+            if campaign.product_id
+            else None
+        )
+        keyword = str(params.get("keyword") or "").strip() or (
+            (product.title or "").strip() if product is not None else ""
+        )
+        if len(keyword) < 2:
+            return {
+                "action": action,
+                "status": "failed",
+                "error": "请提供商品标题或 Facebook 搜索关键词",
+            }
+        window_days = max(
+            1,
+            min(int(params.get("window_days") or 14), 30),
+        )
+        max_posts = max(
+            1,
+            min(int(params.get("max_posts") or 20), 30),
+        )
+        try:
+            service = (
+                marketing_creative_trends
+                .build_runtime_creative_trend_service()
+            )
+            report = await service.analyze(
+                keyword=keyword,
+                market=campaign.market,
+                language=campaign.language,
+                window_days=window_days,
+                max_posts=max_posts,
+                comments_per_post=10,
+            )
+            analysis = (
+                await marketing_creative_trends
+                .persist_creative_trend_analysis(
+                    self.db,
+                    user_id=self.user.id,
+                    workspace_id=campaign.workspace_id,
+                    campaign_id=campaign.id,
+                    keyword=keyword,
+                    market=campaign.market,
+                    language=campaign.language,
+                    result=report,
+                    request_params={
+                        "keyword": keyword,
+                        "window_days": window_days,
+                        "max_posts": max_posts,
+                        "comments_per_post": 10,
+                    },
+                )
+            )
+        except (
+            marketing_creative_trends.CreativeTrendNotConfigured,
+        ) as exc:
+            return {
+                "action": action,
+                "status": "failed",
+                "error": str(exc),
+            }
+        except (
+            marketing_creative_trends.CreativeTrendAuthorizationError,
+        ) as exc:
+            return {
+                "action": action,
+                "status": "failed",
+                "error": str(exc),
+            }
+        except (
+            marketing_creative_trends.CreativeTrendRequestError,
+            ValueError,
+        ) as exc:
+            return {
+                "action": action,
+                "status": "failed",
+                "error": str(exc),
+            }
+        summary = report.get("summary") or {}
+        return {
+            "action": action,
+            "status": "success",
+            "data": {
+                "analysis_id": str(analysis.id),
+                "campaign_id": str(campaign.id),
+                "keyword": keyword,
+                "window_days": window_days,
+                "creative_trends": report,
+            },
+            "links": [
+                {
+                    "label": "查看活动创意趋势",
+                    "href": (
+                        f"/app/marketing-agent?campaign={campaign.id}"
+                    ),
+                }
+            ],
+            "summary": (
+                f"已分析 {summary.get('sample_size', 0)} 条 Facebook 公开帖子，"
+                f"最高互动形式为 {summary.get('top_format') or '数据不足'}，"
+                "结论已保存到当前活动"
+            ),
+        }
 
     async def _do_select_products(self, params: dict) -> dict:
         """选品决策：用真实 Amazon US 样本返回细分方向和参考商品。"""

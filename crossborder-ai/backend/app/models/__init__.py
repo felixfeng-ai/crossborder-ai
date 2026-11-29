@@ -38,6 +38,7 @@ from app.models.marketing_image_suite import (
     MarketingImageSuiteItem,
 )
 from app.models.marketing_copy import MarketingCopyAsset
+from app.models.marketing_creative_trend import MarketingCreativeTrendAnalysis
 from app.models.marketing_distribution import (
     MarketingCampaignPublication,
     MarketingPerformanceSnapshot,
@@ -138,6 +139,7 @@ __all__ = [
     "MarketingImageSuite",
     "MarketingImageSuiteItem",
     "MarketingCopyAsset",
+    "MarketingCreativeTrendAnalysis",
     "MarketingCampaignPublication",
     "MarketingPerformanceSnapshot",
     "DataRetentionRun",

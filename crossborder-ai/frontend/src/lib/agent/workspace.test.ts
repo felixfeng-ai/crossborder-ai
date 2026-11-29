@@ -19,6 +19,7 @@ describe('agent workspaces', () => {
       '场景营销图',
       '营销视频',
       '广告文案',
+      'Facebook 爆款创意',
     ])
   })
 

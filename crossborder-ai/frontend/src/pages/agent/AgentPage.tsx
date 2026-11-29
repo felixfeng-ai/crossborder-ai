@@ -16,6 +16,7 @@ import {
   Clapperboard,
   FolderOpen,
   Megaphone,
+  TrendingUp,
   BookOpenCheck,
   type LucideIcon,
 } from 'lucide-react'
@@ -29,6 +30,7 @@ import {
   MarketingCampaignPlanCard,
   type MarketingCampaignPlan,
 } from '@/components/agent/MarketingCampaignPlanCard'
+import MarketingCreativeTrendCard from '@/components/agent/MarketingCreativeTrendCard'
 import { AssistantMark } from '@/components/brand/AssistantMark'
 import { UserAvatar as AccountUserAvatar } from '@/components/account/UserAvatar'
 import type {
@@ -37,6 +39,7 @@ import type {
   SourceSupplierItem,
   SourcingSearchReport,
 } from '@/types'
+import type { CreativeTrendReport } from '@/types/marketingCreativeTrends'
 import apiClient, { API_BASE } from '@/api/client'
 import { MarketingCampaignBar } from '@/components/agent/MarketingCampaignBar'
 import { readSseUntil, TaskTimeoutError } from '@/api/sse'
@@ -89,6 +92,7 @@ const ACTION_ICONS: Record<AgentActionIcon, LucideIcon> = {
   clapperboard: Clapperboard,
   folder: FolderOpen,
   megaphone: Megaphone,
+  'trending-up': TrendingUp,
 }
 
 // ── 任务进度：SSE 实时推流（替代 2s 轮询），连接失败自动回退轮询 ──
@@ -368,9 +372,15 @@ export default function AgentPage({
     const isUser = msg.role === 'user'
     // 报告卡片步骤：所有带结构化数据的步骤都渲染为数据卡（品类分析 + 选品可并存）；
     // 历史消息的完整报告折叠为"文字版"
-    const { planSteps, reportSteps, policySteps, plainSteps } =
-      splitAgentMessageSteps(msg.actionResults || [])
+    const {
+      planSteps,
+      reportSteps,
+      policySteps,
+      creativeTrendSteps,
+      plainSteps,
+    } = splitAgentMessageSteps(msg.actionResults || [])
     const hasReportCard = reportSteps.length > 0
+    const hasCreativeTrendCard = creativeTrendSteps.length > 0
     const collapseText = hasReportCard && msg.content.length > 400
     return (
       <motion.div
@@ -388,9 +398,11 @@ export default function AgentPage({
 
         {/* 消息内容 */}
         <div
-          className={`min-w-0 flex-1 max-w-[80%] max-md:max-w-[calc(100%-3rem)] space-y-2 ${
-            isUser ? 'items-end' : ''
-          }`}
+          className={`min-w-0 flex-1 space-y-2 ${
+            hasCreativeTrendCard
+              ? 'max-w-[92%] sm:max-w-[80%]'
+              : 'max-w-[80%] max-md:max-w-[calc(100%-3rem)]'
+          } ${isUser ? 'items-end' : ''}`}
         >
           {collapseText ? (
             // 长报告折叠：独立浅色容器承载文字版，避免灰色气泡上灰上加灰看不清
@@ -443,6 +455,13 @@ export default function AgentPage({
 
           {policySteps.map((step, idx) => (
             <PolicyEvidenceCard key={idx} step={step} />
+          ))}
+
+          {creativeTrendSteps.map((step, idx) => (
+            <MarketingCreativeTrendCard
+              key={idx}
+              report={step.data!.creative_trends as CreativeTrendReport}
+            />
           ))}
 
           {/* 执行步骤（非报告步骤） */}

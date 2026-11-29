@@ -27,7 +27,7 @@ from app.models.user import InsufficientCreditsError
 from app.services.workspace_billing_reconciliation import (
     BillingSpendingBlockedError,
 )
-from app.routers import auth, users, products, content, images, videos, marketing_videos, marketing_campaigns, marketing_copy, marketing_distribution, billing, shopify, batch, radar, ledger, analytics, agent, listings, platforms, product_variants, catalog, operations, voc, ip_risk, platform_policies
+from app.routers import auth, users, products, content, images, videos, marketing_videos, marketing_campaigns, marketing_copy, marketing_creative_trends, marketing_distribution, billing, shopify, batch, radar, ledger, analytics, agent, listings, platforms, product_variants, catalog, operations, voc, ip_risk, platform_policies
 from app.routers import (
     telemetry,
     admin_analytics,
@@ -235,6 +235,7 @@ app.include_router(videos.router, prefix=API_PREFIX)
 app.include_router(marketing_videos.router, prefix=API_PREFIX)
 app.include_router(marketing_campaigns.router, prefix=API_PREFIX)
 app.include_router(marketing_copy.router, prefix=API_PREFIX)
+app.include_router(marketing_creative_trends.router, prefix=API_PREFIX)
 app.include_router(marketing_distribution.router, prefix=API_PREFIX)
 app.include_router(billing.router, prefix=API_PREFIX)
 app.include_router(shopify.router, prefix=API_PREFIX)

@@ -588,6 +588,92 @@ async def test_creative_trend_api_hides_other_user_campaign(
 
 
 @pytest.mark.asyncio
+async def test_video_page_creative_trend_preview_works_without_campaign(
+    client,
+    auth_headers,
+    db_session,
+    monkeypatch,
+):
+    """视频工作台可以直接分析，不依赖营销活动。"""
+
+    user = (
+        await db_session.execute(
+            select(User).where(User.email == "test@example.com")
+        )
+    ).scalar_one()
+    user.plan = "professional"
+    await db_session.flush()
+    now = datetime.now(timezone.utc)
+    report = {
+        "status": "completed",
+        "provider": "justone_api_facebook",
+        "platform": "facebook",
+        "keyword": "Portable Cleaner",
+        "market": "US",
+        "language": "en",
+        "window": {
+            "start": (now - timedelta(days=14)).date().isoformat(),
+            "end": now.date().isoformat(),
+        },
+        "summary": {
+            "sample_size": 8,
+            "comments_sampled": 4,
+            "top_format": "video",
+            "top_hook": "问题型开头",
+        },
+        "format_breakdown": {},
+        "observed_patterns": [],
+        "comment_signals": [],
+        "recommended_video_brief": {
+            "format": "video",
+            "opening_instruction": "首秒展示清洁难题",
+        },
+        "evidence_posts": [],
+        "data_quality": {
+            "provider": "justone_api_facebook",
+            "limitations": ["公开互动不代表转化率"],
+        },
+    }
+
+    class _FakeService:
+        async def analyze(self, **kwargs):
+            assert kwargs["keyword"] == "Portable Cleaner"
+            assert kwargs["market"] == "US"
+            return report
+
+    monkeypatch.setattr(
+        "app.routers.marketing_creative_trends."
+        "build_runtime_creative_trend_service",
+        lambda: _FakeService(),
+    )
+    before = (
+        await db_session.execute(
+            select(MarketingCreativeTrendAnalysis)
+        )
+    ).scalars().all()
+
+    response = await client.post(
+        "/api/v1/creative-trends/analyze",
+        json={
+            "keyword": "Portable Cleaner",
+            "market": "US",
+            "language": "en",
+            "window_days": 14,
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["summary"]["sample_size"] == 8
+    after = (
+        await db_session.execute(
+            select(MarketingCreativeTrendAnalysis)
+        )
+    ).scalars().all()
+    assert len(after) == len(before)
+
+
+@pytest.mark.asyncio
 async def test_agent_analyzes_and_persists_facebook_trends(
     db_session,
     monkeypatch,

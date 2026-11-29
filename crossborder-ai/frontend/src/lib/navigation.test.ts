@@ -105,4 +105,5 @@ describe('navigation architecture', () => {
       { id: 'single', label: '商品图生视频' },
     ])
   })
+
 })

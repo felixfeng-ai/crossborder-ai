@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildVideoIdeaFromCreativeTrend,
   buildMarketingPipeline,
   downloadFilename,
   estimateVoiceoverCredits,
@@ -122,5 +123,43 @@ describe('marketing video helpers', () => {
         script: 'x'.repeat(340),
       }),
     ).toBe(4)
+  })
+
+  it('把 Facebook 趋势结论转换为可复用的视频创意输入', () => {
+    const idea = buildVideoIdeaFromCreativeTrend({
+      status: 'completed',
+      provider: 'justone_api_facebook',
+      platform: 'facebook',
+      keyword: '便携清洁器',
+      market: 'US',
+      language: 'en',
+      window: { start: '2026-11-15', end: '2026-11-29' },
+      summary: {
+        sample_size: 8,
+        comments_sampled: 4,
+        top_format: 'video',
+        top_hook: '问题型开头',
+      },
+      format_breakdown: {},
+      observed_patterns: [],
+      comment_signals: [],
+      recommended_video_brief: {
+        format: 'video',
+        hook_pattern: '问题型开头',
+        opening_instruction: '首秒展示清洁难题',
+        visual_sequence: ['展示问题', '演示步骤', '展示结果'],
+        guardrails: ['不得虚构效果'],
+      },
+      evidence_posts: [],
+      data_quality: {
+        provider: 'justone_api_facebook',
+        sample_size: 8,
+      },
+    })
+
+    expect(idea).toContain('便携清洁器')
+    expect(idea).toContain('首秒展示清洁难题')
+    expect(idea).toContain('展示问题')
+    expect(idea).toContain('不得虚构效果')
   })
 })

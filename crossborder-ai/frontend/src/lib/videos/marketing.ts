@@ -1,4 +1,5 @@
 import type { VideoQualityTier, VideoStylePreset } from './quality'
+import type { CreativeTrendReport } from '@/types/marketingCreativeTrends'
 
 export interface MarketingVideoBrief {
   title?: string
@@ -240,6 +241,31 @@ export function estimateVoiceoverCredits(brief: MarketingVideoBrief): number {
     .filter(Boolean)
     .join(' ')
   return Math.max(3, Math.ceil(text.length / 100))
+}
+
+/** 将趋势快照转换为可直接提交给营销视频 Agent 的创意输入。 */
+export function buildVideoIdeaFromCreativeTrend(
+  report: CreativeTrendReport,
+): string {
+  const brief = report.recommended_video_brief
+  const sequence = (brief?.visual_sequence || [])
+    .map((item, index) => `${index + 1}. ${item}`)
+    .join('\n')
+  const signals = (brief?.copy_signals || []).join('、')
+  const guardrails = (brief?.guardrails || []).join('；')
+  const lines = [
+    `围绕「${report.keyword}」制作一条面向 ${report.market} 市场的短视频。`,
+    brief?.opening_instruction
+      ? `开场要求：${brief.opening_instruction}`
+      : report.summary.top_hook
+        ? `开场要求：使用${report.summary.top_hook}`
+        : '',
+    sequence ? `镜头结构：\n${sequence}` : '',
+    signals ? `可复用表达：${signals}` : '',
+    guardrails ? `创作约束：${guardrails}` : '',
+    '保持商品真实外观、材质、Logo 和包装文字一致，不虚构效果或用户证言。',
+  ]
+  return lines.filter(Boolean).join('\n').slice(0, 3000)
 }
 
 /** 生成跨平台安全的视频、字幕或配音下载文件名。 */

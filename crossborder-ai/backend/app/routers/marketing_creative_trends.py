@@ -27,6 +27,7 @@ from app.services.workspace_scope import workspace_access_filter
 
 
 router = APIRouter(prefix="/marketing-campaigns", tags=["营销 Agent"])
+preview_router = APIRouter(prefix="/creative-trends", tags=["营销 Agent"])
 
 
 class AnalyzeCreativeTrendsRequest(BaseModel):
@@ -36,6 +37,15 @@ class AnalyzeCreativeTrendsRequest(BaseModel):
     window_days: int = Field(14, ge=1, le=30)
     max_posts: int = Field(20, ge=1, le=30)
     comments_per_post: int = Field(10, ge=0, le=20)
+
+
+class PreviewCreativeTrendsRequest(BaseModel):
+    """视频工作台直接分析输入，不依赖营销活动。"""
+
+    keyword: str = Field(..., min_length=2, max_length=160)
+    market: str = Field("US", min_length=2, max_length=20)
+    language: str = Field("en", min_length=2, max_length=20)
+    window_days: int = Field(14, ge=1, le=30)
 
 
 def _parse_dict(raw: str | None) -> dict[str, Any]:
@@ -244,3 +254,40 @@ async def get_creative_trend(
     if analysis is None:
         raise HTTPException(status_code=404, detail="趋势分析不存在")
     return serialize_creative_trend(analysis)
+
+
+@preview_router.post("/analyze")
+async def preview_creative_trends(
+    payload: PreviewCreativeTrendsRequest,
+    current_user: User = Depends(get_current_user),
+):
+    """视频工作台直接生成趋势结果，不写活动快照。"""
+
+    if not check_feature_access(current_user, "agent"):
+        raise HTTPException(
+            status_code=403,
+            detail="创意趋势分析仅限 Standard 及以上套餐使用",
+        )
+    keyword = payload.keyword.strip()
+    service = build_runtime_creative_trend_service()
+    try:
+        result = await service.analyze(
+            keyword=keyword,
+            market=payload.market.strip().upper(),
+            language=payload.language.strip(),
+            window_days=payload.window_days,
+            max_posts=20,
+            comments_per_post=10,
+        )
+    except CreativeTrendNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except CreativeTrendAuthorizationError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except CreativeTrendRequestError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return {
+        "keyword": keyword,
+        "market": payload.market.strip().upper(),
+        "language": payload.language.strip(),
+        "result": result,
+    }

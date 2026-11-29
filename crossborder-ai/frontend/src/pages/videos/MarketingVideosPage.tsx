@@ -23,8 +23,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ProductReferencePicker } from '@/components/videos/ProductReferencePicker'
 import { VideoQualityControls } from '@/components/videos/VideoQualityControls'
+import { CreativeTrendInlinePanel } from '@/components/videos/CreativeTrendInlinePanel'
 import {
   buildMarketingPipeline,
+  buildVideoIdeaFromCreativeTrend,
   downloadFilename,
   estimateVoiceoverCredits,
   marketingTemplateName,
@@ -329,6 +331,13 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
           </div>
         </div>
       )}
+
+      <CreativeTrendInlinePanel
+        productName={productName}
+        market={market}
+        language={language}
+        onApply={(report) => setIdea(buildVideoIdeaFromCreativeTrend(report))}
+      />
 
       <section className="border border-border bg-[var(--factory-panel)]">
         <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_310px]">

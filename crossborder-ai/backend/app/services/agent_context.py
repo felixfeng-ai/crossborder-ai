@@ -192,6 +192,8 @@ def build_system_prompt(workspace: str) -> str:
             "16. 只有用户明确要求选品、市场分析、竞争分析或商品判断时，才可使用 "
             "select_products、analyze_category、analyze_product_decision；"
             "生成营销方案时不得调用 select_products。\n"
+            "17. 用户要求 Facebook/Meta 公开帖子、视频、评论、爆款创意或趋势分析时，"
+            "必须调用 analyze_facebook_creative_trends；未选择营销活动时先提示选择。\n"
         )
     else:
         role = (

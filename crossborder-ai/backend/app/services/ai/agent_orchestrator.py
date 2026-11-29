@@ -179,6 +179,7 @@ MARKETING_ALLOWED_TOOLS = frozenset({
     "create_marketing_campaign_plan",
     "create_marketing_video_plan",
     "generate_marketing_copy",
+    "analyze_facebook_creative_trends",
     "screen_ip_risk",
     "search_platform_policies",
 })
@@ -1861,6 +1862,29 @@ class AgentOrchestrator:
             and result.get("status") == "success"
         ):
             return str(result.get("summary", ""))[:2400]
+        if (
+            func_name == "analyze_facebook_creative_trends"
+            and result.get("status") == "success"
+        ):
+            data = result.get("data")
+            data = data if isinstance(data, dict) else {}
+            report = data.get("creative_trends")
+            report = report if isinstance(report, dict) else {}
+            context = {
+                "action": func_name,
+                "status": "success",
+                "summary": result.get("summary", ""),
+                "data": {
+                    "analysis_id": data.get("analysis_id"),
+                    "keyword": report.get("keyword"),
+                    "summary": report.get("summary"),
+                    "recommended_video_brief": report.get(
+                        "recommended_video_brief"
+                    ),
+                    "data_quality": report.get("data_quality"),
+                },
+            }
+            return json.dumps(context, ensure_ascii=False, default=str)[:3600]
         return json.dumps(result, ensure_ascii=False, default=str)[:2000]
 
     async def run_react(

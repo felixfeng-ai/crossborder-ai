@@ -37,6 +37,24 @@ def test_marketing_plan_request_uses_marketing_tool_without_product_selection():
     assert "analyze_category" not in names
 
 
+def test_marketing_workspace_exposes_facebook_creative_trend_tool():
+    """Facebook 创意趋势是营销工具，必须出现在营销工作区工具清单中。"""
+
+    orchestrator = AgentOrchestrator(
+        user=None,
+        db=None,
+        workspace="marketing",
+    )
+
+    names = _tool_names(
+        orchestrator.tools_for_workspace(
+            "分析商品在 Facebook 近 14 天的公开热门创意"
+        )
+    )
+
+    assert "analyze_facebook_creative_trends" in names
+
+
 @pytest.mark.asyncio
 async def test_run_react_passes_only_marketing_safe_tools(monkeypatch):
     """模型调用入口必须使用工作区过滤后的工具集。"""
@@ -60,6 +78,67 @@ async def test_run_react_passes_only_marketing_safe_tools(monkeypatch):
     assert "create_marketing_campaign_plan" in names
     assert "select_products" not in names
     assert "analyze_category" not in names
+
+
+@pytest.mark.asyncio
+async def test_marketing_creative_trend_tool_round_is_allowed_and_executed(
+    monkeypatch,
+):
+    """模型选择 Facebook 趋势工具时不能被营销工作区过滤层拒绝。"""
+
+    orchestrator = AgentOrchestrator(
+        user=None,
+        db=None,
+        workspace="marketing",
+    )
+    captured: dict = {"tools": [], "executed": None}
+
+    async def fake_chat(messages, tools=None, max_tokens=2000):
+        captured["tools"] = tools or []
+        if not captured["executed"]:
+            return {
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "trend-call-1",
+                        "function": {
+                            "name": "analyze_facebook_creative_trends",
+                            "arguments": '{"window_days":14}',
+                        },
+                    }
+                ],
+            }
+        return {"content": "Facebook 创意趋势分析完成", "tool_calls": []}
+
+    async def fake_execute(func_name, func_args):
+        captured["executed"] = (func_name, func_args)
+        return {
+            "action": func_name,
+            "status": "success",
+            "summary": "已分析 10 条公开帖子",
+            "data": {
+                "analysis_id": str(uuid4()),
+                "creative_trends": {
+                    "status": "completed",
+                    "summary": {"sample_size": 10},
+                },
+            },
+        }
+
+    monkeypatch.setattr(orchestrator.llm, "chat_with_tools", fake_chat)
+    monkeypatch.setattr(orchestrator, "_execute_timed_tool", fake_execute)
+
+    result = await orchestrator.run_react(
+        "分析商品在 Facebook 近 14 天的公开热门创意"
+    )
+
+    assert "analyze_facebook_creative_trends" in _tool_names(captured["tools"])
+    assert captured["executed"] == (
+        "analyze_facebook_creative_trends",
+        {"window_days": 14},
+    )
+    assert result["steps"][0]["status"] == "success"
+    assert result["steps"][0]["data"]["creative_trends"]["summary"]["sample_size"] == 10
 
 
 def test_explicit_market_request_restores_analysis_tools_in_marketing():
@@ -125,6 +204,7 @@ def test_marketing_prompt_requires_campaign_plan_tool_and_forbids_implicit_selec
     prompt = build_system_prompt("marketing")
 
     assert "create_marketing_campaign_plan" in prompt
+    assert "analyze_facebook_creative_trends" in prompt
     assert "不得调用 select_products" in prompt
 
 

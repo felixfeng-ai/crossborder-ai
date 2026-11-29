@@ -33,6 +33,17 @@
 - 先新增失败测试复现生产行为：营销工作区工具清单不包含趋势工具。
 - 修复后营销 ReAct 回合专项通过：模型可见工具、允许执行、返回趋势卡数据。
 - 营销路由与创意趋势组合测试：`33 passed`。
+- 本地测试验证营销工作区工具清单包含 `analyze_facebook_creative_trends`，
+  且完整 ReAct 回合允许执行并返回趋势卡数据。
+
+### 发布
+
+- 提交：`cb91647 fix(agent): expose Facebook creative trend tool`。
+- GitHub Deploy：`46267883541`，结果 `success`。
+- GitHub CI：`46267883496`，结果 `success`。
+- 生产营销工作区工具清单：`trend_tool_visible=True`。
+- 生产 DeepSeek 实际工具选择验证：`model_tool_calls=analyze_facebook_creative_trends`。
+- 生产服务：`active`，本地与公网健康检查均为 `200`。
 
 ## v1.4.0 - 2026-11-29
 

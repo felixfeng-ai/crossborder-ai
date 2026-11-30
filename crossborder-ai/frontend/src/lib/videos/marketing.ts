@@ -11,6 +11,21 @@ export interface MarketingVideoBrief {
   shots?: MarketingVideoShot[]
 }
 
+/** 方案生成只依赖文本和商品素材，不依赖视频渲染服务是否就绪。 */
+export function canGenerateMarketingPlan(input: {
+  hasSelectedAsset: boolean
+  productName: string
+  idea: string
+  historyLoading: boolean
+}): boolean {
+  return (
+    input.hasSelectedAsset &&
+    input.productName.trim().length > 0 &&
+    input.idea.trim().length >= 3 &&
+    !input.historyLoading
+  )
+}
+
 export interface MarketingVideoShot {
   position: number
   title: string

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildVideoIdeaFromCreativeTrend,
   buildMarketingPipeline,
+  canGenerateMarketingPlan,
   downloadFilename,
   estimateVoiceoverCredits,
   marketingRenderProgress,
@@ -47,6 +48,25 @@ describe('marketing video helpers', () => {
     expect(projectStatusLabel('rendering')).toBe('生成中')
     expect(shotStatusLabel('running')).toBe('生成中')
     expect(marketingTemplateName('presenter_demo')).toBe('人物演示')
+  })
+
+  it('视频服务未配置时仍允许生成营销方案', () => {
+    expect(
+      canGenerateMarketingPlan({
+        hasSelectedAsset: true,
+        productName: 'Terra Body Oil',
+        idea: '让通勤族看到它有多方便',
+        historyLoading: false,
+      }),
+    ).toBe(true)
+    expect(
+      canGenerateMarketingPlan({
+        hasSelectedAsset: false,
+        productName: 'Terra Body Oil',
+        idea: '让通勤族看到它有多方便',
+        historyLoading: false,
+      }),
+    ).toBe(false)
   })
 
   it('计算分镜总时长与审批流水线', () => {

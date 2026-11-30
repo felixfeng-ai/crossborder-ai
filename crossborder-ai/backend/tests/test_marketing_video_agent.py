@@ -415,6 +415,65 @@ async def test_create_marketing_project_generates_brief_without_render(
 
 
 @pytest.mark.asyncio
+async def test_create_marketing_project_allows_plan_without_video_provider(
+    client: AsyncClient,
+    auth_headers: dict,
+    db_session,
+    tmp_path,
+    monkeypatch,
+):
+    """视频服务未配置时仍应生成营销方案，只在渲染阶段阻止成片生成。"""
+
+    asset = await _seed_asset(db_session, tmp_path, monkeypatch)
+    user = await _professional_user(db_session)
+    monkeypatch.setattr(settings, "MINIMAX_API_KEY", "")
+    monkeypatch.setattr(settings, "JIMENG_API_KEY", "")
+    monkeypatch.setattr(settings, "DEEPSEEK_API_KEY", "")
+    provider_config.clear_cache()
+
+    response = await client.post(
+        "/api/v1/marketing-videos/projects",
+        json={
+            "source_asset_id": str(asset.id),
+            "idea": "让通勤族看到它有多方便",
+            "product_name": "Terra Body Oil",
+            "platform": "tiktok",
+            "market": "US",
+            "language": "en",
+            "duration": 15,
+            "template_id": "presenter_demo",
+            "quality_tier": "draft",
+            "style_preset": "authentic_lifestyle",
+        },
+        headers=auth_headers,
+    )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["status"] == "brief_ready"
+    assert len(body["brief"]["shots"]) == 3
+    await db_session.refresh(user)
+    assert user.credits == 199
+    task_count = await db_session.scalar(
+        select(func.count()).select_from(VideoGenerationTask)
+    )
+    assert task_count == 0
+
+    rendered = await client.post(
+        f"/api/v1/marketing-videos/projects/{body['id']}/render",
+        headers=auth_headers,
+    )
+    assert rendered.status_code == 400
+    assert "视频服务" in rendered.json()["detail"]
+    await db_session.refresh(user)
+    assert user.credits == 199
+    task_count = await db_session.scalar(
+        select(func.count()).select_from(VideoGenerationTask)
+    )
+    assert task_count == 0
+
+
+@pytest.mark.asyncio
 async def test_render_marketing_project_creates_shot_tasks_and_deducts_credits(
     client: AsyncClient,
     auth_headers: dict,

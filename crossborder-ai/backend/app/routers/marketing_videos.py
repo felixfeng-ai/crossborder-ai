@@ -56,10 +56,7 @@ from app.services.video_quality import (
     list_style_presets,
     resolve_quality_tier,
 )
-from app.services.video_provider import (
-    get_video_capabilities_summary,
-    get_video_provider,
-)
+from app.services.video_provider import get_video_capabilities_summary
 from app.services.video_thumbnail import ensure_video_thumbnail
 from app.services.workspace_scope import workspace_access_filter
 
@@ -590,9 +587,6 @@ async def create_professional_storyboard_project(
     try:
         storyboard = parse_professional_storyboard(payload.script)
         quality_tier = resolve_quality_tier(payload.quality_tier)
-        provider = get_video_provider(str(quality_tier["provider"]))
-        if not provider.is_configured():
-            raise ValueError("所选 AI 视频服务暂未配置")
         get_style_preset(payload.style_preset)
         credits = _estimate_storyboard_quality_credits(
             storyboard.shots,
@@ -743,9 +737,6 @@ async def create_marketing_project(
         raise HTTPException(status_code=402, detail="积分不足，生成营销方案需要 1 积分")
     try:
         quality_tier = resolve_quality_tier(payload.quality_tier)
-        provider = get_video_provider(str(quality_tier["provider"]))
-        if not provider.is_configured():
-            raise ValueError("所选 AI 视频服务暂未配置")
         get_style_preset(payload.style_preset)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))

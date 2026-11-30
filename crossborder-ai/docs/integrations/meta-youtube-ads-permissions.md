@@ -1,5 +1,10 @@
 # Meta 与 YouTube 广告权限申请清单
 
+> 2026-11-30 更新：Google Ads API Developer Token 已于 2026-09-09 停用。
+> 个人开发者当前内部测试所需的 Google Cloud、OAuth、YouTube 上传和 Google Ads
+> 测试账户操作步骤，请优先参见
+> [`YouTube投放与Google Ads内部测试申请清单-2026-11-30.md`](<./YouTube投放与Google Ads内部测试申请清单-2026-11-30.md>)。
+
 ## Meta
 
 ### 需要申请
@@ -48,8 +53,11 @@ YouTube 广告需要同时配置 YouTube 与 Google Ads，不是只有 YouTube D
 ### YouTube 广告
 
 - 启用 Google Ads API。
-- 申请 Google Ads API Developer Token。
-- 从 Test Access 验证代码，再申请 Basic / Standard Access 用于真实客户账户。
+- 启用 Google Ads API 后，Google Cloud Project 自动获得 Test Access。
+- 使用独立的 Google Ads 测试经理账户和测试客户账户验证广告结构。
+- 如需操作真实客户账户，在 Google Cloud 的 Google Ads API Overview 页面申请
+  Explorer Access；更高额度或受限功能再申请 Basic / Standard Access。
+- Developer Token 已于 2026-09-09 停用，新接入不再申请 Developer Token。
 - OAuth scope：`https://www.googleapis.com/auth/adwords`。
 - 用户自己的 Google Ads 客户 ID 需要授权给平台 OAuth 用户；通过经理账户接入时需要正确的登录客户 ID。
 - Google Ads API 合规审核、隐私政策和平台说明。

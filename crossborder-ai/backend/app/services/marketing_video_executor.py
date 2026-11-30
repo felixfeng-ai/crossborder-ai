@@ -18,6 +18,7 @@ from app.models.video_generation_task import VideoGenerationTask
 from app.services.credit_service import add_credits
 from app.services.marketing_subtitles import build_marketing_srt
 from app.services.professional_storyboard import provider_render_duration
+from app.services.video_provider import get_video_provider
 from app.services.video_quality import get_video_target_size
 from app.services.video_task_executor import cancel_video_task, submit_video_task
 
@@ -308,6 +309,9 @@ async def start_marketing_project(
         raise ValueError("营销方案没有分镜")
     if not project.source_asset_id:
         raise ValueError("商品首帧已不存在")
+    provider = get_video_provider(project.provider or "minimax")
+    if not provider.is_configured():
+        raise ValueError("所选 AI 视频服务暂未配置")
 
     tasks: list[VideoGenerationTask] = []
     try:

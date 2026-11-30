@@ -27,6 +27,7 @@ import { CreativeTrendInlinePanel } from '@/components/videos/CreativeTrendInlin
 import {
   buildMarketingPipeline,
   buildVideoIdeaFromCreativeTrend,
+  canGenerateMarketingPlan,
   downloadFilename,
   estimateVoiceoverCredits,
   marketingTemplateName,
@@ -206,12 +207,12 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
   }, [history, selectedProjectId])
 
   const selectedAsset = assets.find((asset) => asset.id === selectedAssetId) || null
-  const canGeneratePlan =
-    Boolean(selectedAsset) &&
-    productName.trim().length > 0 &&
-    idea.trim().length >= 3 &&
-    capabilities?.enabled &&
-    !historyQuery.isLoading
+  const canGeneratePlan = canGenerateMarketingPlan({
+    hasSelectedAsset: Boolean(selectedAsset),
+    productName,
+    idea,
+    historyLoading: historyQuery.isLoading,
+  })
 
   // 创建方案携带幂等键，避免双击或网络重试生成重复且重复计费的项目。
   const createMutation = useMutation({
@@ -326,7 +327,7 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
           <div>
             <p className="text-sm font-medium">营销视频 Agent 暂不可用</p>
             <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-              管理员配置 MiniMax 视频服务后即可生成方案和成片。
+              现在仍可生成营销方案和分镜；配置视频服务后才能渲染成片。
             </p>
           </div>
         </div>
@@ -441,6 +442,7 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
               project={project}
               onRender={() => renderMutation.mutate(project.id)}
               onCancel={() => cancelMutation.mutate(project.id)}
+              canRender={Boolean(capabilities?.enabled)}
               rendering={renderMutation.isPending}
               canceling={cancelMutation.isPending}
               voice={capabilities?.voice}
@@ -611,6 +613,7 @@ function ProjectWorkspace({
   project,
   onRender,
   onCancel,
+  canRender,
   rendering,
   canceling,
   voice,
@@ -618,6 +621,7 @@ function ProjectWorkspace({
   project: MarketingVideoProject
   onRender: () => void
   onCancel: () => void
+  canRender: boolean
   rendering: boolean
   canceling: boolean
   voice?: MarketingCapabilities['voice']
@@ -637,13 +641,21 @@ function ProjectWorkspace({
           <div className="flex items-center gap-2">
             <span className="metric-number text-sm">{project.credits_estimated} 积分</span>
             {project.status === 'brief_ready' && (
-              <Button onClick={onRender} disabled={rendering}>
+              <Button
+                onClick={onRender}
+                disabled={rendering || !canRender}
+                title={canRender ? undefined : '配置视频服务后才能生成成片'}
+              >
                 {rendering ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
                   <Play className="mr-2 h-4 w-4" />
                 )}
-                {rendering ? '提交中...' : '确认并生成成片'}
+                {rendering
+                  ? '提交中...'
+                  : canRender
+                    ? '确认并生成成片'
+                    : '视频服务待配置'}
               </Button>
             )}
             {project.status === 'rendering' && (

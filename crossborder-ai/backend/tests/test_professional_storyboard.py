@@ -277,6 +277,55 @@ async def test_storyboard_preview_and_create_preserve_shots_without_plan_charge(
 
 
 @pytest.mark.asyncio
+async def test_storyboard_project_allows_storyboard_without_video_provider(
+    client,
+    db_session,
+    auth_headers,
+    tmp_path,
+    monkeypatch,
+):
+    """专业分镜保存不调用视频服务，未配置供应商时仍应成功。"""
+
+    asset = await _seed_asset(db_session, tmp_path, monkeypatch)
+    user = await _professional_user(db_session)
+    monkeypatch.setattr(settings, "MINIMAX_API_KEY", "")
+    monkeypatch.setattr(settings, "JIMENG_API_KEY", "")
+    provider_config.clear_cache()
+
+    created = await client.post(
+        "/api/v1/marketing-videos/storyboards/projects",
+        json={
+            "source_asset_id": str(asset.id),
+            "product_name": "DONMIS 圣诞香薰礼盒",
+            "script": SCRIPT,
+            "platform": "tiktok",
+            "market": "US",
+            "language": "en",
+            "quality_tier": "standard",
+            "style_preset": "authentic_lifestyle",
+        },
+        headers=auth_headers,
+    )
+
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["status"] == "brief_ready"
+    assert body["mode"] == "script"
+    assert len(body["shots"]) == 8
+    await db_session.refresh(user)
+    assert user.credits == 1000
+
+    rendered = await client.post(
+        f"/api/v1/marketing-videos/projects/{body['id']}/render",
+        headers=auth_headers,
+    )
+    assert rendered.status_code == 400
+    assert "视频服务" in rendered.json()["detail"]
+    await db_session.refresh(user)
+    assert user.credits == 1000
+
+
+@pytest.mark.asyncio
 async def test_storyboard_project_accepts_nine_product_reference_images(
     client,
     db_session,

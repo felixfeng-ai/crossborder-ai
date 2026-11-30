@@ -4,6 +4,66 @@
 
 # Web 发布记录
 
+## v1.4.7 - 2026-11-30
+
+### 交付主题
+
+修复视频供应商未配置时营销方案被错误拦截的问题，并确保成片渲染失败时不会
+残留无效视频任务。
+
+### 业务变化
+
+- 未配置 MiniMax / 即梦时，营销方案和专业分镜仍可正常创建。
+- 方案生成只扣除 1 积分，不再要求视频供应商已配置。
+- 没有视频服务时，成片按钮显示“视频服务待配置”并禁用。
+- 渲染阶段仍会阻止真实视频任务；未配置供应商时不创建任务、不扣视频积分。
+
+### 技术变化
+
+- 营销方案和专业分镜创建接口不再检查视频供应商配置。
+- `start_marketing_project` 在创建任务前预检供应商，避免供应商未配置时写入残留任务。
+- 新增纯函数 `canGenerateMarketingPlan`，让方案生成条件与成片渲染能力解耦。
+- 新增后端回归测试，覆盖无视频供应商时方案/分镜可创建、渲染被拦截。
+
+### 验证
+
+- 营销视频与专业分镜测试：`34 passed`。
+- Agent 能力循环与工作区隔离回归：`21 passed`。
+- 前端全量：`77 files / 258 tests passed`。
+- TypeScript 类型检查：通过。
+- Vite 生产构建：通过。
+- `npm run lint` 未执行成功：仓库未安装 `eslint` 命令，属于既有工具配置缺口。
+
+## v1.4.6 - 2026-11-30
+
+### 交付主题
+
+新增 YouTube 投放与 Google Ads 个人开发者内部测试的完整申请清单，并根据 2026 年
+官方变化修正 Developer Token 已停用后的接入流程。
+
+### 文档变化
+
+- 新增 `docs/integrations/YouTube投放与Google Ads内部测试申请清单-2026-11-30.md`。
+- 清单覆盖 Google Cloud Project、OAuth Client、OAuth Scope、Test users、YouTube
+  频道、Google Ads 测试经理/客户账户、频道关联、生产化权限和官方申请链接。
+- 更新 `docs/integrations/meta-youtube-ads-permissions.md`，移除“新接入必须申请
+  Developer Token”的过期前置条件，并增加新清单入口。
+- 明确 External + Testing 的 refresh token 会在 7 天后过期，Google Ads 测试账户
+  不产生真实曝光、花费和转化数据。
+
+### 验证
+
+- 已对照 Google 官方 Developer Token、Access Levels、Test Accounts、OAuth Audience
+  和 YouTube Upload 文档核对当前流程。
+- 本次仅修改 Markdown 文档，未修改运行时代码和环境变量。
+
+### 当前边界
+
+- OAuth callback、Token 交换与刷新、YouTube 上传 Adapter、Google Ads 测试广告
+  Adapter 和效果回收仍未实现。
+- 当前 `GOOGLE_ADS_DEVELOPER_TOKEN` 仍是代码中的遗留配置，后续实现需改为 Cloud
+  Project access level 和相关 OAuth/账户检查。
+
 ## v1.4.5 - 2026-11-30
 
 ### 交付主题

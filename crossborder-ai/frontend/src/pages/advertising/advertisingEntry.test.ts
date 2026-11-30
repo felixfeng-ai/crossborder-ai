@@ -13,6 +13,8 @@ describe('advertising center entry', () => {
     expect(source).toContain('YouTube 广告')
     expect(source).toContain('确认预算')
     expect(source).toContain('确认受众')
+    expect(source).toContain('暂停草稿已创建')
+    expect(source).toContain('未重复创建')
   })
 
   it('完成视频可以直接带入投放中心并预选素材', () => {

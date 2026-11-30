@@ -380,7 +380,9 @@ export default function AdvertisingPage() {
       return response.data as {
         mode: 'validate' | 'paused'
         customer_id: string
+        campaign_id?: string | null
         campaign_paused: boolean
+        idempotent_replay?: boolean
       }
     },
     onMutate: () => {
@@ -391,7 +393,9 @@ export default function AdvertisingPage() {
       setSuccessMessage(
         result.mode === 'validate'
           ? `Google Ads ${result.customer_id} 构建校验通过，未创建资源。`
-          : `已在 Google Ads ${result.customer_id} 创建暂停草稿，不会产生曝光和费用。`,
+          : result.idempotent_replay
+            ? `Google Ads 暂停草稿已存在${result.campaign_id ? `：Campaign ${result.campaign_id}` : ''}，未重复创建。`
+            : `已在 Google Ads ${result.customer_id} 创建暂停草稿${result.campaign_id ? `：Campaign ${result.campaign_id}` : ''}，不会产生曝光和费用。`,
       )
       queryClient.invalidateQueries({ queryKey: ['ad-launch-drafts'] })
     },
@@ -903,6 +907,16 @@ export default function AdvertisingPage() {
                       {missingRequirementLabels(draft.missing_requirements).join('；')}
                     </p>
                   )}
+                  {draft.external_campaign_id && (
+                    <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                      Google Ads Campaign ID：{draft.external_campaign_id}
+                    </p>
+                  )}
+                  {draft.error && (
+                    <p className="mt-1 break-words text-[11px] leading-4 text-[color:var(--factory-coral)]">
+                      {draft.error}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p className="text-[11px] text-muted-foreground">确认预算</p>
@@ -939,6 +953,11 @@ export default function AdvertisingPage() {
                         )}
                         上传视频
                       </Button>
+                    ) : draft.status === 'paused_ready' ? (
+                      <span className="inline-flex min-h-9 items-center gap-1.5 border border-border px-3 text-xs text-muted-foreground">
+                        <PauseCircle className="h-4 w-4" />
+                        暂停草稿已创建
+                      </span>
                     ) : (
                       <>
                         <Button

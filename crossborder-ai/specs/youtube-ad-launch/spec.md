@@ -43,6 +43,8 @@
 - `validate` 设置 `validateOnly=true`，不创建资源
 - `paused` 原子创建 Campaign Budget、Demand Gen Campaign、Ad Group、
   YouTube/Logo Asset 和 Demand Gen Video Ad
+- 用户确认的目标市场会转换为 Google Ads 正向地域定向，广告语言会转换为
+  正向语言定向；不支持的国家或语言在调用 Google Ads 前返回可读错误
 - Campaign 状态固定为 `PAUSED`
 - 响应回写 Campaign、Ad Group、Ad 和 YouTube Video ID
 
@@ -50,8 +52,11 @@
 
 - 不存在 `live` 或 `enabled` 模式
 - 任何用户输入都不能覆盖 Campaign 的 `PAUSED` 状态
+- 同一草稿已完成 `paused_ready` 后再次请求 `paused` 时返回原 Campaign ID，
+  不重复创建第二套广告结构
 - `AD_LAUNCH_LIVE_PUBLISH_ENABLED` 不参与此阶段创建启用广告
-- 所有外部请求失败返回可读错误，不把远端原始 Token 写入响应或日志
+- 所有外部请求失败返回可读错误，包括 Google Ads 字段路径和错误码，
+  不把远端原始 Token 写入响应或日志
 
 ## 数据
 

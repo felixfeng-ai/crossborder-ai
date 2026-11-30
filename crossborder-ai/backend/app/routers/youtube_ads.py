@@ -98,6 +98,34 @@ def _decrypt_credentials(connection: PlatformConnection) -> dict:
     return credentials
 
 
+def _configured_customer_id(connection: PlatformConnection) -> str:
+    """优先使用显式配置，其次复用 OAuth 回调时缓存的账户 ID。"""
+
+    configured = (settings.GOOGLE_ADS_CUSTOMER_ID or "").strip()
+    if configured:
+        return normalize_customer_id(configured)
+    try:
+        metadata = json.loads(connection.metadata_json or "{}")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        metadata = {}
+    customer_ids = metadata.get("customer_ids") or []
+    if customer_ids:
+        return normalize_customer_id(str(customer_ids[0]))
+    return ""
+
+
+def _draft_audience(draft: AdLaunchDraft) -> dict:
+    """读取确认时的受众快照；损坏时给用户明确的重建提示。"""
+
+    try:
+        audience = json.loads(draft.audience_json or "{}")
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise YouTubeAdsError("投放受众数据损坏，请重新确认受众并保存草稿") from exc
+    if not isinstance(audience, dict):
+        raise YouTubeAdsError("投放受众数据格式异常，请重新确认受众并保存草稿")
+    return audience
+
+
 async def _valid_access_token(
     db: AsyncSession,
     connection: PlatformConnection,
@@ -378,11 +406,26 @@ async def youtube_build(
     if connection is None:
         raise HTTPException(status_code=400, detail="请先连接 YouTube")
     try:
+        customer_id = _configured_customer_id(connection)
+        # 已完成暂停草稿的请求直接复用原结果，避免用户重复点击产生第二套广告结构。
+        if (
+            payload.mode == "paused"
+            and draft.status == "paused_ready"
+            and draft.external_campaign_id
+        ):
+            return {
+                "mode": payload.mode,
+                "customer_id": customer_id,
+                "campaign_id": draft.external_campaign_id,
+                "live_publish_enabled": False,
+                "status": draft.status,
+                "campaign_paused": True,
+                "operations_count": 0,
+                "idempotent_replay": True,
+                "response": {},
+            }
         access_token = await _valid_access_token(db, connection)
-        configured_customer_id = (settings.GOOGLE_ADS_CUSTOMER_ID or "").strip()
-        if configured_customer_id:
-            customer_id = normalize_customer_id(configured_customer_id)
-        else:
+        if not customer_id:
             customer_ids = await list_accessible_google_ads_customers(access_token)
             if not customer_ids:
                 raise YouTubeAdsError("当前 Google 账号没有可访问的 Google Ads 账户")
@@ -395,6 +438,8 @@ async def youtube_build(
             video_id=video_id,
             final_url=settings.GOOGLE_ADS_FINAL_URL or settings.APP_URL,
             business_name=settings.GOOGLE_ADS_BUSINESS_NAME,
+            audience=_draft_audience(draft),
+            language=draft.language,
         )
         response = await mutate_google_ads(
             access_token=access_token,
@@ -419,9 +464,11 @@ async def youtube_build(
     return {
         "mode": payload.mode,
         "customer_id": customer_id,
+        "campaign_id": draft.external_campaign_id,
         "live_publish_enabled": False,
         "status": draft.status,
         "campaign_paused": True,
         "operations_count": len(operations),
+        "idempotent_replay": False,
         "response": response,
     }

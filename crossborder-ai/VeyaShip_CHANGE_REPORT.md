@@ -4,6 +4,48 @@
 
 # Web 发布记录
 
+## v1.5.0 - 2026-11-30
+
+### 交付主题
+
+补齐 YouTube 暂停草稿的受众定向与重复提交保护，降低首次线上 Google Ads
+真实创建失败的概率。
+
+### 业务变化
+
+- 用户确认的目标市场和广告语言会写入 Demand Gen 广告组正向定向，
+  不再只保存在 VeyaShip 投放草稿里。
+- 同一个草稿创建暂停草稿后再次提交，不重复创建第二套 Campaign。
+- 投放列表显示 Google Ads Campaign ID 和具体失败原因。
+- Google Ads 返回字段错误时，页面显示字段路径与错误码，便于线上定位。
+
+### 技术变化
+
+- 增加当前产品支持国家与语言到 Google Ads 常量的稳定映射。
+- Demand Gen Ad Group 固定为 `ENABLED`，Campaign 仍由服务端固定为 `PAUSED`，
+  不存在启用 Campaign 的代码路径。
+- 移除创建请求中不可写的 `biddingStrategyType` 字段，继续使用 `targetCpa`。
+- Mutate 响应改为按结果类型读取 Campaign、Ad Group 和 AdGroupAd，
+  不再依赖容易受定向条件数量影响的固定下标。
+- 新增 `paused_ready` 幂等回放，返回原 Campaign ID 并标记
+  `idempotent_replay=true`。
+- 新增受众数据损坏、国家或语言不受支持时的可读中文错误。
+
+### 验证
+
+- YouTube 广告与投放草稿后端专项：`23 passed`。
+- 广告中心前端专项：`7 passed`。
+- 前端 TypeScript 类型检查：通过。
+- Vite 生产构建：通过。
+- Python 编译检查：通过。
+- 真实 Google Ads Mutate 未在本地执行；由用户使用生产账号进行线上验收。
+
+### 当前边界
+
+- Google Ads 当前自动写入国家和语言定向；年龄和兴趣仍作为平台确认快照保存，
+  尚未映射到 Google Ads 兴趣受众目录。
+- Campaign 仍只能创建为暂停状态，不会产生曝光或广告费。
+
 ## v1.4.9 - 2026-11-30
 
 ### 交付主题

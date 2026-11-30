@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 
+import httpx
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -17,6 +18,8 @@ from app.services.youtube_ads import (
     GOOGLE_OAUTH_SCOPES,
     build_demand_gen_operations,
     build_google_oauth_url,
+    extract_google_ads_resource_ids,
+    format_google_ads_error,
     normalize_customer_id,
     token_credentials,
     token_needs_refresh,
@@ -67,13 +70,106 @@ def test_demand_gen_operations_are_always_paused():
         video_id="abc123xyz00",
         final_url="https://veyaship.com",
         business_name="VeyaShip",
+        audience={
+            "country_codes": ["US", "CA"],
+            "languages": ["en"],
+            "age_min": 18,
+            "age_max": 45,
+            "interests": ["beauty"],
+            "exclusions": [],
+        },
+        language="en",
     )
 
     campaign_create = operations[1]["campaignOperation"]["create"]
     assert campaign_create["status"] == "PAUSED"
     assert campaign_create["advertisingChannelType"] == "DEMAND_GEN"
-    assert "ENABLED" not in str(operations)
-    assert len(operations) == 6
+    assert campaign_create["targetCpa"]["targetCpaMicros"] == "1000000"
+    assert "biddingStrategyType" not in campaign_create
+    assert operations[2]["adGroupOperation"]["create"]["status"] == "ENABLED"
+    criterion_operations = [
+        item["adGroupCriterionOperation"]["create"]
+        for item in operations
+        if "adGroupCriterionOperation" in item
+    ]
+    assert {
+        item["location"]["geoTargetConstant"]
+        for item in criterion_operations
+        if "location" in item
+    } == {"geoTargetConstants/2840", "geoTargetConstants/2124"}
+    assert {
+        item["language"]["languageConstant"]
+        for item in criterion_operations
+        if "language" in item
+    } == {"languageConstants/1000"}
+    assert len(operations) == 9
+
+
+def test_demand_gen_operations_reject_unknown_market():
+    with pytest.raises(ValueError, match="目标国家"):
+        build_demand_gen_operations(
+            customer_id="7305979354",
+            title="VeyaShip pause test",
+            daily_budget=35,
+            duration_days=7,
+            video_id="abc123xyz00",
+            final_url="https://veyaship.com",
+            business_name="VeyaShip",
+            audience={"country_codes": ["XX"], "languages": ["en"]},
+            language="en",
+        )
+
+
+def test_google_ads_resource_ids_are_read_by_result_type():
+    response = {
+        "mutateOperationResponses": [
+            {"campaignBudgetResult": {"resourceName": "customers/1/campaignBudgets/11"}},
+            {"campaignResult": {"resourceName": "customers/1/campaigns/22"}},
+            {"adGroupResult": {"resourceName": "customers/1/adGroups/33"}},
+            {"adGroupCriterionResult": {"resourceName": "customers/1/adGroupCriteria/33~44"}},
+            {"assetResult": {"resourceName": "customers/1/assets/55"}},
+            {"adGroupAdResult": {"resourceName": "customers/1/adGroupAds/33~66"}},
+        ]
+    }
+
+    assert extract_google_ads_resource_ids(response) == {
+        "campaign_id": "22",
+        "ad_group_id": "33",
+        "creative_id": "33~66",
+    }
+
+
+def test_google_ads_error_includes_field_and_error_code():
+    response = httpx.Response(
+        400,
+        json={
+            "error": {
+                "message": "Request contains an invalid argument.",
+                "details": [
+                    {
+                        "errors": [
+                            {
+                                "errorCode": {"campaignError": "MISSING_ARGUMENT"},
+                                "message": "A required field is missing.",
+                                "location": {
+                                    "fieldPathElements": [
+                                        {"fieldName": "campaign"},
+                                        {"fieldName": "advertising_channel_type"},
+                                    ]
+                                },
+                            }
+                        ]
+                    }
+                ],
+            }
+        },
+    )
+
+    message = format_google_ads_error(response)
+
+    assert "A required field is missing." in message
+    assert "字段：campaign.advertising_channel_type" in message
+    assert "错误码：MISSING_ARGUMENT" in message
 
 
 def test_youtube_build_request_rejects_non_paused_modes():

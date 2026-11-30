@@ -39,6 +39,29 @@ GOOGLE_OAUTH_SCOPES = (
     "https://www.googleapis.com/auth/adwords",
 )
 
+# 产品当前开放的国家/语言选项到 Google Ads 常量的稳定映射。
+# 这些 ID 来自 Google Ads 官方 Codes and formats，不能在请求里直接传 ISO 代码。
+GOOGLE_ADS_COUNTRY_CRITERIA = {
+    "US": "2840",
+    "GB": "2826",
+    "DE": "2276",
+    "JP": "2392",
+    "SG": "2702",
+    "AE": "2784",
+    "CA": "2124",
+    "AU": "2036",
+    "FR": "2250",
+}
+GOOGLE_ADS_LANGUAGE_CRITERIA = {
+    "en": "1000",
+    "de": "1001",
+    "fr": "1002",
+    "es": "1003",
+    "ja": "1005",
+    "zh": "1017",
+    "zh-cn": "1017",
+}
+
 
 class YouTubeAdsError(ValueError):
     """可安全返回给用户的 YouTube 广告业务错误。"""
@@ -326,6 +349,85 @@ def _resource_id(resource_name: str | None) -> str:
     return str(resource_name).rstrip("/").split("/")[-1]
 
 
+def _targeting_operations(
+    *,
+    ad_group_resource: str,
+    audience: dict[str, Any] | None,
+    fallback_language: str,
+) -> list[dict[str, Any]]:
+    """把用户确认的国家和语言转换为 Demand Gen 正向定向条件。"""
+
+    audience = audience or {}
+    country_codes = [
+        str(code).strip().upper()
+        for code in (audience.get("country_codes") or [])
+        if str(code).strip()
+    ]
+    language_codes = [
+        str(code).strip().lower()
+        for code in (audience.get("languages") or [])
+        if str(code).strip()
+    ]
+    if not language_codes and fallback_language:
+        language_codes = [fallback_language.strip().lower()]
+    if not country_codes:
+        raise YouTubeAdsError("Google Ads 草稿至少需要一个目标国家")
+    if not language_codes:
+        raise YouTubeAdsError("Google Ads 草稿至少需要一种广告语言")
+
+    unknown_countries = sorted(
+        code for code in set(country_codes) if code not in GOOGLE_ADS_COUNTRY_CRITERIA
+    )
+    unknown_languages = sorted(
+        code for code in set(language_codes) if code not in GOOGLE_ADS_LANGUAGE_CRITERIA
+    )
+    if unknown_countries:
+        raise YouTubeAdsError(
+            f"暂不支持这些 Google Ads 目标国家：{', '.join(unknown_countries)}"
+        )
+    if unknown_languages:
+        raise YouTubeAdsError(
+            f"暂不支持这些 Google Ads 广告语言：{', '.join(unknown_languages)}"
+        )
+
+    operations: list[dict[str, Any]] = []
+    for country_code in dict.fromkeys(country_codes):
+        operations.append(
+            {
+                "adGroupCriterionOperation": {
+                    "create": {
+                        "adGroup": ad_group_resource,
+                        "status": "ENABLED",
+                        "location": {
+                            "geoTargetConstant": (
+                                "geoTargetConstants/"
+                                f"{GOOGLE_ADS_COUNTRY_CRITERIA[country_code]}"
+                            )
+                        },
+                    }
+                }
+            }
+        )
+    for language_code in dict.fromkeys(language_codes):
+        operations.append(
+            {
+                "adGroupCriterionOperation": {
+                    "create": {
+                        "adGroup": ad_group_resource,
+                        "status": "ENABLED",
+                        "language": {
+                            "languageConstant": (
+                                "languageConstants/"
+                                f"{GOOGLE_ADS_LANGUAGE_CRITERIA[language_code]}"
+                            )
+                        },
+                    }
+                }
+            }
+        )
+    return operations
+
+
 def build_demand_gen_operations(
     *,
     customer_id: str,
@@ -335,6 +437,8 @@ def build_demand_gen_operations(
     video_id: str,
     final_url: str,
     business_name: str,
+    audience: dict[str, Any] | None = None,
+    language: str = "",
 ) -> list[dict[str, Any]]:
     """构造原子 Demand Gen 草稿；Campaign 状态永远固定为 PAUSED。"""
 
@@ -358,8 +462,13 @@ def build_demand_gen_operations(
         business_name or settings.GOOGLE_ADS_BUSINESS_NAME,
         25,
     ) or "VeyaShip"
+    targeting_operations = _targeting_operations(
+        ad_group_resource=ad_group_resource,
+        audience=audience,
+        fallback_language=language,
+    )
 
-    return [
+    operations = [
         {
             "campaignBudgetOperation": {
                 "create": {
@@ -394,9 +503,11 @@ def build_demand_gen_operations(
                     "resourceName": ad_group_resource,
                     "name": safe_title,
                     "campaign": campaign_resource,
+                    "status": "ENABLED",
                 }
             }
         },
+        *targeting_operations,
         {
             "assetOperation": {
                 "create": {
@@ -448,6 +559,7 @@ def build_demand_gen_operations(
             }
         },
     ]
+    return operations
 
 
 async def mutate_google_ads(
@@ -480,18 +592,67 @@ async def mutate_google_ads(
     except httpx.HTTPError as exc:
         raise YouTubeAdsError("连接 Google Ads API 失败") from exc
     if response.status_code not in {200, 201}:
-        detail = ""
-        try:
-            body = response.json()
-            error = body.get("error") or {}
-            detail = str(error.get("message") or "")[:500]
-        except ValueError:
-            detail = ""
-        raise YouTubeAdsError(detail or "Google Ads 请求校验失败")
+        raise YouTubeAdsError(format_google_ads_error(response))
     try:
         return response.json()
     except ValueError as exc:
         raise YouTubeAdsError("Google Ads 返回格式异常") from exc
+
+
+def format_google_ads_error(response: httpx.Response) -> str:
+    """优先提取 Google Ads 的字段错误，帮助用户定位首个失败操作。"""
+
+    try:
+        body = response.json()
+    except ValueError:
+        return "Google Ads 请求校验失败"
+
+    # REST 错误通常在 error.details 中放 GoogleAdsFailure，
+    # 其中 errors[0] 同时包含错误码、字段路径和更具体的原因。
+    error = body.get("error") or {}
+    details = error.get("details") or []
+    failure = next(
+        (
+            item
+            for item in details
+            if isinstance(item, dict) and isinstance(item.get("errors"), list)
+        ),
+        None,
+    )
+    if failure and failure["errors"]:
+        first_error = failure["errors"][0] or {}
+        message = str(
+            first_error.get("message")
+            or error.get("message")
+            or "Google Ads 请求校验失败"
+        ).strip()
+        field_path = ".".join(
+            str(element.get("fieldName") or "")
+            for element in (
+                (first_error.get("location") or {}).get("fieldPathElements") or []
+            )
+            if element.get("fieldName")
+        )
+        error_code = next(
+            (
+                str(value)
+                for value in (first_error.get("errorCode") or {}).values()
+                if value
+            ),
+            "",
+        )
+        context = "；".join(
+            item
+            for item in (
+                f"字段：{field_path}" if field_path else "",
+                f"错误码：{error_code}" if error_code else "",
+            )
+            if item
+        )
+        return f"{message}（{context}）"[:800] if context else message[:800]
+
+    detail = str(error.get("message") or "").strip()
+    return (detail or "Google Ads 请求校验失败")[:800]
 
 
 def extract_google_ads_resource_ids(response: dict[str, Any]) -> dict[str, str]:
@@ -499,15 +660,17 @@ def extract_google_ads_resource_ids(response: dict[str, Any]) -> dict[str, str]:
 
     items = response.get("mutateOperationResponses") or []
 
-    def result_at(index: int, key: str) -> str:
-        if index >= len(items):
-            return ""
-        return _resource_id((items[index].get(key) or {}).get("resourceName"))
+    def result_for(key: str) -> str:
+        # 定向条件数量会随市场变化，不能再用固定数组下标读取结果。
+        for item in items:
+            if isinstance(item, dict) and item.get(key):
+                return _resource_id((item.get(key) or {}).get("resourceName"))
+        return ""
 
     return {
-        "campaign_id": result_at(1, "campaignResult"),
-        "ad_group_id": result_at(2, "adGroupResult"),
-        "creative_id": result_at(5, "adGroupAdResult"),
+        "campaign_id": result_for("campaignResult"),
+        "ad_group_id": result_for("adGroupResult"),
+        "creative_id": result_for("adGroupAdResult"),
     }
 
 

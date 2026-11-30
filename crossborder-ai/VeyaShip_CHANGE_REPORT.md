@@ -4,6 +4,52 @@
 
 # Web 发布记录
 
+## v1.4.9 - 2026-11-30
+
+### 交付主题
+
+一次性接通 YouTube 广告第一阶段真实链路：Google OAuth、加密 Token、
+YouTube 视频上传、Google Ads `validateOnly` 和暂停 Demand Gen 草稿。
+
+### 业务变化
+
+- 投放中心新增 Google 账号连接、重新连接和 YouTube 频道状态展示。
+- 已完成营销视频可上传为 YouTube `unlisted` 视频。
+- 保存的 YouTube 投放草稿支持“验证构建”和“创建暂停草稿”。
+- `validate` 模式只验证请求，不创建 Google Ads 资源。
+- `paused` 模式创建暂停 Campaign、Ad Group、视频/Logo Asset 和视频广告，
+  不产生曝光或广告费。
+- 页面明确提示当前只能创建暂停草稿，不存在启用广告的按钮。
+
+### 技术变化
+
+- 新增 `/api/v1/ad-launches/youtube` OAuth、连接、上传和构建接口。
+- OAuth state 绑定用户和工作区，10 分钟过期。
+- Google access/refresh token 使用 Fernet 密文写入 `platform_connections`。
+- Token 到期前自动刷新；失效后标记 `needs_reconnect`。
+- 断开连接调用 Google revoke 并标记本地连接撤销。
+- YouTube 上传使用 Data API `videos.insert` resumable upload。
+- Google Ads 使用 v26 REST `googleAds:mutate`，Campaign 状态在服务端固定为
+  `PAUSED`，用户输入不能覆盖。
+- Google Ads Customer ID 可通过配置指定，或自动读取当前 OAuth 用户可访问账户。
+- 新增正式行为规格 `specs/youtube-ad-launch/spec.md`。
+
+### 验证
+
+- YouTube 广告与投放草稿后端专项：`20 passed`。
+- 广告中心前端专项：`7 passed`。
+- 前端 TypeScript 类型检查：通过。
+- Vite 生产构建：通过。
+- 后端 Python 编译检查：通过。
+- 真实 Google OAuth、上传和 Ads mutate 由用户在线上验证；本地不触发外部计费。
+
+### 当前边界
+
+- 不提供启用广告或真实发布开关的接口。
+- Google Ads 只创建 Demand Gen 暂停草稿；真实投放需后续单独验收。
+- Google Ads 预算金额按广告账户币种解释，当前不执行实时汇率换算。
+- 外部测试账号或 OAuth Test users 的 refresh token 仍受 Google 测试模式限制。
+
 ## v1.4.8 - 2026-11-30
 
 ### 交付主题

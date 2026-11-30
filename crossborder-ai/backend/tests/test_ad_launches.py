@@ -101,7 +101,7 @@ async def test_create_draft_preserves_budget_and_audience_snapshot(
     assert draft["daily_budget"] == 35
     assert draft["total_budget"] == 245
     assert draft["status"] == "draft"
-    assert set(draft["missing_requirements"]) == {"creative", "connection"}
+    assert set(draft["missing_requirements"]) == {"creative", "video_upload"}
 
     listed = await client.get("/api/v1/ad-launches", headers=auth_headers)
     assert listed.status_code == 200
@@ -203,7 +203,7 @@ async def test_succeeded_owned_video_can_be_attached(
 
     assert response.status_code == 201
     assert response.json()["creative_video_project_id"] == str(video.id)
-    assert response.json()["missing_requirements"] == ["connection"]
+    assert response.json()["missing_requirements"] == ["video_upload"]
 
 
 @pytest.mark.asyncio

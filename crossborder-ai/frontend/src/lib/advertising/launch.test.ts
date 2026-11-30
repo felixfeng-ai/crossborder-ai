@@ -25,10 +25,10 @@ describe('ad launch helpers', () => {
     ).toBe('美国 · 18-45 岁 · 英语 · beauty、wellness')
   })
 
-  it('明确展示草稿缺失的素材和连接条件', () => {
-    expect(missingRequirementLabels(['creative', 'connection'])).toEqual([
+  it('明确展示草稿缺失的素材和上传条件', () => {
+    expect(missingRequirementLabels(['creative', 'video_upload'])).toEqual([
       '待选择已完成视频',
-      '待完成渠道授权',
+      '待上传 YouTube 视频',
     ])
   })
 
@@ -36,6 +36,7 @@ describe('ad launch helpers', () => {
     expect(adLaunchStatusLabel('draft')).toBe('投放草稿')
     expect(adLaunchStatusLabel('submitting')).toBe('正在提交渠道')
     expect(adLaunchStatusLabel('failed')).toBe('提交失败')
+    expect(adLaunchStatusLabel('paused_ready')).toBe('暂停草稿已创建')
   })
 })
 

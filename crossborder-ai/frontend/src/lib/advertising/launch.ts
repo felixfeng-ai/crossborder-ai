@@ -36,11 +36,16 @@ const DRAFT_STATUS_LABELS: Record<string, string> = {
   active: '投放中',
   paused: '已暂停',
   failed: '提交失败',
+  video_uploaded: '视频已上传',
+  validated: '构建校验通过',
+  paused_ready: '暂停草稿已创建',
+  build_failed: '构建失败',
 }
 
 const MISSING_REQUIREMENT_LABELS: Record<string, string> = {
   creative: '待选择已完成视频',
   connection: '待完成渠道授权',
+  video_upload: '待上传 YouTube 视频',
   account: '待选择广告账户',
   budget: '待确认预算',
   audience: '待确认受众',

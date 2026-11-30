@@ -9,12 +9,15 @@ import {
   CircleAlert,
   Facebook,
   FileVideo2,
+  Link2,
   Loader2,
   LockKeyhole,
   Megaphone,
   OctagonAlert,
+  PauseCircle,
   Save,
   ShieldCheck,
+  UploadCloud,
   Youtube,
 } from 'lucide-react'
 import apiClient from '@/api/client'
@@ -49,6 +52,7 @@ interface AdChannel {
   permission_items: PermissionItem[]
   required_accounts: string[]
   app_credentials_configured: boolean
+  test_publish_enabled?: boolean
   live_publish_enabled: boolean
   state: string
 }
@@ -74,6 +78,9 @@ interface AdLaunchDraft {
   total_budget: number
   audience: AdAudience
   missing_requirements: string[]
+  external_campaign_id: string | null
+  external_ad_group_id: string | null
+  external_creative_id: string | null
   external_url: string | null
   error: string | null
   created_at: string
@@ -86,6 +93,15 @@ interface MarketingVideoOption {
   status: string
   duration: number
   created_at: string
+}
+
+interface YouTubeConnection {
+  connected: boolean
+  channel_id: string | null
+  channel_title: string | null
+  scopes?: string[]
+  customer_ids?: string[]
+  token_expires_at?: number | null
 }
 
 const MARKET_OPTIONS = [
@@ -136,6 +152,7 @@ function formatCurrency(total: number, currency: string): string {
 
 function channelStatusLabel(channel: AdChannel): string {
   if (channel.live_publish_enabled) return '可创建真实投放'
+  if (channel.test_publish_enabled) return '可创建暂停草稿'
   if (channel.app_credentials_configured) return '应用凭据已配置，权限待确认'
   return '待申请渠道权限'
 }
@@ -193,6 +210,14 @@ export default function AdvertisingPage() {
     },
   })
 
+  const youtubeConnectionQuery = useQuery<YouTubeConnection>({
+    queryKey: ['youtube-ads-connection'],
+    queryFn: async () => {
+      const response = await apiClient.get('/ad-launches/youtube/connection')
+      return response.data
+    },
+  })
+
   const channels = overviewQuery.data?.channels || []
   const completedVideos = useMemo(
     () => draftCreatives(videosQuery.data || []),
@@ -216,6 +241,29 @@ export default function AdvertisingPage() {
       .filter(Boolean),
     exclusions: [],
   }
+
+  useEffect(() => {
+    if (searchParams.get('youtube_connected') === '1') {
+      setSuccessMessage('YouTube 已连接，可以上传视频并验证暂停广告草稿。')
+      queryClient.invalidateQueries({ queryKey: ['youtube-ads-connection'] })
+      queryClient.invalidateQueries({ queryKey: ['ad-launch-overview'] })
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current)
+        next.delete('youtube_connected')
+        return next
+      }, { replace: true })
+      return
+    }
+    const youtubeError = searchParams.get('youtube_error')
+    if (youtubeError) {
+      setActionError(`YouTube 连接失败：${youtubeError}`)
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current)
+        next.delete('youtube_error')
+        return next
+      }, { replace: true })
+    }
+  }, [queryClient, searchParams, setSearchParams])
 
   useEffect(() => {
     if (requestedChannel === 'meta' || requestedChannel === 'youtube') {
@@ -277,6 +325,79 @@ export default function AdvertisingPage() {
     onError: (error) => setActionError(toErrorMessage(error, '投放草稿保存失败')),
   })
 
+  const connectYouTubeMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiClient.get<{ auth_url: string }>(
+        '/ad-launches/youtube/authorize',
+      )
+      return response.data
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: ({ auth_url }) => {
+      window.location.assign(auth_url)
+    },
+    onError: (error) => setActionError(toErrorMessage(error, 'YouTube 连接失败')),
+  })
+
+  const uploadYouTubeMutation = useMutation({
+    mutationFn: async (draft: AdLaunchDraft) => {
+      const response = await apiClient.post(
+        '/ad-launches/youtube/upload',
+        {
+          draft_id: draft.id,
+          description: draft.title,
+          tags: [draft.market, draft.language, 'VeyaShip'],
+        },
+      )
+      return response.data as { video_id: string; url: string }
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: ({ video_id }) => {
+      setSuccessMessage(`视频已上传到 YouTube：${video_id}`)
+      queryClient.invalidateQueries({ queryKey: ['ad-launch-drafts'] })
+    },
+    onError: (error) => setActionError(toErrorMessage(error, 'YouTube 视频上传失败')),
+  })
+
+  const buildYouTubeMutation = useMutation({
+    mutationFn: async ({
+      draft,
+      mode,
+    }: {
+      draft: AdLaunchDraft
+      mode: 'validate' | 'paused'
+    }) => {
+      const response = await apiClient.post('/ad-launches/youtube/build', {
+        draft_id: draft.id,
+        mode,
+      })
+      return response.data as {
+        mode: 'validate' | 'paused'
+        customer_id: string
+        campaign_paused: boolean
+      }
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: (result) => {
+      setSuccessMessage(
+        result.mode === 'validate'
+          ? `Google Ads ${result.customer_id} 构建校验通过，未创建资源。`
+          : `已在 Google Ads ${result.customer_id} 创建暂停草稿，不会产生曝光和费用。`,
+      )
+      queryClient.invalidateQueries({ queryKey: ['ad-launch-drafts'] })
+    },
+    onError: (error) => setActionError(toErrorMessage(error, 'Google Ads 草稿构建失败')),
+  })
+
   const chooseChannel = (channel: AdChannel['channel']) => {
     setSelectedChannelId(channel)
     setSuccessMessage('')
@@ -296,6 +417,7 @@ export default function AdvertisingPage() {
     budgetConfirmed &&
     audienceConfirmed &&
     !createMutation.isPending
+  const youtubeConnected = Boolean(youtubeConnectionQuery.data?.connected)
 
   return (
     <div className="space-y-5">
@@ -443,6 +565,45 @@ export default function AdvertisingPage() {
             {selectedChannel ? channelStatusLabel(selectedChannel) : '读取渠道状态'}
           </Badge>
         </div>
+
+        {selectedChannelId === 'youtube' && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 text-xs">
+            <div className="flex min-w-0 items-center gap-2">
+              <Link2 className="h-4 w-4 shrink-0 text-[color:var(--factory-accent)]" />
+              {youtubeConnectionQuery.isLoading ? (
+                <span className="text-muted-foreground">正在读取 YouTube 连接...</span>
+              ) : youtubeConnectionQuery.data?.connected ? (
+                <span className="min-w-0">
+                  已连接
+                  <strong className="ml-1 font-medium">
+                    {youtubeConnectionQuery.data.channel_title}
+                  </strong>
+                  <span className="ml-2 text-muted-foreground">
+                    {youtubeConnectionQuery.data.channel_id}
+                  </span>
+                </span>
+              ) : (
+                <span className="text-muted-foreground">
+                  连接拥有 Google Ads 账户和 YouTube 频道的 Google 账号。
+                </span>
+              )}
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => connectYouTubeMutation.mutate()}
+              disabled={connectYouTubeMutation.isPending}
+            >
+              {connectYouTubeMutation.isPending ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Link2 className="mr-2 h-4 w-4" />
+              )}
+              {youtubeConnectionQuery.data?.connected ? '重新连接' : '连接 YouTube'}
+            </Button>
+          </div>
+        )}
 
         <div className="grid xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="space-y-5 border-b border-border p-4 xl:border-b-0 xl:border-r">
@@ -727,7 +888,7 @@ export default function AdvertisingPage() {
             {draftsQuery.data.items.slice(0, 6).map((draft) => (
               <div
                 key={draft.id}
-                className="grid gap-3 px-4 py-3.5 md:grid-cols-[minmax(0,1fr)_170px_180px] md:items-center"
+                className="grid gap-3 px-4 py-3.5 md:grid-cols-[minmax(0,1fr)_150px_minmax(280px,auto)] md:items-center"
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -749,13 +910,67 @@ export default function AdvertisingPage() {
                     {formatCurrency(draft.total_budget, draft.currency)}
                   </p>
                 </div>
-                <div className="flex items-center justify-between gap-3 md:justify-end">
+                <div className="flex flex-wrap items-center justify-between gap-2 md:justify-end">
                   <span className="text-[11px] text-muted-foreground">
                     {new Date(draft.created_at).toLocaleDateString('zh-CN')}
                   </span>
-                  <Button variant="ghost" size="sm" type="button" disabled>
-                    等待授权
-                  </Button>
+                  {draft.channel === 'youtube' ? (
+                    !youtubeConnected ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        onClick={() => connectYouTubeMutation.mutate()}
+                      >
+                        <Link2 className="mr-1.5 h-4 w-4" />
+                        连接 YouTube
+                      </Button>
+                    ) : !draft.external_creative_id ? (
+                      <Button
+                        size="sm"
+                        type="button"
+                        onClick={() => uploadYouTubeMutation.mutate(draft)}
+                        disabled={uploadYouTubeMutation.isPending}
+                      >
+                        {uploadYouTubeMutation.isPending ? (
+                          <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                        ) : (
+                          <UploadCloud className="mr-1.5 h-4 w-4" />
+                        )}
+                        上传视频
+                      </Button>
+                    ) : (
+                      <>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          onClick={() =>
+                            buildYouTubeMutation.mutate({ draft, mode: 'validate' })
+                          }
+                          disabled={buildYouTubeMutation.isPending}
+                        >
+                          <ShieldCheck className="mr-1.5 h-4 w-4" />
+                          验证构建
+                        </Button>
+                        <Button
+                          size="sm"
+                          type="button"
+                          onClick={() =>
+                            buildYouTubeMutation.mutate({ draft, mode: 'paused' })
+                          }
+                          disabled={buildYouTubeMutation.isPending}
+                        >
+                          <PauseCircle className="mr-1.5 h-4 w-4" />
+                          创建暂停草稿
+                        </Button>
+                      </>
+                    )
+                  ) : (
+                    <Button variant="ghost" size="sm" type="button" disabled>
+                      等待授权
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}

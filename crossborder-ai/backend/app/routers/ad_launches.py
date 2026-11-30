@@ -111,9 +111,12 @@ def _missing_requirements(record: AdLaunchDraft) -> list[str]:
     missing: list[str] = []
     if record.creative_video_project_id is None:
         missing.append("creative")
-    # 应用级 OAuth 配置不代表当前用户已授权；用户连接表接入前始终保留
-    # 这一缺失条件，避免把“服务可用”误显示成“广告账户已连接”。
-    missing.append("connection")
+    if record.channel == "youtube":
+        if not record.external_creative_id:
+            missing.append("video_upload")
+    else:
+        # Meta 连接适配器尚未接入，继续明确保留用户授权缺口。
+        missing.append("connection")
     return missing
 
 
@@ -145,6 +148,8 @@ def _serialize_draft(record: AdLaunchDraft) -> dict:
         "confirmation": confirmation,
         "missing_requirements": _missing_requirements(record),
         "external_campaign_id": record.external_campaign_id,
+        "external_ad_group_id": record.external_ad_group_id,
+        "external_creative_id": record.external_creative_id,
         "external_url": record.external_url,
         "error": record.error,
         "created_at": record.created_at.isoformat(),

@@ -36,8 +36,9 @@ def build_ad_channel_catalog(settings: Settings) -> list[dict[str, Any]]:
         settings.GOOGLE_OAUTH_CLIENT_ID
         and settings.GOOGLE_OAUTH_CLIENT_SECRET
     )
-    google_ads_credentials = bool(
-        google_oauth_credentials and settings.GOOGLE_ADS_DEVELOPER_TOKEN
+    google_ads_credentials = google_oauth_credentials
+    youtube_test_ready = bool(
+        google_oauth_credentials and settings.GOOGLE_OAUTH_REDIRECT_URI
     )
     meta_live = bool(
         publish_implementation_ready
@@ -156,11 +157,11 @@ def build_ad_channel_catalog(settings: Settings) -> list[dict[str, Any]]:
                     google_oauth_credentials,
                 ),
                 _permission(
-                    "developer_token",
-                    "Google Ads Developer Token",
-                    "Basic / Standard Access",
+                    "google_api_access",
+                    "Google Cloud Project API Access",
+                    "Google Ads API Explorer Access",
                     "review",
-                    bool(settings.GOOGLE_ADS_DEVELOPER_TOKEN),
+                    google_oauth_credentials,
                 ),
                 _permission(
                     "customer_access",
@@ -176,8 +177,15 @@ def build_ad_channel_catalog(settings: Settings) -> list[dict[str, Any]]:
                 "Google Ads 付款账户",
             ],
             "app_credentials_configured": google_ads_credentials,
+            "test_publish_enabled": youtube_test_ready,
             "live_publish_enabled": youtube_live,
-            "state": "ready" if youtube_live else "permission_pending",
+            "state": (
+                "ready"
+                if youtube_live
+                else "test_ready"
+                if youtube_test_ready
+                else "permission_pending"
+            ),
         },
     ]
 

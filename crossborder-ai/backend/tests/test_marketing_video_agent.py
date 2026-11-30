@@ -344,6 +344,78 @@ def test_assemble_marketing_video_burns_valid_subtitles(
     assert "subtitles=" in " ".join(calls[1])
 
 
+def test_assemble_marketing_video_fills_missing_audio_with_silence(
+    tmp_path,
+    monkeypatch,
+):
+    segments = []
+    for index in range(2):
+        path = tmp_path / f"shot-{index}.mp4"
+        path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        segments.append(path)
+    output = tmp_path / "final.mp4"
+    calls = []
+
+    monkeypatch.setattr(
+        "app.services.marketing_video_executor._has_audio_stream",
+        lambda path: path == segments[1],
+    )
+
+    def fake_run(command, **kwargs):
+        calls.append(command)
+        Path(command[-1]).write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(
+        "app.services.marketing_video_executor.subprocess.run",
+        fake_run,
+    )
+
+    assert assemble_marketing_video(
+        segments,
+        output,
+        segment_durations=[4, 4],
+        resolution="480P",
+    ) is False
+    assert output.is_file()
+    command_text = " ".join(calls[0])
+    assert "anullsrc=channel_layout=stereo:sample_rate=48000" in command_text
+    assert "[2:a]atrim=duration=4.000" in command_text
+    assert "[1:a]atrim=duration=4.000" in command_text
+
+
+def test_assemble_marketing_video_reports_ffmpeg_error_detail(
+    tmp_path,
+    monkeypatch,
+):
+    segments = []
+    for index in range(2):
+        path = tmp_path / f"shot-{index}.mp4"
+        path.write_bytes(b"\x00\x00\x00\x18ftypmp42")
+        segments.append(path)
+
+    monkeypatch.setattr(
+        "app.services.marketing_video_executor._has_audio_stream",
+        lambda path: True,
+    )
+    monkeypatch.setattr(
+        "app.services.marketing_video_executor.subprocess.run",
+        lambda command, **kwargs: SimpleNamespace(
+            returncode=1,
+            stdout="",
+            stderr="Stream specifier ':a' matches no streams.",
+        ),
+    )
+
+    with pytest.raises(ValueError, match="matches no streams"):
+        assemble_marketing_video(
+            segments,
+            tmp_path / "final.mp4",
+            segment_durations=[4, 4],
+            resolution="480P",
+        )
+
+
 def test_assemble_marketing_video_rejects_missing_subtitle(
     tmp_path,
 ):

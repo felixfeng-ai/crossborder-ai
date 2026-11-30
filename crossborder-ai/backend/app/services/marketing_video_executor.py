@@ -40,6 +40,37 @@ def _ffmpeg_executable() -> str:
         return "ffmpeg"
 
 
+def _has_audio_stream(path: Path) -> bool:
+    """探测镜头是否包含音频流；无音频镜头在合成时需要补静音轨。"""
+
+    process = subprocess.Popen(
+        [
+            _ffmpeg_executable(),
+            "-v",
+            "error",
+            "-i",
+            str(path),
+            "-map",
+            "0:a:0",
+            "-frames:a",
+            "1",
+            "-f",
+            "null",
+            "-",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        process.communicate(timeout=30)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.communicate()
+        return False
+    return process.returncode == 0
+
+
 def _video_path(storage_key: str) -> Path:
     base = Path(settings.VIDEO_STORAGE_DIR).resolve()
     target = (base / storage_key).resolve()
@@ -160,18 +191,40 @@ def assemble_marketing_video(
         command = [ffmpeg, "-y"]
         for path in segment_paths:
             command.extend(["-i", str(path)])
+        audio_flags = [_has_audio_stream(path) for path in segment_paths]
+        silent_input_by_segment: dict[int, int] = {}
+        next_input_index = len(segment_paths)
+        for index, (path, has_audio) in enumerate(zip(segment_paths, audio_flags)):
+            if has_audio:
+                continue
+            command.extend(
+                [
+                    "-f",
+                    "lavfi",
+                    "-t",
+                    f"{durations[index]:.3f}",
+                    "-i",
+                    "anullsrc=channel_layout=stereo:sample_rate=48000",
+                ]
+            )
+            silent_input_by_segment[index] = next_input_index
+            next_input_index += 1
 
         filters: list[str] = []
         for index in range(len(segment_paths)):
+            duration = float(durations[index])
             filters.append(
                 f"[{index}:v]scale={target_width}:{target_height}:"
                 "force_original_aspect_ratio=decrease,"
                 f"pad={target_width}:{target_height}:(ow-iw)/2:(oh-ih)/2,"
                 "fps=30,settb=AVTB,"
+                f"trim=duration={duration:.3f},setpts=PTS-STARTPTS,"
                 f"format=yuv420p[v{index}]"
             )
+            audio_input_index = silent_input_by_segment.get(index, index)
             filters.append(
-                f"[{index}:a]aresample=48000,"
+                f"[{audio_input_index}:a]atrim=duration={duration:.3f},"
+                "asetpts=PTS-STARTPTS,aresample=48000,"
                 f"aformat=sample_fmts=fltp:channel_layouts=stereo[a{index}]"
             )
 
@@ -228,7 +281,14 @@ def assemble_marketing_video(
             check=False,
         )
         if normalized.returncode != 0 or not target_path.is_file():
-            raise ValueError("营销视频标准化失败")
+            detail = (
+                getattr(normalized, "stderr", None)
+                or getattr(normalized, "stdout", None)
+                or ""
+            ).strip()
+            logger.error("营销视频标准化失败: %s", detail)
+            last_line = detail.splitlines()[-1] if detail else "FFmpeg 未返回错误详情"
+            raise ValueError(f"营销视频标准化失败：{last_line}")
 
         if subtitle_path is not None:
             subtitle_command = [

@@ -38,12 +38,16 @@
           env:
             JUSTONE_API_TOKEN: ${{ secrets.JUSTONE_API_TOKEN }}
             MINIMAX_API_KEY: ${{ secrets.MINIMAX_API_KEY }}
+            GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+            GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+            GOOGLE_OAUTH_REDIRECT_URI: ${{ secrets.GOOGLE_OAUTH_REDIRECT_URI }}
+            GOOGLE_ADS_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_CUSTOMER_ID }}
             VEYASHIP_SKIP_SYNC: "1"
           with:
             host: ${{ secrets.VEYASHIP_HOST }}
             username: root
             key: ${{ secrets.VEYASHIP_SSH_KEY }}
-            envs: JUSTONE_API_TOKEN,MINIMAX_API_KEY,VEYASHIP_SKIP_SYNC
+            envs: JUSTONE_API_TOKEN,MINIMAX_API_KEY,GOOGLE_OAUTH_CLIENT_ID,GOOGLE_OAUTH_CLIENT_SECRET,GOOGLE_OAUTH_REDIRECT_URI,GOOGLE_ADS_CUSTOMER_ID,VEYASHIP_SKIP_SYNC
             script: |
               set -e
               COMPOSE_FILE=$(find /opt/veyaship -maxdepth 4 -name docker-compose.prod.yml -print -quit)
@@ -69,6 +73,42 @@
                 exit 1
               fi
               echo "Just One API 凭据已注入服务器环境"
+
+              if [ -z "${GOOGLE_OAUTH_CLIENT_ID:-}" ] || \
+                 [ -z "${GOOGLE_OAUTH_CLIENT_SECRET:-}" ] || \
+                 [ -z "${GOOGLE_OAUTH_REDIRECT_URI:-}" ]; then
+                echo "缺少 Google OAuth Secret，终止部署"
+                exit 1
+              fi
+              if grep -q '^GOOGLE_OAUTH_CLIENT_ID=' "$ENV_FILE"; then
+                sed -i "s|^GOOGLE_OAUTH_CLIENT_ID=.*|GOOGLE_OAUTH_CLIENT_ID=${GOOGLE_OAUTH_CLIENT_ID}|" "$ENV_FILE"
+              else
+                printf '\nGOOGLE_OAUTH_CLIENT_ID=%s\n' "$GOOGLE_OAUTH_CLIENT_ID" >> "$ENV_FILE"
+              fi
+              if grep -q '^GOOGLE_OAUTH_CLIENT_SECRET=' "$ENV_FILE"; then
+                sed -i "s|^GOOGLE_OAUTH_CLIENT_SECRET=.*|GOOGLE_OAUTH_CLIENT_SECRET=${GOOGLE_OAUTH_CLIENT_SECRET}|" "$ENV_FILE"
+              else
+                printf '\nGOOGLE_OAUTH_CLIENT_SECRET=%s\n' "$GOOGLE_OAUTH_CLIENT_SECRET" >> "$ENV_FILE"
+              fi
+              if grep -q '^GOOGLE_OAUTH_REDIRECT_URI=' "$ENV_FILE"; then
+                sed -i "s|^GOOGLE_OAUTH_REDIRECT_URI=.*|GOOGLE_OAUTH_REDIRECT_URI=${GOOGLE_OAUTH_REDIRECT_URI}|" "$ENV_FILE"
+              else
+                printf '\nGOOGLE_OAUTH_REDIRECT_URI=%s\n' "$GOOGLE_OAUTH_REDIRECT_URI" >> "$ENV_FILE"
+              fi
+              if [ -n "${GOOGLE_ADS_CUSTOMER_ID:-}" ]; then
+                if grep -q '^GOOGLE_ADS_CUSTOMER_ID=' "$ENV_FILE"; then
+                  sed -i "s|^GOOGLE_ADS_CUSTOMER_ID=.*|GOOGLE_ADS_CUSTOMER_ID=${GOOGLE_ADS_CUSTOMER_ID}|" "$ENV_FILE"
+                else
+                  printf '\nGOOGLE_ADS_CUSTOMER_ID=%s\n' "$GOOGLE_ADS_CUSTOMER_ID" >> "$ENV_FILE"
+                fi
+              fi
+              if ! grep -Eq '^GOOGLE_OAUTH_CLIENT_ID=.+$' "$ENV_FILE" || \
+                 ! grep -Eq '^GOOGLE_OAUTH_CLIENT_SECRET=.+$' "$ENV_FILE" || \
+                 ! grep -Eq '^GOOGLE_OAUTH_REDIRECT_URI=.+$' "$ENV_FILE"; then
+                echo "Google OAuth 写入服务器环境失败，终止部署"
+                exit 1
+              fi
+              echo "Google OAuth 与 Google Ads 账户配置已注入服务器环境"
 
               # 仓库迁移后服务器 remote 可能仍指向旧地址，部署前自动纠正。
               if git -C "$PROJECT_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then

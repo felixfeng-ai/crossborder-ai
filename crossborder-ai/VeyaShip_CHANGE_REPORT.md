@@ -4,6 +4,47 @@
 
 # Web 发布记录
 
+## v1.4.11 - 2026-12-01
+
+### 交付主题
+
+修复生产 YouTube 授权提示“Google OAuth 应用尚未配置完整”，并处理发布后
+浏览器标签页长期运行旧前端的问题。
+
+### 业务变化
+
+- 生产部署会自动注入 Google OAuth Client、Client Secret、Callback 和
+  Google Ads Customer ID。
+- 缺少任一 OAuth 配置时部署直接失败，不再把错误留到用户点击授权后才暴露。
+- 投放中心会直接显示“授权服务未配置”“连接读取失败”或
+  “未发现可访问 Google Ads 账户”，不再只显示模糊的“没有权限”。
+- 页面重新获得焦点时会检测新构建；发现入口 chunk 变化后自动刷新，
+  避免继续运行旧版投放页。
+
+### 技术变化
+
+- GitHub Actions 新增 `GOOGLE_OAUTH_CLIENT_ID`、
+  `GOOGLE_OAUTH_CLIENT_SECRET`、`GOOGLE_OAUTH_REDIRECT_URI` 和
+  `GOOGLE_ADS_CUSTOMER_ID` Secret 注入。
+- 部署脚本在启动前校验 `.env` 中三个 Google OAuth 字段非空。
+- 新增客户端构建版本检测，通过比较当前模块入口与新 `index.html` 哈希入口
+  判断标签页是否过期。
+- 新增部署契约和客户端版本检测测试。
+
+### 验证
+
+- 后端相关专项：`26 passed`。
+- 前端相关专项：`17 passed`。
+- 前端 TypeScript 类型检查：通过。
+- Vite 生产构建：通过。
+- 部署脚本与 GitHub Actions YAML 语法检查：通过。
+
+### 当前边界
+
+- Google OAuth 应用仍处于测试模式时，只有已加入 OAuth Test users 的 Google
+  账号可以授权。
+- 真实 Google Ads 创建仍只允许暂停草稿，不启用 Campaign，不产生广告费。
+
 ## v1.4.10 - 2026-11-30
 
 ### 交付主题

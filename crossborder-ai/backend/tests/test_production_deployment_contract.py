@@ -28,3 +28,15 @@ def test_backend_image_contains_alembic_configuration() -> None:
     dockerfile = (BACKEND_DIR / "Dockerfile").read_text(encoding="utf-8")
 
     assert "COPY ./alembic.ini /app/alembic.ini" in dockerfile
+
+
+def test_production_deploy_injects_google_oauth_configuration() -> None:
+    workflow = (
+        PROJECT_DIR.parent / ".github" / "workflows" / "deploy.yml"
+    ).read_text(encoding="utf-8")
+
+    assert "secrets.GOOGLE_OAUTH_CLIENT_ID" in workflow
+    assert "secrets.GOOGLE_OAUTH_CLIENT_SECRET" in workflow
+    assert "secrets.GOOGLE_OAUTH_REDIRECT_URI" in workflow
+    assert "GOOGLE_ADS_CUSTOMER_ID" in workflow
+    assert "Google OAuth 写入服务器环境失败" in workflow

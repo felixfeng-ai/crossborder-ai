@@ -422,6 +422,10 @@ export default function AdvertisingPage() {
     audienceConfirmed &&
     !createMutation.isPending
   const youtubeConnected = Boolean(youtubeConnectionQuery.data?.connected)
+  const youtubeCustomerIds = youtubeConnectionQuery.data?.customer_ids || []
+  const youtubeConnectionError = youtubeConnectionQuery.isError
+    ? toErrorMessage(youtubeConnectionQuery.error, 'YouTube 授权状态读取失败')
+    : ''
 
   return (
     <div className="space-y-5">
@@ -576,6 +580,10 @@ export default function AdvertisingPage() {
               <Link2 className="h-4 w-4 shrink-0 text-[color:var(--factory-accent)]" />
               {youtubeConnectionQuery.isLoading ? (
                 <span className="text-muted-foreground">正在读取 YouTube 连接...</span>
+              ) : youtubeConnectionError ? (
+                <span className="text-[color:var(--factory-coral)]">
+                  {youtubeConnectionError}
+                </span>
               ) : youtubeConnectionQuery.data?.connected ? (
                 <span className="min-w-0">
                   已连接
@@ -585,6 +593,15 @@ export default function AdvertisingPage() {
                   <span className="ml-2 text-muted-foreground">
                     {youtubeConnectionQuery.data.channel_id}
                   </span>
+                  <span className="ml-2 text-muted-foreground">
+                    {youtubeCustomerIds.length
+                      ? `Google Ads ${youtubeCustomerIds[0]}`
+                      : '未发现可访问的 Google Ads 账户'}
+                  </span>
+                </span>
+              ) : selectedChannel?.test_publish_enabled === false ? (
+                <span className="text-[color:var(--factory-coral)]">
+                  YouTube 授权服务尚未配置完成，请检查生产环境 Google OAuth 配置。
                 </span>
               ) : (
                 <span className="text-muted-foreground">

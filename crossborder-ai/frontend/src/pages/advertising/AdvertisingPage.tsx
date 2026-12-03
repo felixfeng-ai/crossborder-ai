@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   CircleAlert,
+  ExternalLink,
   Facebook,
   FileVideo2,
   Link2,
@@ -95,12 +96,33 @@ interface MarketingVideoOption {
   created_at: string
 }
 
+interface YouTubeAdsAccount {
+  id: string
+  name: string
+  currency_code: string
+  time_zone: string
+  manager: boolean
+  status: string
+}
+
 interface YouTubeConnection {
   connected: boolean
+  status:
+    | 'connected'
+    | 'pending_selection'
+    | 'needs_ads_account'
+    | 'needs_reconnect'
+    | 'not_connected'
+  access_state?: string
   channel_id: string | null
   channel_title: string | null
+  channels?: Array<{ id: string; title: string }>
+  ads_accounts?: YouTubeAdsAccount[]
   scopes?: string[]
   customer_ids?: string[]
+  selected_channel_id?: string | null
+  selected_customer_id?: string | null
+  ads_account_error?: string | null
   token_expires_at?: number | null
 }
 
@@ -150,6 +172,27 @@ function formatCurrency(total: number, currency: string): string {
   }).format(total)
 }
 
+function formatGoogleAdsCustomerId(value: string): string {
+  const digits = value.replace(/\D/g, '')
+  if (digits.length !== 10) return value
+  return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`
+}
+
+function googleAdsAccountOptionLabel(
+  customerId: string,
+  accounts: YouTubeAdsAccount[],
+): string {
+  const account = accounts.find((item) => item.id === customerId)
+  return [
+    account?.name || 'Google Ads',
+    formatGoogleAdsCustomerId(customerId),
+    account?.currency_code,
+    account?.manager ? '经理账户' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
 function channelStatusLabel(channel: AdChannel): string {
   if (channel.live_publish_enabled) return '可创建真实投放'
   if (channel.test_publish_enabled) return '可创建暂停草稿'
@@ -185,6 +228,8 @@ export default function AdvertisingPage() {
   const [audienceConfirmed, setAudienceConfirmed] = useState(false)
   const [actionError, setActionError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
+  const [selectedYouTubeChannelId, setSelectedYouTubeChannelId] = useState('')
+  const [selectedYouTubeCustomerId, setSelectedYouTubeCustomerId] = useState('')
 
   const overviewQuery = useQuery<AdLaunchOverview>({
     queryKey: ['ad-launch-overview'],
@@ -218,6 +263,23 @@ export default function AdvertisingPage() {
     },
   })
 
+  useEffect(() => {
+    const connection = youtubeConnectionQuery.data
+    if (connection?.status !== 'pending_selection') return
+    const channelIds = (connection.channels || []).map((item) => item.id)
+    const customerIds = connection.customer_ids || []
+    setSelectedYouTubeChannelId((current) =>
+      channelIds.includes(current)
+        ? current
+        : connection.selected_channel_id || channelIds[0] || '',
+    )
+    setSelectedYouTubeCustomerId((current) =>
+      customerIds.includes(current)
+        ? current
+        : connection.selected_customer_id || customerIds[0] || '',
+    )
+  }, [youtubeConnectionQuery.data])
+
   const channels = overviewQuery.data?.channels || []
   const completedVideos = useMemo(
     () => draftCreatives(videosQuery.data || []),
@@ -250,6 +312,26 @@ export default function AdvertisingPage() {
       setSearchParams((current) => {
         const next = new URLSearchParams(current)
         next.delete('youtube_connected')
+        return next
+      }, { replace: true })
+      return
+    }
+    if (searchParams.get('youtube_selection') === 'required') {
+      setSuccessMessage('Google 授权完成，请一次性选择 YouTube 频道和 Google Ads 账户。')
+      queryClient.invalidateQueries({ queryKey: ['youtube-ads-connection'] })
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current)
+        next.delete('youtube_selection')
+        return next
+      }, { replace: true })
+      return
+    }
+    if (searchParams.get('youtube_ads_account') === 'missing') {
+      setActionError('Google 授权完成，但当前账号没有可访问的 Google Ads 账户。')
+      queryClient.invalidateQueries({ queryKey: ['youtube-ads-connection'] })
+      setSearchParams((current) => {
+        const next = new URLSearchParams(current)
+        next.delete('youtube_ads_account')
         return next
       }, { replace: true })
       return
@@ -329,6 +411,11 @@ export default function AdvertisingPage() {
     mutationFn: async () => {
       const response = await apiClient.get<{ auth_url: string }>(
         '/ad-launches/youtube/authorize',
+        {
+          params: {
+            return_to: `${window.location.pathname}${window.location.search}`,
+          },
+        },
       )
       return response.data
     },
@@ -340,6 +427,54 @@ export default function AdvertisingPage() {
       window.location.assign(auth_url)
     },
     onError: (error) => setActionError(toErrorMessage(error, 'YouTube 连接失败')),
+  })
+
+  const selectYouTubeMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiClient.post<YouTubeConnection>(
+        '/ad-launches/youtube/select',
+        {
+          channel_id: selectedYouTubeChannelId,
+          customer_id: selectedYouTubeCustomerId,
+        },
+      )
+      return response.data
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: () => {
+      setSuccessMessage('YouTube 频道和 Google Ads 账户已连接，可以继续投放。')
+      queryClient.invalidateQueries({ queryKey: ['youtube-ads-connection'] })
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '保存 Google 连接选择失败')),
+  })
+
+  const refreshYouTubeMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiClient.post<YouTubeConnection>(
+        '/ad-launches/youtube/refresh',
+      )
+      return response.data
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: (connection) => {
+      if (connection.status === 'connected') {
+        setSuccessMessage('Google 账号资源已重新检查，YouTube 和 Google Ads 已连接。')
+      } else if (connection.status === 'pending_selection') {
+        setSuccessMessage('已发现新的 Google 资源，请完成一次账户选择。')
+      } else {
+        setActionError('当前 Google 账号仍未发现可访问的 Google Ads 账户。')
+      }
+      queryClient.invalidateQueries({ queryKey: ['youtube-ads-connection'] })
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '重新检查 Google 账号资源失败')),
   })
 
   const uploadYouTubeMutation = useMutation({
@@ -421,8 +556,20 @@ export default function AdvertisingPage() {
     budgetConfirmed &&
     audienceConfirmed &&
     !createMutation.isPending
-  const youtubeConnected = Boolean(youtubeConnectionQuery.data?.connected)
+  const youtubeConnectionStatus =
+    youtubeConnectionQuery.data?.status || 'not_connected'
+  const youtubeConnected = youtubeConnectionStatus === 'connected'
+  const youtubeNeedsSelection = youtubeConnectionStatus === 'pending_selection'
+  const youtubeNeedsAdsAccount =
+    youtubeConnectionStatus === 'needs_ads_account'
+  const youtubeNeedsReconnect =
+    youtubeConnectionStatus === 'needs_reconnect'
+  const youtubeChannels = youtubeConnectionQuery.data?.channels || []
   const youtubeCustomerIds = youtubeConnectionQuery.data?.customer_ids || []
+  const youtubeAdsAccounts = youtubeConnectionQuery.data?.ads_accounts || []
+  const connectedAdsAccount = youtubeAdsAccounts.find(
+    (item) => item.id === youtubeConnectionQuery.data?.selected_customer_id,
+  )
   const youtubeConnectionError = youtubeConnectionQuery.isError
     ? toErrorMessage(youtubeConnectionQuery.error, 'YouTube 授权状态读取失败')
     : ''
@@ -575,54 +722,157 @@ export default function AdvertisingPage() {
         </div>
 
         {selectedChannelId === 'youtube' && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 text-xs">
-            <div className="flex min-w-0 items-center gap-2">
-              <Link2 className="h-4 w-4 shrink-0 text-[color:var(--factory-accent)]" />
-              {youtubeConnectionQuery.isLoading ? (
-                <span className="text-muted-foreground">正在读取 YouTube 连接...</span>
-              ) : youtubeConnectionError ? (
-                <span className="text-[color:var(--factory-coral)]">
-                  {youtubeConnectionError}
-                </span>
-              ) : youtubeConnectionQuery.data?.connected ? (
-                <span className="min-w-0">
-                  已连接
-                  <strong className="ml-1 font-medium">
-                    {youtubeConnectionQuery.data.channel_title}
-                  </strong>
-                  <span className="ml-2 text-muted-foreground">
-                    {youtubeConnectionQuery.data.channel_id}
+          <div className="border-b border-border">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <Link2 className="h-4 w-4 shrink-0 text-[color:var(--factory-accent)]" />
+                {youtubeConnectionQuery.isLoading ? (
+                  <span className="text-muted-foreground">正在读取 Google 连接...</span>
+                ) : youtubeConnectionError ? (
+                  <span className="text-[color:var(--factory-coral)]">
+                    {youtubeConnectionError}
                   </span>
-                  <span className="ml-2 text-muted-foreground">
-                    {youtubeCustomerIds.length
-                      ? `Google Ads ${youtubeCustomerIds[0]}`
-                      : '未发现可访问的 Google Ads 账户'}
+                ) : youtubeNeedsSelection ? (
+                  <span className="text-muted-foreground">
+                    Google 授权已完成，请选择一次 YouTube 频道和 Google Ads 账户。
                   </span>
-                </span>
-              ) : selectedChannel?.test_publish_enabled === false ? (
-                <span className="text-[color:var(--factory-coral)]">
-                  YouTube 授权服务尚未配置完成，请检查生产环境 Google OAuth 配置。
-                </span>
+                ) : youtubeNeedsAdsAccount ? (
+                  <span className="text-[color:var(--factory-coral)]">
+                    {youtubeConnectionQuery.data?.ads_account_error ||
+                      '未发现可访问的 Google Ads 账户。'}
+                  </span>
+                ) : youtubeConnected ? (
+                  <span className="min-w-0">
+                    已连接
+                    <strong className="ml-1 font-medium">
+                      {youtubeConnectionQuery.data?.channel_title}
+                    </strong>
+                    <span className="ml-2 text-muted-foreground">
+                      {connectedAdsAccount?.name || 'Google Ads'}{' '}
+                      {formatGoogleAdsCustomerId(
+                        youtubeConnectionQuery.data?.selected_customer_id || '',
+                      )}
+                      {connectedAdsAccount?.currency_code
+                        ? ` · ${connectedAdsAccount.currency_code}`
+                        : ''}
+                    </span>
+                  </span>
+                ) : youtubeNeedsReconnect ? (
+                  <span className="text-[color:var(--factory-coral)]">
+                    Google 授权已失效，请重新连接。
+                  </span>
+                ) : selectedChannel?.test_publish_enabled === false ? (
+                  <span className="text-[color:var(--factory-coral)]">
+                    YouTube 授权服务尚未配置完成，请检查生产环境 Google OAuth 配置。
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">
+                    使用 Google 账号连接 YouTube 频道和 Google Ads 广告账户。
+                  </span>
+                )}
+              </div>
+
+              {youtubeNeedsSelection ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => selectYouTubeMutation.mutate()}
+                  disabled={
+                    selectYouTubeMutation.isPending ||
+                    !selectedYouTubeChannelId ||
+                    !selectedYouTubeCustomerId
+                  }
+                >
+                  {selectYouTubeMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="mr-2 h-4 w-4" />
+                  )}
+                  保存连接选择
+                </Button>
+              ) : youtubeNeedsAdsAccount ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" type="button" asChild>
+                    <a
+                      href="https://ads.google.com/nav/selectaccount?sf=mt:"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink className="mr-2 h-4 w-4" />
+                      打开 Google Ads
+                    </a>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    onClick={() => refreshYouTubeMutation.mutate()}
+                    disabled={refreshYouTubeMutation.isPending}
+                  >
+                    {refreshYouTubeMutation.isPending ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : null}
+                    重新检查
+                  </Button>
+                </div>
               ) : (
-                <span className="text-muted-foreground">
-                  连接拥有 Google Ads 账户和 YouTube 频道的 Google 账号。
-                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => connectYouTubeMutation.mutate()}
+                  disabled={connectYouTubeMutation.isPending}
+                >
+                  {connectYouTubeMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Link2 className="mr-2 h-4 w-4" />
+                  )}
+                  {youtubeConnected || youtubeNeedsReconnect
+                    ? '切换 Google 账号'
+                    : '连接 Google 广告账号'}
+                </Button>
               )}
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => connectYouTubeMutation.mutate()}
-              disabled={connectYouTubeMutation.isPending}
-            >
-              {connectYouTubeMutation.isPending ? (
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              ) : (
-                <Link2 className="mr-2 h-4 w-4" />
-              )}
-              {youtubeConnectionQuery.data?.connected ? '重新连接' : '连接 YouTube'}
-            </Button>
+
+            {youtubeNeedsSelection && (
+              <div className="grid gap-3 border-t border-border bg-secondary/20 px-4 py-3 md:grid-cols-2">
+                <label className="space-y-1.5 text-xs">
+                  <span className="font-medium">YouTube 频道</span>
+                  <select
+                    value={selectedYouTubeChannelId}
+                    onChange={(event) => setSelectedYouTubeChannelId(event.target.value)}
+                    className="min-h-10 w-full border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    {youtubeChannels.map((channel) => (
+                      <option key={channel.id} value={channel.id}>
+                        {channel.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1.5 text-xs">
+                  <span className="font-medium">Google Ads 账户</span>
+                  <select
+                    value={selectedYouTubeCustomerId}
+                    onChange={(event) => setSelectedYouTubeCustomerId(event.target.value)}
+                    className="min-h-10 w-full border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    {youtubeCustomerIds.map((customerId) => (
+                      <option key={customerId} value={customerId}>
+                        {googleAdsAccountOptionLabel(
+                          customerId,
+                          youtubeAdsAccounts,
+                        )}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="text-[11px] leading-4 text-muted-foreground md:col-span-2">
+                  选择会保存到当前工作区，后续投放不需要再次确认。
+                </p>
+              </div>
+            )}
           </div>
         )}
 
@@ -947,15 +1197,21 @@ export default function AdvertisingPage() {
                   </span>
                   {draft.channel === 'youtube' ? (
                     !youtubeConnected ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        type="button"
-                        onClick={() => connectYouTubeMutation.mutate()}
-                      >
-                        <Link2 className="mr-1.5 h-4 w-4" />
-                        连接 YouTube
-                      </Button>
+                      youtubeNeedsSelection || youtubeNeedsAdsAccount ? (
+                        <span className="inline-flex min-h-9 items-center border border-border px-3 text-xs text-muted-foreground">
+                          请先完成上方连接
+                        </span>
+                      ) : (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          onClick={() => connectYouTubeMutation.mutate()}
+                        >
+                          <Link2 className="mr-1.5 h-4 w-4" />
+                          连接 Google 广告账号
+                        </Button>
+                      )
                     ) : !draft.external_creative_id ? (
                       <Button
                         size="sm"

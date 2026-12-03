@@ -7,12 +7,12 @@ import secrets
 import uuid
 from datetime import timedelta
 from typing import Literal
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel, Field
-from sqlalchemy import select
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -33,12 +33,14 @@ from app.services.youtube_ads import (
     build_google_oauth_url,
     exchange_google_authorization_code,
     extract_google_ads_resource_ids,
-    fetch_youtube_channel,
+    fetch_google_ads_customer_details,
+    fetch_youtube_channels,
     json_credentials,
     list_accessible_google_ads_customers,
     mutate_google_ads,
     normalize_customer_id,
     refresh_google_access_token,
+    resolve_connection_selection,
     revoke_google_token,
     token_credentials,
     token_needs_refresh,
@@ -61,13 +63,74 @@ class YouTubeDraftBuildRequest(BaseModel):
     mode: Literal["validate", "paused"] = "validate"
 
 
-def _frontend_redirect(**params: str) -> RedirectResponse:
+class YouTubeConnectionSelectRequest(BaseModel):
+    channel_id: str = Field(min_length=1, max_length=255)
+    customer_id: str
+
+    @field_validator("channel_id")
+    @classmethod
+    def normalize_channel_id(cls, value: str) -> str:
+        channel_id = value.strip()
+        if not channel_id:
+            raise ValueError("请选择 YouTube 频道")
+        return channel_id
+
+    @field_validator("customer_id")
+    @classmethod
+    def normalize_customer(cls, value: str) -> str:
+        return normalize_customer_id(value)
+
+
+def _safe_return_to(value: str) -> str:
+    """只允许站内投放页返回路径，避免 OAuth 回调开放跳转。"""
+
+    candidate = str(value or "").strip()
+    if (
+        not candidate.startswith("/app/")
+        or candidate.startswith("//")
+        or urlsplit(candidate).scheme
+        or urlsplit(candidate).netloc
+    ):
+        return "/app/advertising"
+    return candidate
+
+
+def _frontend_redirect(return_to: str = "", **params: str) -> RedirectResponse:
     base = (settings.APP_URL or "https://veyaship.com").rstrip("/")
-    query = urlencode({key: value for key, value in params.items() if value})
-    target = f"{base}/app/advertising"
-    if query:
-        target = f"{target}?{query}"
-    return RedirectResponse(target, status_code=302)
+    safe_return_to = _safe_return_to(return_to)
+    parsed = urlsplit(safe_return_to)
+    query = dict(parse_qsl(parsed.query, keep_blank_values=True))
+    query.update({key: value for key, value in params.items() if value})
+    target_path = urlunsplit(("", "", parsed.path, urlencode(query), ""))
+    return RedirectResponse(f"{base}{target_path}", status_code=302)
+
+
+async def _latest_connection(
+    db: AsyncSession,
+    user_id,
+) -> PlatformConnection | None:
+    """读取最近一次 Google 连接，包括等待用户选择的状态。"""
+
+    return (
+        await db.execute(
+            select(PlatformConnection)
+            .where(
+                PlatformConnection.user_id == user_id,
+                PlatformConnection.platform == "youtube_ads",
+                PlatformConnection.status.not_in({"revoked", "superseded"}),
+            )
+            .order_by(
+                case(
+                    (PlatformConnection.status == "pending_selection", 0),
+                    (PlatformConnection.status == "needs_ads_account", 1),
+                    (PlatformConnection.status == "active", 2),
+                    else_=3,
+                ),
+                PlatformConnection.updated_at.desc(),
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
 
 
 async def _active_connection(
@@ -88,6 +151,28 @@ async def _active_connection(
     ).scalar_one_or_none()
 
 
+async def _supersede_other_connections(
+    db: AsyncSession,
+    *,
+    user_id,
+    keep_id,
+) -> None:
+    """同一用户只保留一个当前 Google 连接，旧连接保留记录但不再生效。"""
+
+    records = (
+        await db.execute(
+            select(PlatformConnection).where(
+                PlatformConnection.user_id == user_id,
+                PlatformConnection.platform == "youtube_ads",
+                PlatformConnection.id != keep_id,
+                PlatformConnection.status.not_in({"revoked", "superseded"}),
+            )
+        )
+    ).scalars().all()
+    for record in records:
+        record.status = "superseded"
+
+
 def _decrypt_credentials(connection: PlatformConnection) -> dict:
     try:
         credentials = json.loads(decrypt_value(connection.credentials))
@@ -99,19 +184,90 @@ def _decrypt_credentials(connection: PlatformConnection) -> dict:
 
 
 def _configured_customer_id(connection: PlatformConnection) -> str:
-    """优先使用显式配置，其次复用 OAuth 回调时缓存的账户 ID。"""
+    """优先使用用户选中的账户，其次使用显式配置和候选账户。"""
 
-    configured = (settings.GOOGLE_ADS_CUSTOMER_ID or "").strip()
-    if configured:
-        return normalize_customer_id(configured)
     try:
         metadata = json.loads(connection.metadata_json or "{}")
     except (TypeError, ValueError, json.JSONDecodeError):
         metadata = {}
+    selected = str(metadata.get("selected_customer_id") or "").strip()
+    if selected:
+        return normalize_customer_id(selected)
+    configured = (settings.GOOGLE_ADS_CUSTOMER_ID or "").strip()
+    if configured:
+        return normalize_customer_id(configured)
     customer_ids = metadata.get("customer_ids") or []
     if customer_ids:
         return normalize_customer_id(str(customer_ids[0]))
     return ""
+
+
+def _connection_payload(connection: PlatformConnection | None) -> dict:
+    """序列化连接状态和候选资源，永不返回 Token。"""
+
+    if connection is None:
+        return {
+            "connected": False,
+            "status": "not_connected",
+            "access_state": "not_connected",
+            "channel_id": None,
+            "channel_title": None,
+            "channels": [],
+            "customer_ids": [],
+            "selected_channel_id": None,
+            "selected_customer_id": None,
+            "ads_account_error": None,
+        }
+    try:
+        metadata = json.loads(connection.metadata_json or "{}")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        metadata = {}
+    stored_status = connection.status
+    status = "connected" if stored_status == "active" else stored_status
+    access_state = status
+    customer_ids = metadata.get("customer_ids") or []
+    selected_customer_id = metadata.get("selected_customer_id")
+    if not selected_customer_id and stored_status == "active" and customer_ids:
+        selected_customer_id = customer_ids[0]
+    selected_channel_id = metadata.get("selected_channel_id")
+    if not selected_channel_id and stored_status == "active":
+        selected_channel_id = connection.external_account_id
+    channels = metadata.get("channels") or []
+    if not channels and stored_status == "active":
+        channels = [
+            {
+                "id": connection.external_account_id,
+                "title": connection.account_name,
+            }
+        ]
+    ads_accounts = metadata.get("ads_accounts") or []
+    if not ads_accounts and customer_ids:
+        ads_accounts = [
+            {
+                "id": customer_id,
+                "name": f"Google Ads {customer_id}",
+                "currency_code": "",
+                "time_zone": "",
+                "manager": False,
+                "status": "",
+            }
+            for customer_id in customer_ids
+        ]
+    return {
+        "connected": stored_status == "active",
+        "status": status,
+        "access_state": access_state,
+        "channel_id": selected_channel_id if stored_status == "active" else None,
+        "channel_title": connection.account_name if stored_status == "active" else None,
+        "channels": channels,
+        "customer_ids": customer_ids,
+        "ads_accounts": ads_accounts,
+        "selected_channel_id": selected_channel_id,
+        "selected_customer_id": selected_customer_id,
+        "scopes": metadata.get("scopes", []),
+        "token_expires_at": metadata.get("token_expires_at"),
+        "ads_account_error": metadata.get("ads_account_error"),
+    }
 
 
 def _draft_audience(draft: AdLaunchDraft) -> dict:
@@ -182,6 +338,7 @@ async def _owned_draft(
 @router.get("/authorize")
 async def youtube_authorize(
     login_hint: str = "",
+    return_to: str = "",
     current_user: User = Depends(get_current_user),
     context: WorkspaceContext = Depends(get_web_workspace),
 ):
@@ -193,6 +350,7 @@ async def youtube_authorize(
             "type": "youtube_ads_oauth_state",
             "workspace_id": str(context.workspace.id),
             "nonce": secrets.token_urlsafe(16),
+            "return_to": _safe_return_to(return_to),
         },
         expires_delta=timedelta(minutes=OAUTH_STATE_TTL_MINUTES),
     )
@@ -216,70 +374,126 @@ async def youtube_callback(
 ):
     """处理 Google OAuth 回调、频道读取、Token 加密保存和前端跳转。"""
 
-    if error:
-        return _frontend_redirect(youtube_error=error)
     payload = decode_token_safe(state)
+    return_to = (
+        _safe_return_to(str(payload.get("return_to") or ""))
+        if payload and payload.get("type") == "youtube_ads_oauth_state"
+        else "/app/advertising"
+    )
+    if error:
+        return _frontend_redirect(return_to, youtube_error=error)
     if not payload or payload.get("type") != "youtube_ads_oauth_state":
-        return _frontend_redirect(youtube_error="invalid_state")
+        return _frontend_redirect(return_to, youtube_error="invalid_state")
     if not code:
-        return _frontend_redirect(youtube_error="missing_code")
+        return _frontend_redirect(return_to, youtube_error="missing_code")
     try:
         user_id = uuid.UUID(str(payload.get("sub") or ""))
     except (ValueError, TypeError):
-        return _frontend_redirect(youtube_error="invalid_state")
+        return _frontend_redirect(return_to, youtube_error="invalid_state")
     workspace_id = payload.get("workspace_id")
     user = (
         await db.execute(select(User).where(User.id == user_id))
     ).scalar_one_or_none()
     if user is None or not workspace_id:
-        return _frontend_redirect(youtube_error="invalid_state")
+        return _frontend_redirect(return_to, youtube_error="invalid_state")
     try:
         token_data = await exchange_google_authorization_code(code)
         credentials = token_credentials(token_data)
-        channel = await fetch_youtube_channel(credentials["access_token"])
+        channels = await fetch_youtube_channels(credentials["access_token"])
+        ads_account_error = ""
         try:
             customer_ids = await list_accessible_google_ads_customers(
                 credentials["access_token"]
             )
-        except YouTubeAdsError:
+        except YouTubeAdsError as exc:
             customer_ids = []
+            ads_account_error = str(exc)
     except YouTubeAdsError as exc:
-        return _frontend_redirect(youtube_error=str(exc))
-    existing = (
-        await db.execute(
-            select(PlatformConnection).where(
-                PlatformConnection.user_id == user.id,
-                PlatformConnection.platform == "youtube_ads",
-                PlatformConnection.external_account_id == channel["id"],
-            )
+        return _frontend_redirect(return_to, youtube_error=str(exc))
+    try:
+        customer_ids = list(
+            dict.fromkeys(normalize_customer_id(item) for item in customer_ids)
         )
-    ).scalar_one_or_none()
+        ads_accounts = await fetch_google_ads_customer_details(
+            credentials["access_token"],
+            customer_ids,
+        )
+        selection = resolve_connection_selection(
+            channels=channels,
+            customer_ids=customer_ids,
+        )
+    except YouTubeAdsError as exc:
+        return _frontend_redirect(return_to, youtube_error=str(exc))
+
+    selected_channel_id = selection["selected_channel_id"]
+    selected_channel = next(
+        (item for item in channels if item["id"] == selected_channel_id),
+        None,
+    )
+    existing = await _latest_connection(db, user.id)
+    if selected_channel_id:
+        channel_connection = (
+            await db.execute(
+                select(PlatformConnection).where(
+                    PlatformConnection.user_id == user.id,
+                    PlatformConnection.platform == "youtube_ads",
+                    PlatformConnection.external_account_id == selected_channel_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if channel_connection is not None:
+            existing = channel_connection
     metadata = {
         "workspace_id": workspace_id,
-        "channel_id": channel["id"],
-        "channel_title": channel["title"],
+        "channels": channels,
+        "selected_channel_id": selected_channel_id,
+        "selected_customer_id": selection["selected_customer_id"],
         "scopes": credentials["scope"].split(),
         "token_expires_at": credentials["expires_at"],
         "customer_ids": customer_ids,
+        "ads_accounts": ads_accounts,
+        "ads_account_error": ads_account_error,
     }
+    connection_status = selection["status"]
+    external_account_id = (
+        selected_channel_id
+        if connection_status == "active" and selected_channel_id
+        else f"pending-{user.id}"
+    )
+    account_name = (
+        selected_channel["title"]
+        if selected_channel
+        else "Google 授权待确认"
+    )
     if existing is None:
         existing = PlatformConnection(
             user_id=user.id,
             platform="youtube_ads",
-            account_name=channel["title"],
-            external_account_id=channel["id"],
+            account_name=account_name,
+            external_account_id=external_account_id,
             credentials=encrypt_value(json_credentials(credentials)),
-            status="active",
+            status=connection_status,
             metadata_json=json.dumps(metadata, ensure_ascii=False),
         )
         db.add(existing)
     else:
-        existing.account_name = channel["title"]
+        existing.account_name = account_name
+        existing.external_account_id = external_account_id
         existing.credentials = encrypt_value(json_credentials(credentials))
-        existing.status = "active"
+        existing.status = connection_status
         existing.metadata_json = json.dumps(metadata, ensure_ascii=False)
+    await db.flush()
+    await _supersede_other_connections(
+        db,
+        user_id=user.id,
+        keep_id=existing.id,
+    )
     await db.commit()
-    return _frontend_redirect(youtube_connected="1")
+    if connection_status == "pending_selection":
+        return _frontend_redirect(return_to, youtube_selection="required")
+    if connection_status == "needs_ads_account":
+        return _frontend_redirect(return_to, youtube_ads_account="missing")
+    return _frontend_redirect(return_to, youtube_connected="1")
 
 
 @router.get("/connection")
@@ -289,23 +503,132 @@ async def youtube_connection(
 ):
     """读取当前用户的 YouTube 连接状态，不返回任何 Token。"""
 
-    connection = await _active_connection(db, current_user.id)
+    connection = await _latest_connection(db, current_user.id)
+    return _connection_payload(connection)
+
+
+@router.post("/refresh")
+async def youtube_refresh_connection(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """使用已保存 Token 重新发现频道和广告账户，不触发新的授权弹窗。"""
+
+    connection = await _latest_connection(db, current_user.id)
     if connection is None:
-        return {
-            "connected": False,
-            "channel_id": None,
-            "channel_title": None,
-            "customer_ids": [],
+        raise HTTPException(status_code=400, detail="请先连接 Google 账号")
+    try:
+        metadata = json.loads(connection.metadata_json or "{}")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        metadata = {}
+    try:
+        access_token = await _valid_access_token(db, connection)
+        channels = await fetch_youtube_channels(access_token)
+        customer_ids = list(
+            dict.fromkeys(
+                normalize_customer_id(item)
+                for item in await list_accessible_google_ads_customers(access_token)
+            )
+        )
+        ads_accounts = await fetch_google_ads_customer_details(
+            access_token,
+            customer_ids,
+        )
+        selection = resolve_connection_selection(
+            channels=channels,
+            customer_ids=customer_ids,
+            preferred_channel_id=str(metadata.get("selected_channel_id") or ""),
+            preferred_customer_id=str(metadata.get("selected_customer_id") or ""),
+        )
+    except YouTubeAdsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    selected_channel_id = selection["selected_channel_id"]
+    selected_channel = next(
+        (item for item in channels if item["id"] == selected_channel_id),
+        None,
+    )
+    metadata.update(
+        {
+            "channels": channels,
+            "customer_ids": customer_ids,
+            "ads_accounts": ads_accounts,
+            "selected_channel_id": selected_channel_id,
+            "selected_customer_id": selection["selected_customer_id"],
+            "ads_account_error": "",
         }
-    metadata = json.loads(connection.metadata_json or "{}")
-    return {
-        "connected": True,
-        "channel_id": connection.external_account_id,
-        "channel_title": connection.account_name,
-        "scopes": metadata.get("scopes", []),
-        "customer_ids": metadata.get("customer_ids", []),
-        "token_expires_at": metadata.get("token_expires_at"),
-    }
+    )
+    connection.status = selection["status"]
+    connection.external_account_id = (
+        selected_channel_id
+        if selection["status"] == "active" and selected_channel_id
+        else f"pending-{current_user.id}"
+    )
+    connection.account_name = (
+        selected_channel["title"]
+        if selected_channel
+        else "Google 授权待确认"
+    )
+    connection.metadata_json = json.dumps(metadata, ensure_ascii=False)
+    await _supersede_other_connections(
+        db,
+        user_id=current_user.id,
+        keep_id=connection.id,
+    )
+    await db.commit()
+    return _connection_payload(connection)
+
+
+@router.post("/select")
+async def youtube_select_connection(
+    payload: YouTubeConnectionSelectRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """保存用户明确选择的频道与 Google Ads 账户。"""
+
+    connection = await _latest_connection(db, current_user.id)
+    if connection is None:
+        raise HTTPException(status_code=400, detail="请先完成 Google 授权")
+    if connection.status != "pending_selection":
+        raise HTTPException(status_code=409, detail="当前连接不需要重新选择账户")
+    try:
+        metadata = json.loads(connection.metadata_json or "{}")
+    except (TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=400, detail="Google 授权候选数据损坏，请重新连接") from exc
+    channels = metadata.get("channels") or []
+    customer_ids = metadata.get("customer_ids") or []
+    channel = next(
+        (item for item in channels if str(item.get("id")) == payload.channel_id),
+        None,
+    )
+    if channel is None:
+        raise HTTPException(status_code=400, detail="所选 YouTube 频道不在本次授权结果中")
+    if payload.customer_id not in customer_ids:
+        raise HTTPException(status_code=400, detail="所选 Google Ads 账户不在本次授权结果中")
+    try:
+        selection = resolve_connection_selection(
+            channels=channels,
+            customer_ids=customer_ids,
+            preferred_channel_id=payload.channel_id,
+            preferred_customer_id=payload.customer_id,
+        )
+    except YouTubeAdsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if selection["status"] != "active":
+        raise HTTPException(status_code=400, detail="频道或 Google Ads 账户选择不完整")
+    metadata["selected_channel_id"] = selection["selected_channel_id"]
+    metadata["selected_customer_id"] = selection["selected_customer_id"]
+    connection.external_account_id = selection["selected_channel_id"]
+    connection.account_name = str(channel.get("title") or "YouTube Channel")
+    connection.status = "active"
+    connection.metadata_json = json.dumps(metadata, ensure_ascii=False)
+    await _supersede_other_connections(
+        db,
+        user_id=current_user.id,
+        keep_id=connection.id,
+    )
+    await db.commit()
+    return _connection_payload(connection)
 
 
 @router.post("/disconnect")
@@ -320,7 +643,7 @@ async def youtube_disconnect(
             select(PlatformConnection).where(
                 PlatformConnection.user_id == current_user.id,
                 PlatformConnection.platform == "youtube_ads",
-                PlatformConnection.status == "active",
+                PlatformConnection.status.not_in({"revoked", "superseded"}),
             )
         )
     ).scalars().all()

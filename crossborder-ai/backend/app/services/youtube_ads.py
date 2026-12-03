@@ -89,7 +89,7 @@ def build_google_oauth_url(state: str, *, login_hint: str | None = None) -> str:
         "scope": " ".join(GOOGLE_OAUTH_SCOPES),
         "state": state,
         "access_type": "offline",
-        "prompt": "consent",
+        "prompt": "select_account consent",
         "include_granted_scopes": "true",
     }
     if login_hint:
@@ -186,8 +186,8 @@ async def revoke_google_token(token: str) -> None:
         return
 
 
-async def fetch_youtube_channel(access_token: str) -> dict[str, str]:
-    """读取当前授权账号的 YouTube 频道。"""
+async def fetch_youtube_channels(access_token: str) -> list[dict[str, str]]:
+    """读取当前授权账号可访问的全部 YouTube 频道。"""
 
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(30)) as client:
@@ -203,12 +203,27 @@ async def fetch_youtube_channel(access_token: str) -> dict[str, str]:
     items = response.json().get("items") or []
     if not items:
         raise YouTubeAdsError("Google 账号尚未创建 YouTube 频道")
-    channel = items[0]
-    snippet = channel.get("snippet") or {}
-    return {
-        "id": str(channel.get("id") or ""),
-        "title": str(snippet.get("title") or "YouTube Channel"),
-    }
+    channels: list[dict[str, str]] = []
+    for channel in items:
+        snippet = channel.get("snippet") or {}
+        channel_id = str(channel.get("id") or "").strip()
+        if not channel_id:
+            continue
+        channels.append(
+            {
+                "id": channel_id,
+                "title": str(snippet.get("title") or "YouTube Channel"),
+            }
+        )
+    if not channels:
+        raise YouTubeAdsError("Google 账号尚未创建可用的 YouTube 频道")
+    return channels
+
+
+async def fetch_youtube_channel(access_token: str) -> dict[str, str]:
+    """兼容旧调用的单频道读取入口。"""
+
+    return (await fetch_youtube_channels(access_token))[0]
 
 
 async def list_accessible_google_ads_customers(access_token: str) -> list[str]:
@@ -236,6 +251,84 @@ async def list_accessible_google_ads_customers(access_token: str) -> list[str]:
     return ids
 
 
+def _google_ads_headers(access_token: str) -> dict[str, str]:
+    """构造 Google Ads REST 公共请求头，兼容经理账户登录上下文。"""
+
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+    }
+    developer_token = (settings.GOOGLE_ADS_DEVELOPER_TOKEN or "").strip()
+    if developer_token:
+        headers["developer-token"] = developer_token
+    login_customer_id = (settings.GOOGLE_ADS_LOGIN_CUSTOMER_ID or "").strip()
+    if login_customer_id:
+        headers["login-customer-id"] = normalize_customer_id(login_customer_id)
+    return headers
+
+
+async def _fetch_google_ads_customer_detail(
+    *,
+    access_token: str,
+    customer_id: str,
+) -> dict[str, Any]:
+    """读取账户显示信息；查询失败时保留 ID，不阻断 OAuth 连接。"""
+
+    fallback = {
+        "id": customer_id,
+        "name": f"Google Ads {customer_id}",
+        "currency_code": "",
+        "time_zone": "",
+        "manager": False,
+        "status": "",
+    }
+    query = (
+        "SELECT customer.id, customer.descriptive_name, customer.currency_code, "
+        "customer.time_zone, customer.manager, customer.status "
+        "FROM customer LIMIT 1"
+    )
+    version = (settings.GOOGLE_ADS_API_VERSION or "v26").strip()
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20, connect=10)) as client:
+            response = await client.post(
+                f"{GOOGLE_ADS_BASE_URL}/{version}/customers/{customer_id}/googleAds:search",
+                headers=_google_ads_headers(access_token),
+                json={"query": query},
+            )
+        if response.status_code != 200:
+            return fallback
+        results = response.json().get("results") or []
+        customer = (results[0].get("customer") if results else None) or {}
+    except (httpx.HTTPError, ValueError, IndexError):
+        return fallback
+    return {
+        "id": customer_id,
+        "name": str(customer.get("descriptiveName") or fallback["name"]),
+        "currency_code": str(customer.get("currencyCode") or ""),
+        "time_zone": str(customer.get("timeZone") or ""),
+        "manager": bool(customer.get("manager")),
+        "status": str(customer.get("status") or ""),
+    }
+
+
+async def fetch_google_ads_customer_details(
+    access_token: str,
+    customer_ids: list[str],
+) -> list[dict[str, Any]]:
+    """并发读取候选广告账户的显示信息，失败项仍返回可选择的 ID。"""
+
+    details = await asyncio.gather(
+        *(
+            _fetch_google_ads_customer_detail(
+                access_token=access_token,
+                customer_id=customer_id,
+            )
+            for customer_id in customer_ids
+        )
+    )
+    return list(details)
+
+
 def normalize_customer_id(value: str) -> str:
     """移除 Google Ads Customer ID 中常见的横线和空格。"""
 
@@ -243,6 +336,48 @@ def normalize_customer_id(value: str) -> str:
     if len(customer_id) != 10:
         raise YouTubeAdsError("Google Ads Customer ID 必须是 10 位数字")
     return customer_id
+
+
+def resolve_connection_selection(
+    *,
+    channels: list[dict[str, str]],
+    customer_ids: list[str],
+    preferred_channel_id: str = "",
+    preferred_customer_id: str = "",
+) -> dict[str, str]:
+    """按候选数量决定自动连接或进入一次选择，避免默认选错账户。"""
+
+    if not channels:
+        raise YouTubeAdsError("Google 账号尚未创建 YouTube 频道")
+    channel_ids = {str(item.get("id") or "") for item in channels}
+    normalized_customers = list(
+        dict.fromkeys(normalize_customer_id(item) for item in customer_ids)
+    )
+    selected_channel_id = ""
+    if preferred_channel_id in channel_ids:
+        selected_channel_id = preferred_channel_id
+    elif len(channels) == 1:
+        selected_channel_id = str(channels[0]["id"])
+
+    selected_customer_id = ""
+    if preferred_customer_id:
+        normalized_preferred = normalize_customer_id(preferred_customer_id)
+        if normalized_preferred in normalized_customers:
+            selected_customer_id = normalized_preferred
+    elif len(normalized_customers) == 1:
+        selected_customer_id = normalized_customers[0]
+
+    if not normalized_customers:
+        status = "needs_ads_account"
+    elif selected_channel_id and selected_customer_id:
+        status = "active"
+    else:
+        status = "pending_selection"
+    return {
+        "status": status,
+        "selected_channel_id": selected_channel_id,
+        "selected_customer_id": selected_customer_id,
+    }
 
 
 def sanitize_youtube_text(value: str, max_length: int) -> str:

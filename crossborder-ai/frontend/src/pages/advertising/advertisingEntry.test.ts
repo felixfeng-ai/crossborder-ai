@@ -15,6 +15,10 @@ describe('advertising center entry', () => {
     expect(source).toContain('确认受众')
     expect(source).toContain('暂停草稿已创建')
     expect(source).toContain('未重复创建')
+    expect(source).toContain('保存连接选择')
+    expect(source).toContain('打开 Google Ads')
+    expect(source).toContain('/ad-launches/youtube/refresh')
+    expect(source).not.toContain('placeholder="Customer ID"')
   })
 
   it('完成视频可以直接带入投放中心并预选素材', () => {

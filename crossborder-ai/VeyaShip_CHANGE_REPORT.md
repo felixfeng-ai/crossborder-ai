@@ -4,6 +4,47 @@
 
 # Web 发布记录
 
+## v1.4.12 - 2026-12-03
+
+### 交付主题
+
+简化 YouTube 与 Google Ads 连接流程，把自动发现、账户选择和恢复动作收口为
+一次性体验。
+
+### 业务变化
+
+- 只有一个频道和一个 Google Ads 账户时，授权后自动完成连接，不再显示额外选择。
+- 存在多个频道或广告账户时，只在页面选择一次，并保存到当前工作区。
+- Google Ads 选项展示账户名称、Customer ID、币种和经理账户标识，不要求手填 ID。
+- 没有广告账户时只显示“打开 Google Ads”和“重新检查”两个动作。
+- “重新检查”复用已保存 Token，不会再次弹出 Google 授权。
+- 授权成功或失败会返回原始投放页面和草稿查询参数。
+- 同一用户切换到新 Google 连接后，旧连接保留记录但标记为 `superseded`。
+
+### 关键逻辑
+
+- OAuth 请求增加 `select_account`，允许用户主动选择 Google 登录身份。
+- 回调读取全部 YouTube 频道和 Google Ads Customer ID，并查询广告账户详情。
+- 单候选自动进入 `active`；多候选进入 `pending_selection`；无广告账户进入
+  `needs_ads_account`。
+- 用户提交的频道和 Customer ID 必须来自本次授权结果。
+- 构建广告时优先使用用户选择的 Customer ID，环境变量只作为兜底。
+- 只读刷新和重新授权严格分离，检查连接状态不会触发权限弹窗。
+
+### 验证
+
+- YouTube 连接、投放草稿和部署契约后端专项：`32 passed`。
+- 广告中心、连接恢复、性能与客户端版本前端专项：`17 passed`。
+- 前端 TypeScript 类型检查：通过。
+- Vite 生产构建：通过。
+- Python 编译检查：通过。
+
+### 当前边界
+
+- 频道与 Google Ads 的关联状态仍由 Google Ads 创建草稿时做最终校验。
+- Google OAuth 应用处于测试模式时，仅 Test users 可以完成授权。
+- 真实 OAuth、账户候选读取和 Google Ads 草稿创建需要生产账号线上验收。
+
 ## v1.4.11 - 2026-12-01
 
 ### 交付主题

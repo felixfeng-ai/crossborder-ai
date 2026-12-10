@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -198,7 +199,8 @@ async def sync_release_notifications(
     if release is None:
         return {"version": None, "created": 0, "skipped": 0}
     released_at = date.fromisoformat(str(release["released_at"]))
-    if released_at > (today or date.today()):
+    business_today = today or datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    if released_at > business_today:
         return {
             "version": release["version"],
             "created": 0,

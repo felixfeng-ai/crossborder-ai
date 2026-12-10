@@ -64,14 +64,26 @@ export function groupNotificationsByDay(
 export function normalizeNotificationDeepLink(deepLink: string): string {
   const value = deepLink.trim()
   if (!value) return '/app/today'
-  if (value.startsWith('veyaship://task/')) {
-    return `/app/tasks/${value.slice('veyaship://task/'.length)}`
+  if (/^https?:\/\//i.test(value)) return value
+  const queryIndex = value.indexOf('?')
+  const path = queryIndex >= 0 ? value.slice(0, queryIndex) : value
+  const query = queryIndex >= 0 ? value.slice(queryIndex) : ''
+  if (path.startsWith('veyaship://task/')) {
+    return `/app/tasks/${path.slice('veyaship://task/'.length)}${query}`
   }
-  if (value.startsWith('/task/')) {
-    return `/app/tasks/${value.slice('/task/'.length)}`
+  if (path.startsWith('/task/')) {
+    return `/app/tasks/${path.slice('/task/'.length)}${query}`
+  }
+  if (path.startsWith('/t/')) {
+    return `/app/tasks/${path.slice('/t/'.length)}${query}`
   }
   if (value.startsWith('/app/')) return value
-  return value
+  if (path === '/plan') return `/app/today${query}`
+  if (path === '/activity') return `/app/activity${query}`
+  if (path === '/notification-settings') {
+    return `/app/notification-settings${query}`
+  }
+  return '/app/today'
 }
 
 export function validateNotificationPreferenceDraft(input: {

@@ -63,6 +63,15 @@ describe('notification behavior', () => {
     expect(normalizeNotificationDeepLink('/app/tasks/work-item-3')).toBe(
       '/app/tasks/work-item-3',
     )
+    expect(
+      normalizeNotificationDeepLink('/t/work-item-4?workspaceId=ws-1'),
+    ).toBe('/app/tasks/work-item-4?workspaceId=ws-1')
+    expect(normalizeNotificationDeepLink('/plan?workspaceId=ws-1')).toBe(
+      '/app/today?workspaceId=ws-1',
+    )
+    expect(
+      normalizeNotificationDeepLink('/app/releases/v1.4.13'),
+    ).toBe('/app/releases/v1.4.13')
     expect(normalizeNotificationDeepLink('https://veyaship.com/help')).toBe(
       'https://veyaship.com/help',
     )

@@ -340,7 +340,7 @@ async def _notify_high_risk_customer(
         title="有一条高风险客户消息",
         body="请接管后再决定如何回复。",
         deep_link=(
-            f"/t/{work_item_id}?workspaceId={channel.workspace_id}"
+            f"/app/tasks/{work_item_id}?workspaceId={channel.workspace_id}"
         ),
         dedupe_key=f"customer-thread:{thread.id}:risk",
     )
@@ -469,7 +469,7 @@ async def _reconcile_email_bounce(
                 title="客户回复没有送达",
                 body="邮件服务返回退信，请检查联系方式。",
                 deep_link=(
-                    f"/t/{item.id}?workspaceId={channel.workspace_id}"
+                    f"/app/tasks/{item.id}?workspaceId={channel.workspace_id}"
                 ),
                 dedupe_key=f"customer-message:{outbound.id}:bounce",
             )

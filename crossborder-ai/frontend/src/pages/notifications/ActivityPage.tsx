@@ -4,6 +4,7 @@ import {
   CalendarDays,
   CheckCheck,
   Loader2,
+  Megaphone,
   MessageSquareText,
   RefreshCw,
   TriangleAlert,
@@ -26,6 +27,9 @@ import {
 import { useWorkspaceContextStore } from '@/features/workspace-context/workspace-context-store'
 
 function NotificationIcon({ type }: { type: string }) {
+  if (type === 'product_release') {
+    return <Megaphone className="h-4 w-4 text-[var(--factory-accent)]" />
+  }
   if (type === 'morning_brief' || type === 'day_closeout') {
     return <CalendarDays className="h-4 w-4" />
   }

@@ -54,6 +54,9 @@ const ActivityPage = lazyWithRetry(
 const NotificationSettingsPage = lazyWithRetry(
   () => import('@/pages/notifications/NotificationSettingsPage'),
 )
+const ReleaseNotesPage = lazyWithRetry(
+  () => import('@/pages/releases/ReleaseNotesPage'),
+)
 const StoresPage = lazyWithRetry(() => import('@/pages/stores/StoresPage'))
 const LegalDocumentPage = lazyWithRetry(() => import('@/pages/legal/LegalPage'))
 const FeedbackPage = lazyWithRetry(() => import('@/pages/feedback/FeedbackPage'))
@@ -127,6 +130,7 @@ export default function App() {
          <Route path="validation" element={<MarketValidationPage />} />
         <Route path="tasks/:workItemId" element={<WorkItemPage />} />
         <Route path="activity" element={<ActivityPage />} />
+        <Route path="releases/:version" element={<ReleaseNotesPage />} />
         <Route
           path="notification-settings"
           element={<NotificationSettingsPage />}

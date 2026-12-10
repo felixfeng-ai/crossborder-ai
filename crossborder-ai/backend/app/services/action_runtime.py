@@ -561,7 +561,7 @@ async def plan_action_run(
                 else "Agent 正在处理一项工作"
             ),
             body="打开 VeyaShip 查看当前进度。",
-            deep_link=f"/t/{item.id}?workspaceId={workspace_id}",
+            deep_link=f"/app/tasks/{item.id}?workspaceId={workspace_id}",
             dedupe_key=(
                 f"work-item:{item.id}:needs-action"
                 if initial_status == "awaiting_confirmation"
@@ -885,7 +885,7 @@ async def execute_action_run(
                     notification_type="action_failed",
                     title="有一项操作失败",
                     body="打开 VeyaShip 查看原因和恢复方式。",
-                    deep_link=f"/t/{item.id}?workspaceId={workspace_id}",
+                    deep_link=f"/app/tasks/{item.id}?workspaceId={workspace_id}",
                     dedupe_key=f"action:{run.id}:failed",
                 )
         item.version += 1
@@ -928,7 +928,7 @@ async def execute_action_run(
                 notification_type="action_failed",
                 title="有一项操作失败",
                 body="打开 VeyaShip 查看原因和恢复方式。",
-                deep_link=f"/t/{item.id}?workspaceId={workspace_id}",
+                deep_link=f"/app/tasks/{item.id}?workspaceId={workspace_id}",
                 dedupe_key=f"action:{run.id}:failed",
             )
         _add_event(

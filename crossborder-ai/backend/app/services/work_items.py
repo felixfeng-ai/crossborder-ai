@@ -112,7 +112,7 @@ async def create_work_item(
                 notification_type="needs_action",
                 title="有一件事需要你决定",
                 body="打开 VeyaShip 查看 Agent 准备好的处理方案。",
-                deep_link=f"/t/{item.id}?workspaceId={workspace_id}",
+                deep_link=f"/app/tasks/{item.id}?workspaceId={workspace_id}",
                 dedupe_key=f"work-item:{item.id}:needs-action",
             )
     db.add(

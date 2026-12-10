@@ -130,6 +130,15 @@ class SchedulerService:
             replace_existing=True,
         )
 
+        # 部署后立即检查一次新版本，之后每 5 分钟补齐新成员和失败重试。
+        self.scheduler.add_job(
+            self._sync_release_notifications_locked,
+            IntervalTrigger(minutes=5),
+            id="sync_release_notifications",
+            replace_existing=True,
+            next_run_time=datetime.now(timezone.utc),
+        )
+
         # 每 5 分钟增量同步订单信号，Webhook 丢失时由轮询补齐。
         self.scheduler.add_job(
             self._sync_shopify_order_signals,
@@ -349,6 +358,20 @@ class SchedulerService:
                 await db.commit()
 
         await self._run_with_lock("dispatch_notifications", job)
+
+    async def _sync_release_notifications_locked(self):
+        """把最新正式版本幂等分发为工作区站内通知。"""
+
+        async def job():
+            from app.services.release_notes import (
+                sync_release_notifications,
+            )
+
+            async with async_session_factory() as db:
+                await sync_release_notifications(db)
+                await db.commit()
+
+        await self._run_with_lock("sync_release_notifications", job)
 
     async def _sync_shopify_order_signals(self):
         """在跨进程锁内增量同步订单信号。"""

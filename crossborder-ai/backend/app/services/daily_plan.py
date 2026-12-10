@@ -216,7 +216,7 @@ async def build_daily_plan(
             notification_type="morning_brief",
             title="今日计划已生成",
             body=brief["overview"],
-            deep_link=f"/plan?workspaceId={workspace_id}",
+            deep_link=f"/app/today?workspaceId={workspace_id}",
             dedupe_key=f"agent-day:{day.id}:morning-brief",
         )
     await db.flush()
@@ -289,7 +289,7 @@ async def close_daily_plan(
             notification_type="day_closeout",
             title="今日日结已生成",
             body="查看今天完成、等待和明日延续的工作。",
-            deep_link=f"/plan?workspaceId={workspace_id}",
+            deep_link=f"/app/today?workspaceId={workspace_id}",
             dedupe_key=f"agent-day:{day.id}:closeout",
         )
     await db.flush()

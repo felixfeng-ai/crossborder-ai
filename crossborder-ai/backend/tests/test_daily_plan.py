@@ -1,6 +1,7 @@
 """每日计划与日结核心行为测试。"""
 
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
@@ -73,7 +74,7 @@ async def test_daily_plan_classifies_actionable_items_without_duplicates(
     _user, workspace, _decision, _automatic, _previous = (
         await _workspace_with_items(db_session)
     )
-    business_date = datetime.now(timezone.utc).date()
+    business_date = datetime.now(ZoneInfo("Asia/Shanghai")).date()
 
     first = await build_daily_plan(
         db_session,
@@ -156,7 +157,7 @@ async def test_day_closeout_distinguishes_completed_waiting_and_carryover(
     _user, workspace, decision, automatic, previous = (
         await _workspace_with_items(db_session)
     )
-    business_date = datetime.now(timezone.utc).date()
+    business_date = datetime.now(ZoneInfo("Asia/Shanghai")).date()
     await build_daily_plan(
         db_session,
         workspace_id=workspace.id,

@@ -1,7 +1,8 @@
-"""从正式变更报告生成版本公告并同步给工作区成员。"""
+"""解析用户版本公告，并从内部变更报告完成审计解析。"""
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import date
 from pathlib import Path
@@ -19,16 +20,20 @@ from app.services.notifications import create_notification
 REPORT_PATH = (
     Path(__file__).resolve().parents[3] / "VeyaShip_CHANGE_REPORT.md"
 )
+USER_RELEASES_PATH = (
+    Path(__file__).resolve().parents[1] / "data" / "user_release_notes.json"
+)
 RELEASE_HEADING = re.compile(
     r"^##\s+(v\d+\.\d+\.\d+)\s+-\s+(\d{4}-\d{2}-\d{2})\s*$",
     re.MULTILINE,
 )
 SECTION_HEADING = re.compile(r"^###\s+(.+?)\s*$", re.MULTILINE)
-USER_VISIBLE_SECTION_TITLES = (
+INTERNAL_SECTION_TITLES = (
     "业务变化",
     "技术变化",
     "关键逻辑",
 )
+USER_SECTION_KINDS = {"new", "improved", "fixed"}
 
 
 def _clean_lines(value: str) -> list[str]:
@@ -71,7 +76,7 @@ def _parse_sections(body: str) -> tuple[str, list[dict[str, Any]]]:
             ]
             summary = paragraphs[0] if paragraphs else ""
             continue
-        if title not in USER_VISIBLE_SECTION_TITLES:
+        if title not in INTERNAL_SECTION_TITLES:
             continue
         items = _section_items(value)
         if items:
@@ -110,24 +115,65 @@ def parse_latest_release(report_text: str) -> dict[str, Any]:
     return releases[0]
 
 
-def load_releases(path: str | Path = REPORT_PATH) -> list[dict[str, Any]]:
-    report_path = Path(path)
-    if not report_path.is_file():
+def _validate_user_release(release: dict[str, Any]) -> dict[str, Any]:
+    version = str(release.get("version") or "")
+    if not re.fullmatch(r"v\d+\.\d+\.\d+", version):
+        raise ValueError("用户公告版本号格式无效")
+    released_at = str(release.get("released_at") or "")
+    date.fromisoformat(released_at)
+    title = str(release.get("title") or "").strip()
+    summary = str(release.get("summary") or "").strip()
+    sections = release.get("sections")
+    if not title or not summary or not isinstance(sections, list):
+        raise ValueError("用户公告缺少标题、摘要或变更分组")
+    clean_sections: list[dict[str, Any]] = []
+    for section in sections:
+        kind = str(section.get("kind") or "")
+        heading = str(section.get("title") or "").strip()
+        items = [
+            str(item).strip()
+            for item in (section.get("items") or [])
+            if str(item).strip()
+        ]
+        if kind not in USER_SECTION_KINDS or not heading or not items:
+            raise ValueError("用户公告变更分组格式无效")
+        clean_sections.append(
+            {"kind": kind, "title": heading, "items": items}
+        )
+    return {
+        "id": version,
+        "version": version,
+        "released_at": released_at,
+        "title": title,
+        "summary": summary,
+        "sections": clean_sections,
+    }
+
+
+def load_releases(path: str | Path = USER_RELEASES_PATH) -> list[dict[str, Any]]:
+    release_path = Path(path)
+    if not release_path.is_file():
         return []
     try:
-        return parse_releases(report_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValueError):
+        payload = json.loads(release_path.read_text(encoding="utf-8"))
+        releases = payload.get("releases")
+        if not isinstance(releases, list):
+            return []
+        return [_validate_user_release(item) for item in releases]
+    except (OSError, UnicodeError, ValueError, TypeError, json.JSONDecodeError):
         return []
 
 
-def load_latest_release(path: str | Path = REPORT_PATH) -> dict[str, Any] | None:
+def load_latest_release(
+    path: str | Path = USER_RELEASES_PATH,
+) -> dict[str, Any] | None:
     releases = load_releases(path)
     return releases[0] if releases else None
 
 
 def get_release(
     version: str,
-    path: str | Path = REPORT_PATH,
+    path: str | Path = USER_RELEASES_PATH,
 ) -> dict[str, Any] | None:
     normalized = version if str(version).startswith("v") else f"v{version}"
     return next(

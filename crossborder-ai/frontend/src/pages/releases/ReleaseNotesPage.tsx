@@ -17,6 +17,7 @@ import { toErrorMessage } from '@/utils/errorMessage'
 
 
 interface ReleaseSection {
+  kind?: 'new' | 'improved' | 'fixed'
   title: string
   items: string[]
 }
@@ -30,11 +31,20 @@ interface ReleaseDetail {
   sections: ReleaseSection[]
 }
 
-function SectionIcon({ title }: { title: string }) {
-  if (title === '技术变化' || title === '关键逻辑') {
+function SectionIcon({
+  kind,
+  title,
+}: {
+  kind?: ReleaseSection['kind']
+  title: string
+}) {
+  if (kind === 'fixed' || title === '修复') {
+    return <CircleAlert className="h-4 w-4" />
+  }
+  if (kind === 'improved' || title === '改进') {
     return <Wrench className="h-4 w-4" />
   }
-  if (title === '业务变化') {
+  if (kind === 'new' || title === '新增') {
     return <Sparkles className="h-4 w-4" />
   }
   return <CheckCircle2 className="h-4 w-4" />
@@ -99,7 +109,10 @@ export default function ReleaseNotesPage() {
             {year} 年 {Number(month)} 月 {Number(day)} 日发布
           </span>
         </div>
-        <h1 className="page-title mt-4">版本更新</h1>
+        <p className="mt-5 text-xs font-medium text-muted-foreground">
+          本次更新
+        </p>
+        <h1 className="page-title mt-2">{release.title}</h1>
         <p className="mt-3 max-w-2xl text-[15px] leading-7 text-muted-foreground">
           {release.summary}
         </p>
@@ -110,7 +123,7 @@ export default function ReleaseNotesPage() {
           <section key={section.title} className="grid gap-4 py-6 sm:grid-cols-[150px_minmax(0,1fr)]">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <span className="text-[var(--factory-accent)]">
-                <SectionIcon title={section.title} />
+                <SectionIcon kind={section.kind} title={section.title} />
               </span>
               {section.title}
             </h2>
@@ -127,7 +140,7 @@ export default function ReleaseNotesPage() {
       </div>
 
       <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-5 text-xs text-muted-foreground">
-        <span>{release.title}</span>
+        <span>版本变化已同步到通知中心</span>
         <Button asChild variant="ghost" size="sm">
           <Link to="/app/today">回到今日工作</Link>
         </Button>

@@ -10,10 +10,11 @@ describe('release notes page', () => {
   it('展示正式版本详情并提供返回通知入口', () => {
     const source = readSource('src/pages/releases/ReleaseNotesPage.tsx')
 
-    expect(source).toContain('版本更新')
+    expect(source).toContain('本次更新')
     expect(source).toContain('返回通知')
     expect(source).toContain('/releases/${encodeURIComponent(version)}')
     expect(source).toContain('sections')
+    expect(source).not.toContain('技术变化')
   })
 
   it('版本详情路由位于受保护 App 内', () => {

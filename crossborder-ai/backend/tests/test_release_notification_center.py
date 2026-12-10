@@ -7,6 +7,7 @@ from app.models.notification import NotificationOutbox
 from app.models.user import User
 from app.models.workspace import WorkspaceMember
 from app.services.release_notes import (
+    load_latest_release,
     parse_latest_release,
     sync_release_notifications,
 )
@@ -62,6 +63,22 @@ def test_parse_latest_release_uses_first_report_section():
 def test_parse_latest_release_rejects_empty_report():
     with pytest.raises(ValueError, match="没有正式版本"):
         parse_latest_release("# 空报告")
+
+
+def test_user_release_manifest_only_contains_user_facing_groups():
+    release = load_latest_release()
+
+    assert release is not None
+    assert release["version"] == "v1.4.14"
+    assert {section["title"] for section in release["sections"]} <= {
+        "新增",
+        "改进",
+        "修复",
+    }
+    text = str(release)
+    assert "worker" not in text
+    assert "接口" not in text
+    assert "变更报告" not in text
 
 
 @pytest.mark.asyncio

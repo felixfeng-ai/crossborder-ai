@@ -28,6 +28,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
   ApiError,
+  type AuthTokens,
+  type RegistrationResult,
   checkUsernameAvailability,
   login,
   register,
@@ -192,7 +194,7 @@ export default function SignInScreen() {
     setPending(true);
     setError("");
 
-    let result: Awaited<ReturnType<typeof login>>;
+    let result: AuthTokens | RegistrationResult;
     try {
       result =
         mode === "login"
@@ -203,12 +205,44 @@ export default function SignInScreen() {
               password,
             );
     } catch (reason) {
+      if (
+        reason instanceof ApiError &&
+        reason.code === "email_not_verified"
+      ) {
+        router.replace({
+          pathname: "/verify-email",
+          params: { email: email.trim() },
+        });
+        setPending(false);
+        return;
+      }
       setError(
         reason instanceof ApiError
           ? reason.message
           : "无法连接服务，请检查网络后重试",
       );
       setPending(false);
+      return;
+    }
+
+    if ("verification_required" in result) {
+      try {
+        await clearUserRuntimeState({
+          cancelQueries: () => queryClient.cancelQueries(),
+          clearQueries: () => queryClient.clear(),
+          clearWorkspace,
+          resetComposer,
+        });
+      } catch {
+        setError("无法清理上一个账号的本地数据，请重启应用后重试");
+        setPending(false);
+        return;
+      }
+      setPending(false);
+      router.replace({
+        pathname: "/verify-email",
+        params: { email: result.email },
+      });
       return;
     }
 

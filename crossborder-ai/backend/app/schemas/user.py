@@ -3,7 +3,7 @@
 VeyaShip - User Schemas."""
 
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, EmailStr, Field
@@ -23,6 +23,7 @@ class UserResponse(BaseModel):
     plan: str
     created_at: datetime
     avatar_url: Optional[str] = None
+    is_verified: bool = False
     # 管理员标记：邮箱在 ADMIN_EMAILS 配置里，前端据此显示后台管理入口
     is_admin: bool = False
 
@@ -48,4 +49,64 @@ class RefreshTokenRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(..., min_length=6, max_length=128)
-    new_password: str = Field(..., min_length=8, max_length=128)
+    new_password: str = Field(..., min_length=12, max_length=128)
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=20, max_length=512)
+    new_password: str = Field(..., min_length=12, max_length=128)
+
+
+class PasswordResetAcceptedResponse(BaseModel):
+    message: str
+
+
+class EmailVerificationRequiredResponse(BaseModel):
+    message: str
+    email: EmailStr
+    verification_required: Literal[True] = True
+    resend_after_seconds: int
+
+
+class EmailVerificationRequest(BaseModel):
+    email: EmailStr
+
+
+class EmailVerificationAcceptedResponse(BaseModel):
+    message: str
+
+
+class EmailVerificationConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=20, max_length=512)
+
+
+class EmailVerificationConfirmedResponse(BaseModel):
+    message: str
+    purpose: str
+    email: str
+
+
+class EmailStatusResponse(BaseModel):
+    email: str
+    is_verified: bool
+    verification_source: str
+    pending_email: Optional[str] = None
+    pending_expires_at: Optional[datetime] = None
+
+
+class EmailChangeRequest(BaseModel):
+    current_password: str = Field(..., min_length=6, max_length=128)
+    new_email: EmailStr
+
+
+class EmailChangeRequestedResponse(BaseModel):
+    message: str
+    pending_email: EmailStr
+
+
+class EmailVerificationActionResponse(BaseModel):
+    message: str

@@ -14,6 +14,7 @@ def build_user_response(user: User) -> UserResponse:
         plan=user.plan,
         created_at=user.created_at,
         avatar_url=user.avatar_url,
+        is_verified=user.email_verified_at is not None,
         is_admin=user.email.lower()
         in {email.lower() for email in settings.ADMIN_EMAILS},
     )

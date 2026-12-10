@@ -45,6 +45,44 @@ export interface TokenResponse {
   session_id?: string
 }
 
+export interface EmailVerificationRequiredResponse {
+  message: string
+  email: string
+  verification_required: true
+  resend_after_seconds: number
+}
+
+export interface EmailVerificationAcceptedResponse {
+  message: string
+}
+
+export interface EmailVerificationConfirmedResponse {
+  message: string
+  purpose: string
+  email: string
+}
+
+export interface EmailStatusResponse {
+  email: string
+  is_verified: boolean
+  verification_source: string
+  pending_email: string | null
+  pending_expires_at: string | null
+}
+
+export interface EmailChangeRequestedResponse {
+  message: string
+  pending_email: string
+}
+
+export interface EmailVerificationActionResponse {
+  message: string
+}
+
+export interface PasswordResetAcceptedResponse {
+  message: string
+}
+
 export interface AuthState {
   user: User | null
   token: string | null

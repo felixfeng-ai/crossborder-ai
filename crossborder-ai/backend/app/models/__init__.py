@@ -108,6 +108,8 @@ from app.models.notification import (
 from app.models.agent_signal import AgentSignal, IntegrationCursor
 from app.models.integration_event import IntegrationEvent, IntegrationLease
 from app.models.user_session import UserSession
+from app.models.password_reset_token import PasswordResetToken
+from app.models.email_verification_token import EmailVerificationToken
 
 __all__ = [
     "User",
@@ -208,4 +210,6 @@ __all__ = [
     "IntegrationEvent",
     "IntegrationLease",
     "UserSession",
+    "PasswordResetToken",
+    "EmailVerificationToken",
 ]

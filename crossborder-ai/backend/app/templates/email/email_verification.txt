@@ -1,0 +1,15 @@
+VeyaShip 账号安全
+
+请验证你的 VeyaShip 邮箱。
+
+打开以下链接完成验证：
+$verification_url
+
+链接 $expires_minutes 分钟内有效，只能使用一次。
+验证完成后，该邮箱可用于登录 VeyaShip 和找回密码。
+如果不是你发起的操作，请不要点击，并忽略这封邮件。
+
+VeyaShip 不会通过邮件向你索取密码、验证码或支付信息。
+需要帮助请联系 support@veyaship.com。
+
+VeyaShip Security

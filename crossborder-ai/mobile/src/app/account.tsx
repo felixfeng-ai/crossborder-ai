@@ -41,6 +41,7 @@ import {
   workspaceRoleLabel,
   workspaceTypeLabel,
 } from "@/features/account/account-labels";
+import { EmailSecurityCard } from "@/features/account/EmailSecurityCard";
 import { clearUserRuntimeState } from "@/features/auth/session-scope";
 import { LEGAL_CENTER_PATH } from "@/features/legal/documents";
 import { useAgentComposerStore } from "@/stores/agentComposer";
@@ -218,6 +219,8 @@ export default function AccountScreen() {
             </Text>
           )}
         </View>
+
+        <EmailSecurityCard token={token} previewMode={PREVIEW_MODE} />
 
         <View style={styles.card}>
           <Text style={styles.cardLabel}>工作区</Text>

@@ -49,12 +49,16 @@ export default function RegisterPage() {
   const onSubmit = async (data: RegisterForm) => {
     clearError()
     try {
-      await registerUser({
+      const result = await registerUser({
         email: data.email,
         username: data.username,
         password: data.password,
       })
-      navigate('/app/dashboard')
+      if (result.verificationRequired) {
+        navigate(`/verify-email?email=${encodeURIComponent(result.email)}`)
+      } else {
+        navigate('/app/dashboard')
+      }
     } catch {
       // 错误由 authStore 统一转换为用户可读中文。
     }
@@ -209,7 +213,8 @@ export default function RegisterPage() {
       </div>
 
       <p className="mt-6 border-t border-border pt-4 text-[11px] leading-6 text-muted-foreground">
-        注册后可使用 AI 品类分析、Listing 生成、图片任务、合规检查与商品上架能力。
+        注册后需先完成邮箱验证；验证成功即可登录并使用 AI 品类分析、Listing
+        生成、图片任务、合规检查与商品上架能力。
       </p>
     </AuthLayout>
   )

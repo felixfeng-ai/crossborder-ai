@@ -19,10 +19,14 @@
 """
 
 from datetime import datetime, timezone
+import hashlib
+import logging
 import re
 from typing import Literal, Optional
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,6 +42,18 @@ from app.dependencies import get_current_user
 from app.models.user import User
 from app.schemas.user import (
     ChangePasswordRequest,
+    EmailChangeRequest,
+    EmailChangeRequestedResponse,
+    EmailStatusResponse,
+    EmailVerificationActionResponse,
+    EmailVerificationAcceptedResponse,
+    EmailVerificationConfirmedResponse,
+    EmailVerificationConfirmRequest,
+    EmailVerificationRequest,
+    EmailVerificationRequiredResponse,
+    PasswordResetAcceptedResponse,
+    PasswordResetConfirmRequest,
+    PasswordResetRequest,
     RefreshTokenRequest,
     TokenResponse,
     UserCreate,
@@ -52,6 +68,21 @@ from app.services.auth_sessions import (
     rotate_refresh_token,
 )
 from app.services.credit_service import apply_monthly_allowance
+from app.services.email_verification import (
+    EmailAlreadyInUse,
+    EmailVerificationRejected,
+    consume_email_verification_token,
+    get_pending_email_change,
+    invalidate_email_verification_token,
+    issue_email_verification_token,
+)
+from app.services.password_reset import (
+    PasswordResetRejected,
+    consume_password_reset_token,
+    invalidate_password_reset_token,
+    issue_password_reset_token,
+)
+from app.services.system_email import get_system_email_sender
 from app.services.user_lifecycle import delete_user_account
 from app.services.user_profiles import build_user_response
 from app.services.workspaces import ensure_personal_workspace
@@ -62,6 +93,7 @@ from app.services.workspaces import ensure_personal_workspace
 # tags 用于 API 文档（/docs）的分组
 router = APIRouter(prefix="/auth", tags=["用户认证"])
 USERNAME_PATTERN = re.compile(r"^[\u4e00-\u9fffA-Za-z0-9_]{4,12}$")
+logger = logging.getLogger("veyaship")
 
 
 def _device_metadata(request: Request) -> dict[str, str | None]:
@@ -91,6 +123,29 @@ class AccountDeletionRequest(BaseModel):
 class UsernameAvailabilityResponse(BaseModel):
     username: str
     available: bool
+
+
+PASSWORD_RESET_ACCEPTED_MESSAGE = (
+    "如果该邮箱对应有效账号，密码重置邮件将很快发送"
+)
+EMAIL_VERIFICATION_ACCEPTED_MESSAGE = (
+    "如果该邮箱对应待验证账号，验证邮件将很快发送"
+)
+EMAIL_VERIFICATION_REQUIRED_MESSAGE = "请先完成邮箱验证，再登录 VeyaShip"
+
+
+def _request_ip_hash(request: Request) -> str | None:
+    if request.client is None or not request.client.host:
+        return None
+    raw = f"{settings.SECRET_KEY}:{request.client.host}".encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _email_verification_url(raw_token: str) -> str:
+    return (
+        f"{settings.EMAIL_VERIFICATION_URL.rstrip('/')}"
+        f"#{urlencode({'token': raw_token})}"
+    )
 
 
 @router.get(
@@ -124,7 +179,11 @@ async def username_availability(
     )
 
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=TokenResponse | EmailVerificationRequiredResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def register(
     payload: UserCreate,
     request: Request,
@@ -196,14 +255,62 @@ async def register(
     #
     # password_hash: 存的是 bcrypt 哈希，不是明文！
     # 即使数据库被拖库，攻击者也拿不到密码原文
+    verification_required = settings.EMAIL_VERIFICATION_REQUIRED
     user = User(
         email=payload.email,
         username=payload.username or payload.email.split("@")[0],
         password_hash=hash_password(payload.password),
         credits=0,
+        email_verified_at=(
+            None if verification_required else datetime.now(timezone.utc)
+        ),
+        email_verification_source=(
+            "registration_pending" if verification_required else "email_link"
+        ),
     )
     db.add(user)
     await db.flush()
+    user_id = user.id
+
+    if verification_required:
+        try:
+            issued = await issue_email_verification_token(
+                db,
+                user=user,
+                requested_ip_hash=_request_ip_hash(request),
+                purpose="registration",
+                target_email=user.email,
+            )
+            if issued is None:
+                raise RuntimeError("verification token cooldown")
+            raw_token, token = issued
+            message_id = await get_system_email_sender().send_email_verification(
+                to_email=user.email,
+                verification_url=_email_verification_url(raw_token),
+                expires_minutes=settings.EMAIL_VERIFICATION_TOKEN_TTL_MINUTES,
+                idempotency_key=token.token_hash,
+            )
+            token.provider_message_id = message_id
+            await db.commit()
+        except Exception as exc:
+            await db.rollback()
+            logger.warning(
+                "Email verification delivery failed for user_id=%s: %s",
+                user_id,
+                exc.__class__.__name__,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="验证邮件发送失败，请稍后重试",
+            ) from exc
+        return EmailVerificationRequiredResponse(
+            message="验证邮件已发送，请先完成邮箱验证再登录",
+            email=user.email,
+            resend_after_seconds=(
+                settings.EMAIL_VERIFICATION_REQUEST_COOLDOWN_SECONDS
+            ),
+        )
+
     await apply_monthly_allowance(db, user)
     await ensure_personal_workspace(db, user)
 
@@ -251,6 +358,16 @@ async def login(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="邮箱或密码错误",
+        )
+
+    if settings.EMAIL_VERIFICATION_REQUIRED and user.email_verified_at is None:
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={
+                "detail": EMAIL_VERIFICATION_REQUIRED_MESSAGE,
+                "code": "email_not_verified",
+                "email": user.email,
+            },
         )
 
     await ensure_personal_workspace(db, user)
@@ -387,6 +504,11 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="当前密码错误",
         )
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="新密码不能与当前密码相同",
+        )
     current_user.password_hash = hash_password(payload.new_password)
     await revoke_all_sessions(
         db,
@@ -394,6 +516,335 @@ async def change_password(
         reason="password_changed",
     )
     return await _issue_session(db, request, current_user)
+
+
+@router.post(
+    "/email-verification/request",
+    response_model=EmailVerificationAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def request_email_verification(
+    payload: EmailVerificationRequest,
+    request: Request,
+    _ratelimit=Depends(RateLimit("auth")),
+    db: AsyncSession = Depends(get_db),
+):
+    """统一受理验证邮件重发，不泄露账号是否存在或已验证。"""
+
+    response = EmailVerificationAcceptedResponse(
+        message=EMAIL_VERIFICATION_ACCEPTED_MESSAGE
+    )
+    normalized_email = payload.email.strip().lower()
+    user = (
+        await db.execute(
+            select(User).where(
+                func.lower(User.email) == normalized_email,
+                User.deleted_at.is_(None),
+                User.email_verified_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if user is None:
+        return response
+
+    issued = await issue_email_verification_token(
+        db,
+        user=user,
+        requested_ip_hash=_request_ip_hash(request),
+        purpose="registration",
+        target_email=user.email,
+    )
+    if issued is None:
+        return response
+
+    raw_token, token = issued
+    try:
+        message_id = await get_system_email_sender().send_email_verification(
+            to_email=user.email,
+            verification_url=_email_verification_url(raw_token),
+            expires_minutes=settings.EMAIL_VERIFICATION_TOKEN_TTL_MINUTES,
+            idempotency_key=token.token_hash,
+        )
+        token.provider_message_id = message_id
+        await db.commit()
+    except Exception as exc:
+        await invalidate_email_verification_token(db, token=token)
+        await db.commit()
+        logger.warning(
+            "Email verification resend failed for user_id=%s: %s",
+            user.id,
+            exc.__class__.__name__,
+        )
+    return response
+
+
+@router.get("/email/status", response_model=EmailStatusResponse)
+async def get_email_status(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    pending = await get_pending_email_change(db, user_id=current_user.id)
+    return EmailStatusResponse(
+        email=current_user.email,
+        is_verified=current_user.email_verified_at is not None,
+        verification_source=(
+            current_user.email_verification_source or "legacy_backfill"
+        ),
+        pending_email=pending.target_email if pending else None,
+        pending_expires_at=pending.expires_at if pending else None,
+    )
+
+
+@router.post(
+    "/email/current/verify",
+    response_model=EmailVerificationActionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def request_current_email_verification(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if (
+        current_user.email_verified_at is not None
+        and current_user.email_verification_source == "email_link"
+    ):
+        return EmailVerificationActionResponse(message="当前邮箱已经验证")
+
+    issued = await issue_email_verification_token(
+        db,
+        user=current_user,
+        requested_ip_hash=_request_ip_hash(request),
+        purpose="verify_current",
+        target_email=current_user.email,
+    )
+    if issued is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="验证邮件发送过于频繁，请稍后重试",
+        )
+    raw_token, token = issued
+    try:
+        message_id = await get_system_email_sender().send_email_verification(
+            to_email=current_user.email,
+            verification_url=_email_verification_url(raw_token),
+            expires_minutes=settings.EMAIL_VERIFICATION_TOKEN_TTL_MINUTES,
+            idempotency_key=token.token_hash,
+        )
+        token.provider_message_id = message_id
+        await db.commit()
+    except Exception as exc:
+        await invalidate_email_verification_token(db, token=token)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="验证邮件发送失败，请稍后重试",
+        ) from exc
+    return EmailVerificationActionResponse(
+        message="验证邮件已发送到当前邮箱"
+    )
+
+
+@router.post(
+    "/email/change/request",
+    response_model=EmailChangeRequestedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def request_email_change(
+    payload: EmailChangeRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not verify_password(
+        payload.current_password,
+        current_user.password_hash,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="当前密码错误",
+        )
+
+    new_email = str(payload.new_email).strip().lower()
+    if new_email == current_user.email.strip().lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="新邮箱不能与当前邮箱相同",
+        )
+    occupied = (
+        await db.execute(
+            select(User.id)
+            .where(
+                func.lower(User.email) == new_email,
+                User.id != current_user.id,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if occupied is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="该邮箱已被其他账号使用",
+        )
+
+    issued = await issue_email_verification_token(
+        db,
+        user=current_user,
+        requested_ip_hash=_request_ip_hash(request),
+        purpose="change_email",
+        target_email=new_email,
+    )
+    if issued is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="操作过于频繁，请稍后重试",
+        )
+    raw_token, token = issued
+    try:
+        message_id = await get_system_email_sender().send_email_change(
+            to_email=new_email,
+            verification_url=_email_verification_url(raw_token),
+            expires_minutes=settings.EMAIL_VERIFICATION_TOKEN_TTL_MINUTES,
+            idempotency_key=token.token_hash,
+        )
+        token.provider_message_id = message_id
+        await db.commit()
+    except Exception as exc:
+        await invalidate_email_verification_token(db, token=token)
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="换绑邮件发送失败，请稍后重试",
+        ) from exc
+    return EmailChangeRequestedResponse(
+        message="确认邮件已发送，请在新邮箱中完成验证",
+        pending_email=new_email,
+    )
+
+
+@router.post(
+    "/email-verification/confirm",
+    response_model=EmailVerificationConfirmedResponse,
+)
+async def confirm_email_verification(
+    payload: EmailVerificationConfirmRequest,
+    _ratelimit=Depends(RateLimit("auth")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        user, purpose, target_email = await consume_email_verification_token(
+            db,
+            raw_token=payload.token,
+        )
+        await ensure_personal_workspace(db, user)
+        await apply_monthly_allowance(db, user)
+        await db.commit()
+    except EmailAlreadyInUse as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="该邮箱已被其他账号使用",
+        ) from exc
+    except EmailVerificationRejected as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="验证链接无效或已过期",
+        ) from exc
+    return EmailVerificationConfirmedResponse(
+        message="邮箱验证成功，请使用新邮箱登录",
+        purpose=purpose,
+        email=target_email,
+    )
+
+
+@router.post(
+    "/password-reset/request",
+    response_model=PasswordResetAcceptedResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def request_password_reset(
+    payload: PasswordResetRequest,
+    request: Request,
+    _ratelimit=Depends(RateLimit("auth")),
+    db: AsyncSession = Depends(get_db),
+):
+    """统一受理找回密码请求，不泄露邮箱是否存在。"""
+
+    response = PasswordResetAcceptedResponse(
+        message=PASSWORD_RESET_ACCEPTED_MESSAGE
+    )
+    normalized_email = payload.email.strip().lower()
+    user = (
+        await db.execute(
+            select(User).where(
+                func.lower(User.email) == normalized_email,
+                User.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if user is None:
+        return response
+
+    issued = await issue_password_reset_token(
+        db,
+        user=user,
+        requested_ip_hash=_request_ip_hash(request),
+    )
+    if issued is None:
+        return response
+
+    raw_token, token = issued
+    await db.commit()
+    reset_url = (
+        f"{settings.PASSWORD_RESET_URL.rstrip('/')}"
+        f"#{urlencode({'token': raw_token})}"
+    )
+    try:
+        message_id = await get_system_email_sender().send_password_reset(
+            to_email=user.email,
+            reset_url=reset_url,
+            expires_minutes=settings.PASSWORD_RESET_TOKEN_TTL_MINUTES,
+            idempotency_key=token.token_hash,
+        )
+        token.provider_message_id = message_id
+        await db.commit()
+    except Exception as exc:
+        await invalidate_password_reset_token(db, token=token)
+        await db.commit()
+        logger.warning(
+            "Password reset email delivery failed for user_id=%s: %s",
+            user.id,
+            exc.__class__.__name__,
+        )
+        # 对外保持统一响应，避免通过邮件通道状态枚举账号。
+        return response
+    return response
+
+
+@router.post(
+    "/password-reset/confirm",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def confirm_password_reset(
+    payload: PasswordResetConfirmRequest,
+    _ratelimit=Depends(RateLimit("auth")),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        await consume_password_reset_token(
+            db,
+            raw_token=payload.token,
+            new_password=payload.new_password,
+        )
+        await db.commit()
+        return None
+    except PasswordResetRejected as exc:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="链接无效或已过期",
+        ) from exc
 
 
 @router.post("/delete-account")

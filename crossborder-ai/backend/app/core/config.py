@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     DEBUG: bool = False
     SECRET_KEY: str = ""                          # 必须通过 .env 设置
     APP_URL: str = "http://localhost:8000"        # 生产环境改为实际域名
+    EMAIL_VERIFICATION_REQUIRED: bool = True
+    EMAIL_VERIFICATION_URL: str = "https://veyaship.com/verify-email"
+    EMAIL_VERIFICATION_TOKEN_TTL_MINUTES: int = 1440
+    EMAIL_VERIFICATION_REQUEST_COOLDOWN_SECONDS: int = 60
+    PASSWORD_RESET_URL: str = "https://veyaship.com/reset-password"
+    PASSWORD_RESET_TOKEN_TTL_MINUTES: int = 30
+    PASSWORD_RESET_REQUEST_COOLDOWN_SECONDS: int = 60
     API_V1_PREFIX: str = "/api/v1"
     PROJECT_ROOT: str = "/app"
 
@@ -318,6 +325,12 @@ class Settings(BaseSettings):
     # 平台管理员邮箱列表（可配置多个），有权限审批套餐升级申请等后台操作。
     # 通过 require_admin 依赖校验，生产环境用 .env 覆盖。
     ADMIN_EMAILS: List[str] = ["admin@veyaship.com"]
+
+    # --- 平台事务邮件 ---
+    RESEND_API_KEY: str = ""
+    AUTH_EMAIL_FROM: str = ""
+    AUTH_EMAIL_REPLY_TO: str = ""
+    SYSTEM_EMAIL_TIMEOUT_SECONDS: float = 15.0
 
     class Config:
         env_file = "../.env"      # .env 在项目根目录（相对于 backend/ 目录）

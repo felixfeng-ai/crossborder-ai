@@ -1,0 +1,15 @@
+VeyaShip 账号安全
+
+你正在更换 VeyaShip 登录与找回密码邮箱。
+
+打开以下链接确认新邮箱：
+$verification_url
+
+链接 $expires_minutes 分钟内有效，只能使用一次。
+验证成功后，新邮箱会用于登录和找回密码，其他设备会退出登录。
+如果你没有申请更换邮箱，请忽略这封邮件，原邮箱仍然有效。
+
+VeyaShip 不会通过邮件向你索取密码、验证码或支付信息。
+需要帮助请联系 support@veyaship.com。
+
+VeyaShip Security

@@ -11,6 +11,8 @@ import {
 
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import { UserAvatar } from '@/components/account/UserAvatar'
+import { EmailSettingsCard } from '@/components/settings/EmailSettingsCard'
+import { SecuritySettingsCard } from '@/components/settings/SecuritySettingsCard'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -114,6 +116,9 @@ export function AccountSecurityPanel() {
 
   return (
     <div className="space-y-4">
+      <SecuritySettingsCard />
+      <EmailSettingsCard />
+
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">

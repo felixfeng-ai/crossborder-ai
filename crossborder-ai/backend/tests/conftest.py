@@ -24,6 +24,8 @@ from typing import AsyncGenerator
 os.environ.setdefault("USE_SQLITE", "true")
 os.environ.setdefault("SECRET_KEY", "test-only-app-secret")
 os.environ.setdefault("JWT_SECRET_KEY", "test-only-jwt-secret")
+# 绝大多数既有用例关注注册后的业务能力，邮箱验证拥有独立的专项测试。
+os.environ.setdefault("EMAIL_VERIFICATION_REQUIRED", "false")
 
 import pytest
 import pytest_asyncio

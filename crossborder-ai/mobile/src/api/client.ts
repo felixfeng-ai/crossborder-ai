@@ -47,6 +47,23 @@ export type AuthTokens = {
   session_id?: string;
 };
 
+export type EmailVerificationRequired = {
+  message: string;
+  email: string;
+  verification_required: true;
+  resend_after_seconds: number;
+};
+
+export type RegistrationResult = AuthTokens | EmailVerificationRequired;
+
+export type EmailStatus = {
+  email: string;
+  is_verified: boolean;
+  verification_source: string;
+  pending_email: string | null;
+  pending_expires_at: string | null;
+};
+
 export class ApiError extends Error {
   status: number;
   code?: string;
@@ -96,7 +113,7 @@ async function request<T>(
     try {
       const payload = await response.json();
       message = payload.detail || payload.error?.message || message;
-      code = payload.error?.code;
+      code = payload.code || payload.error?.code;
     } catch {
       // Keep the user-safe fallback.
     }
@@ -121,13 +138,55 @@ export async function register(
   email: string,
   username: string,
   password: string,
-) {
-  return request<AuthTokens>(
+) : Promise<RegistrationResult> {
+  return request<RegistrationResult>(
     "/api/v1/auth/register",
     {
       method: "POST",
       body: JSON.stringify({ email, username, password }),
     },
+  );
+}
+
+export async function requestEmailVerification(email: string) {
+  return request<{ message: string }>(
+    "/api/v1/auth/email-verification/request",
+    {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    },
+    null,
+    false,
+  );
+}
+
+export async function getEmailStatus(token: string) {
+  return request<EmailStatus>("/api/v1/auth/email/status", {}, token);
+}
+
+export async function requestCurrentEmailVerification(token: string) {
+  return request<{ message: string }>(
+    "/api/v1/auth/email/current/verify",
+    { method: "POST" },
+    token,
+  );
+}
+
+export async function requestEmailChange(
+  token: string,
+  currentPassword: string,
+  newEmail: string,
+) {
+  return request<{ message: string; pending_email: string }>(
+    "/api/v1/auth/email/change/request",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_email: newEmail,
+      }),
+    },
+    token,
   );
 }
 

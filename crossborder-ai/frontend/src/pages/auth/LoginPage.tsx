@@ -20,7 +20,7 @@ type LoginForm = z.infer<typeof loginSchema>
 
 export default function LoginPage() {
   const navigate = useNavigate()
-  const { login, isLoading, error, clearError } = useAuthStore()
+  const { login, isLoading, error, errorCode, clearError } = useAuthStore()
   const [showPassword, setShowPassword] = useState(false)
 
   const {
@@ -67,6 +67,18 @@ export default function LoginPage() {
           </div>
         )}
 
+        {errorCode === 'email_not_verified' && (
+          <div className="rounded-[5px] border border-border bg-[var(--factory-panel)] p-3 text-xs leading-5 text-muted-foreground">
+            邮箱还没有完成验证。
+            <Link
+              to="/verify-email"
+              className="ml-1 font-medium text-foreground underline"
+            >
+              重新发送验证邮件
+            </Link>
+          </div>
+        )}
+
         <div className="space-y-2">
           <Label htmlFor="email" className="text-xs font-medium">
             邮箱
@@ -83,9 +95,17 @@ export default function LoginPage() {
         </div>
 
         <div className="space-y-2">
-          <Label htmlFor="password" className="text-xs font-medium">
-            密码
-          </Label>
+          <div className="flex items-center justify-between">
+            <Label htmlFor="password" className="text-xs font-medium">
+              密码
+            </Label>
+            <Link
+              to="/forgot-password"
+              className="text-[11px] text-muted-foreground hover:text-foreground hover:underline"
+            >
+              忘记密码
+            </Link>
+          </div>
           <div className="relative">
             <Input
               id="password"

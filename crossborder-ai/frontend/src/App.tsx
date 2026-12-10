@@ -22,6 +22,13 @@ const RootLayout = lazyWithRetry(() =>
 )
 const LandingPage = lazyWithRetry(() => import('@/pages/landing/LandingPage'))
 const LoginPage = lazyWithRetry(() => import('@/pages/auth/LoginPage'))
+const VerifyEmailPage = lazyWithRetry(() => import('@/pages/auth/VerifyEmailPage'))
+const ForgotPasswordPage = lazyWithRetry(
+  () => import('@/pages/auth/ForgotPasswordPage'),
+)
+const ResetPasswordPage = lazyWithRetry(
+  () => import('@/pages/auth/ResetPasswordPage'),
+)
 const RegisterPage = lazyWithRetry(() => import('@/pages/auth/RegisterPage'))
 const DashboardPage = lazyWithRetry(() => import('@/pages/dashboard/DashboardPage'))
 const ProductsPage = lazyWithRetry(() => import('@/pages/products/ProductsPage'))
@@ -81,6 +88,9 @@ export default function App() {
       {/* 公开页面 */}
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/verify-email" element={<VerifyEmailPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/register" element={<RegisterPage />} />
       {PUBLIC_LEGAL_PATHS.map((path) => (
         <Route

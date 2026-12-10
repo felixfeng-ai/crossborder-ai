@@ -78,6 +78,16 @@ class User(Base):
         String(80),
         nullable=True,
     )
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        index=True,
+    )
+    email_verification_source: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="legacy_backfill",
+    )
 
     # ── 时间戳 ──────────────────────────────────────────────
     # server_default=func.now() 由数据库自动填当前时间，不是 Python 填的
@@ -208,3 +218,7 @@ class User(Base):
         )
         # 用户 ID 进入缓存键，切换账号时不会复用上一个账号的头像。
         return f"/api/v1/users/me/avatar?u={self.id}&v={version}"
+
+    @property
+    def is_verified(self) -> bool:
+        return self.email_verified_at is not None

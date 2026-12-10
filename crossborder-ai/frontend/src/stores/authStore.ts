@@ -19,6 +19,7 @@ interface AuthStore {
   isAuthenticated: boolean
   isLoading: boolean
   error: string | null
+  errorCode: string | null
 
   login: (email: string, password: string) => Promise<void>
   register: (data: {
@@ -27,8 +28,16 @@ interface AuthStore {
     password: string
     full_name?: string
     company_name?: string
-  }) => Promise<void>
+  }) => Promise<{
+    verificationRequired: boolean
+    email: string
+    message: string
+  }>
   logout: () => void
+  changePassword: (
+    currentPassword: string,
+    newPassword: string,
+  ) => Promise<void>
   loadUser: () => Promise<void>
   clearError: () => void
 }
@@ -39,9 +48,10 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   isAuthenticated: !!localStorage.getItem('access_token'),
   isLoading: false,
   error: null,
+  errorCode: null,
 
   login: async (email: string, password: string) => {
-    set({ isLoading: true, error: null })
+    set({ isLoading: true, error: null, errorCode: null })
     try {
       const response = await authApi.login({ email, password })
       await clearSessionRuntime()
@@ -58,17 +68,36 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       await get().loadUser()
     } catch (err: any) {
       const message = toErrorMessage(err, '登录失败，请稍后重试')
-      set({ isLoading: false, error: message })
+      set({
+        isLoading: false,
+        error: message,
+        errorCode: err?.response?.data?.code ?? null,
+      })
       throw new Error(message)
     }
   },
 
   register: async (data) => {
-    set({ isLoading: true, error: null })
+    set({ isLoading: true, error: null, errorCode: null })
     try {
       const response = await authApi.register(data)
       await clearSessionRuntime()
       clearStoredAuthTokens()
+      if ('verification_required' in response) {
+        set({
+          user: null,
+          token: null,
+          isAuthenticated: false,
+          isLoading: false,
+          error: null,
+          errorCode: null,
+        })
+        return {
+          verificationRequired: true,
+          email: response.email,
+          message: response.message,
+        }
+      }
       localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, response.access_token)
       if (response.refresh_token) {
         localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, response.refresh_token)
@@ -79,9 +108,18 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
         isLoading: false,
       })
       await get().loadUser()
+      return {
+        verificationRequired: false,
+        email: data.email,
+        message: '注册成功',
+      }
     } catch (err: any) {
       const message = toErrorMessage(err, '注册失败，请稍后重试')
-      set({ isLoading: false, error: message })
+      set({
+        isLoading: false,
+        error: message,
+        errorCode: err?.response?.data?.code ?? null,
+      })
       throw new Error(message)
     }
   },
@@ -101,7 +139,33 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
       token: null,
       isAuthenticated: false,
       error: null,
+      errorCode: null,
     })
+  },
+
+  changePassword: async (currentPassword, newPassword) => {
+    set({ isLoading: true, error: null, errorCode: null })
+    try {
+      const response = await authApi.changePassword(
+        currentPassword,
+        newPassword,
+      )
+      await clearSessionRuntime()
+      clearStoredAuthTokens()
+      localStorage.setItem(ACCESS_TOKEN_STORAGE_KEY, response.access_token)
+      if (response.refresh_token) {
+        localStorage.setItem(REFRESH_TOKEN_STORAGE_KEY, response.refresh_token)
+      }
+      set({
+        token: response.access_token,
+        isAuthenticated: true,
+        isLoading: false,
+      })
+    } catch (err: any) {
+      const message = toErrorMessage(err, '密码修改失败，请稍后重试')
+      set({ isLoading: false, error: message, errorCode: null })
+      throw new Error(message)
+    }
   },
 
   loadUser: async () => {
@@ -121,7 +185,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
     }
   },
 
-  clearError: () => set({ error: null }),
+  clearError: () => set({ error: null, errorCode: null }),
 }))
 
 if (typeof window !== 'undefined') {

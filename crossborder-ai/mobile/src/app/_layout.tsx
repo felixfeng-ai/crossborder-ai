@@ -88,6 +88,7 @@ export default function RootLayout() {
             >
               <Stack.Screen name="index" />
               <Stack.Screen name="sign-in" />
+              <Stack.Screen name="verify-email" />
               <Stack.Screen name="task/[workItemId]" />
               <Stack.Screen name="t/[taskId]" />
               <Stack.Screen name="agent/[turnId]" />

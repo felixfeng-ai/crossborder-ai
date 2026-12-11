@@ -48,34 +48,39 @@ export function AgentAvatar({
           transition={120}
         />
       ) : (
-        <Svg
-          accessibilityElementsHidden
-          focusable={false}
-          height={size}
-          viewBox="0 0 96 96"
-          width={size}
+        <View
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          style={StyleSheet.absoluteFill}
         >
-          {/* 96 画布为小尺寸预留内边距，避免 V 在头像里顶满。 */}
-          <Path
-            d="M31 28 L46 60 L61 28"
-            fill="none"
-            stroke={colors.white}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth={8}
-          />
-          <Path
-            d="M35 76 L61 76"
-            fill="none"
-            stroke={colors.white}
-            strokeLinecap="round"
-            strokeWidth={7}
-          />
-          <Path
-            d="M72 11 Q73 17.5 80 20 Q73 22.5 72 29 Q71 22.5 64 20 Q71 17.5 72 11 Z"
-            fill={colors.brandStar}
-          />
-        </Svg>
+          <Svg
+            focusable={false}
+            height={size}
+            viewBox="0 0 96 96"
+            width={size}
+          >
+            {/* 96 画布为小尺寸预留内边距，避免 V 在头像里顶满。 */}
+            <Path
+              d="M31 28 L46 60 L61 28"
+              fill="none"
+              stroke={colors.white}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={8}
+            />
+            <Path
+              d="M35 76 L61 76"
+              fill="none"
+              stroke={colors.white}
+              strokeLinecap="round"
+              strokeWidth={7}
+            />
+            <Path
+              d="M72 11 Q73 17.5 80 20 Q73 22.5 72 29 Q71 22.5 64 20 Q71 17.5 72 11 Z"
+              fill={colors.brandStar}
+            />
+          </Svg>
+        </View>
       )}
     </View>
   );

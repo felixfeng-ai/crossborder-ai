@@ -253,4 +253,21 @@ describe("buildFunctionHub", () => {
       target: { type: "route", href: "/library" },
     });
   });
+
+  it("营销活动入口进入可绑定的活动列表", () => {
+    const model = buildFunctionHub({
+      items: [],
+      notifications: [],
+      decisionCount: 0,
+    });
+
+    const campaigns = model.sections
+      .flatMap((section) => section.shortcuts)
+      .find((shortcut) => shortcut.id === "campaigns");
+
+    expect(campaigns).toMatchObject({
+      count: 0,
+      target: { type: "route", href: "/campaigns" },
+    });
+  });
 });

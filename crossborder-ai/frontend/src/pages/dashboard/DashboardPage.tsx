@@ -24,7 +24,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import Markdown from '@/components/common/Markdown'
 import { toErrorMessage } from '@/utils/errorMessage'
 import apiClient from '@/api/client'
 import OnboardingGuide from '@/components/dashboard/OnboardingGuide'
@@ -104,21 +103,14 @@ export default function DashboardPage() {
 
   // ── 品类分析状态 ─────────────────────────────────────
   const [categoryInput, setCategoryInput] = useState('')
-  const [report, setReport] = useState<string | null>(null)
-  const [analyzing, setAnalyzing] = useState(false)
 
-  // 品类分析
-  const handleAnalyze = async () => {
+  // 首页只负责发起统一 Agent 任务，结果在可持久化的工作区中展示。
+  const handleAnalyze = () => {
     if (!categoryInput.trim()) return
-    setAnalyzing(true)
-    setReport(null)
-    try {
-      const res = await apiClient.get('/analytics/category', { params: { keyword: categoryInput.trim() } })
-      setReport(res.data.report)
-    } catch (err: any) {
-      setReport(`分析失败：${toErrorMessage(err)}`)
-    }
-    setAnalyzing(false)
+    const prompt = `${categoryInput.trim()}能不能做？请按 Amazon US 给出细分方向、关键数据和风险`
+    navigate(
+      `/app/agent?prompt=${encodeURIComponent(prompt)}&autosend=1&new=1`,
+    )
   }
 
   const timeAgo = (dateStr: string) => {
@@ -406,7 +398,7 @@ export default function DashboardPage() {
               AI 品类分析
             </CardTitle>
             <p className="text-xs text-muted-foreground">
-              输入品类名，分析市场容量、竞争格局和利润空间。
+              输入中文品类，读取 Amazon US 真实样本、价格带、竞争度和细分方向。
             </p>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -419,24 +411,14 @@ export default function DashboardPage() {
                 placeholder="例如：蓝牙耳机、瑜伽裤、智能手表…"
                 className="h-10 flex-1"
               />
-              <Button size="sm" className="shrink-0 sm:h-10" onClick={handleAnalyze} disabled={analyzing}>
-                {analyzing ? <Loader2 className="h-4 w-4 animate-spin" /> : <TrendingUp className="mr-2 h-4 w-4" />}
+              <Button size="sm" className="shrink-0 sm:h-10" onClick={handleAnalyze}>
+                <TrendingUp className="mr-2 h-4 w-4" />
                 AI 分析
               </Button>
             </div>
-
-            {analyzing && (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                AI 正在分析市场数据…
-              </div>
-            )}
-            {report && (
-              <div className="max-h-80 overflow-y-auto rounded border border-border bg-[var(--factory-ground)] p-3 text-xs leading-relaxed">
-                <Markdown content={report.slice(0, 2500)} />
-                {report.length > 2500 && <p className="mt-2 text-[11px] text-muted-foreground">报告较长，已截取前 2500 字</p>}
-              </div>
-            )}
+            <p className="text-[11px] text-muted-foreground">
+              会创建一条可恢复的 Agent 任务，完成后可在决策助手中继续追问。
+            </p>
           </CardContent>
         </Card>
 

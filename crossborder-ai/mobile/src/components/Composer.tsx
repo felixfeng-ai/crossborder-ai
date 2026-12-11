@@ -10,6 +10,7 @@ import {
   launchCameraAsync,
   launchImageLibraryAsync,
   requestCameraPermissionsAsync,
+  UIImagePickerPreferredAssetRepresentationMode,
 } from "expo-image-picker";
 import {
   ArrowUp,
@@ -132,6 +133,9 @@ export function Composer({
     const result = await launchImageLibraryAsync({
       mediaTypes: ["images"],
       allowsMultipleSelection: false,
+      // iOS 默认可能返回 HEIC；统一转换为服务端可处理的兼容图片。
+      preferredAssetRepresentationMode:
+        UIImagePickerPreferredAssetRepresentationMode.Compatible,
       quality: 0.85,
       selectionLimit: 1,
     });
@@ -149,6 +153,8 @@ export function Composer({
     setMediaOpen(false);
     const result = await launchCameraAsync({
       mediaTypes: ["images"],
+      preferredAssetRepresentationMode:
+        UIImagePickerPreferredAssetRepresentationMode.Compatible,
       quality: 0.85,
     });
     if (!result.canceled && result.assets[0]) {

@@ -38,6 +38,8 @@ from app.routers import (
 )
 from app.routers import settings as settings_router
 from app.routers import mobile as mobile_router
+from app.routers import ops_metrics as ops_metrics_router
+from app.api.v1.endpoints import payments as payments_router
 
 # ── 日志配置（可观测性：所有日志自动携带 request_id）──────────
 setup_logging()
@@ -243,6 +245,7 @@ app.include_router(youtube_ads.router, prefix=API_PREFIX)
 app.include_router(market_validations.router, prefix=API_PREFIX)
 app.include_router(marketing_analytics.router, prefix=API_PREFIX)
 app.include_router(billing.router, prefix=API_PREFIX)
+app.include_router(payments_router.router, prefix=API_PREFIX)
 app.include_router(shopify.router, prefix=API_PREFIX)
 app.include_router(batch.router, prefix=API_PREFIX)
 app.include_router(radar.router, prefix=API_PREFIX)
@@ -264,6 +267,7 @@ app.include_router(feedback.router, prefix=API_PREFIX)
 app.include_router(admin_feedback.router, prefix=API_PREFIX)
 app.include_router(admin_plans.router, prefix=API_PREFIX)
 app.include_router(admin_audit.router, prefix=API_PREFIX)
+app.include_router(ops_metrics_router.router, prefix=API_PREFIX)
 app.include_router(mobile_router.router)
 
 

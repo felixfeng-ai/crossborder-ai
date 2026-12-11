@@ -31,6 +31,21 @@ class CommerceStoreSummary(BaseModel):
     status: str
 
 
+class MarketingCampaignSummary(BaseModel):
+    """App 选择营销上下文所需的活动事实。"""
+
+    id: UUID
+    title: str
+    objective: str
+    platform: str
+    market: str
+    language: str
+    status: str
+    budget_credits: int
+    spent_credits: int
+    updated_at: datetime | None = None
+
+
 class TimelineCommerce(BaseModel):
     """金额一律以字符串传输并带币种。
 
@@ -435,11 +450,16 @@ class AgentTurnRequest(BaseModel):
     asset_ids: list[UUID] = Field(default_factory=list, max_length=8)
     audio_asset_id: UUID | None = None
     work_item_id: UUID | None = None
+    # 与 Web 共用同一对话；省略时由服务端创建新对话。
+    conversation_id: UUID | None = None
+    # 营销 Agent 必须显式绑定活动，避免模型脱离真实活动事实。
+    campaign_id: UUID | None = None
 
 
 class AgentTurnResponse(BaseModel):
     agent_turn_id: UUID
     status: str
+    conversation_id: UUID
     created_work_item_ids: list[UUID]
     stream_url: str | None = None
     contract_version: str = "1"
@@ -451,6 +471,10 @@ class AgentStepSummary(BaseModel):
     action: str | None = None
     duration_ms: int | None = None
     structured: dict[str, Any] | None = None
+    summary: str | None = None
+    error: str | None = None
+    data: dict[str, Any] = Field(default_factory=dict)
+    links: list[dict[str, str]] = Field(default_factory=list)
 
 
 class AgentTurnDetailResponse(BaseModel):
@@ -458,6 +482,7 @@ class AgentTurnDetailResponse(BaseModel):
     status: str
     input_type: str
     text: str | None = None
+    conversation_id: UUID | None = None
     task_status: str | None = None
     result_summary: str | None = None
     error: str | None = None

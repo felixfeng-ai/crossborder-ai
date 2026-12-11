@@ -26,6 +26,7 @@ from sqlalchemy.pool import StaticPool
 from app.core.database import Base
 from app.models.agent_work import AgentTurn, AgentTurnInput, WorkItem
 from app.models.agent_task import AgentTask
+from app.models.agent_work import WorkItem
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.marketing_campaign import MarketingCampaign
 from app.models.product import Product
@@ -96,6 +97,121 @@ async def test_agent_task_status_endpoint(client, db_session):
     resp = await client.get(f"/api/v1/agent/tasks/{created['task_id']}", headers=headers)
     assert resp.status_code == 200, resp.text
     assert resp.json()["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_agent_pending_task_can_be_cancelled(client, db_session):
+    headers = await _register_agent_user(
+        client,
+        db_session,
+        f"agent-cancel-{uuid.uuid4().hex[:8]}@test.com",
+    )
+    created = (
+        await client.post(
+            "/api/v1/agent/run",
+            json={"instruction": "分析宠物饮水机"},
+            headers=headers,
+        )
+    ).json()
+
+    cancelled = await client.post(
+        f"/api/v1/agent/tasks/{created['task_id']}/cancel",
+        headers=headers,
+    )
+
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["status"] == "cancelled"
+    task = await db_session.get(
+        AgentTask,
+        uuid.UUID(created["task_id"]),
+    )
+    assert task.status == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_running_agent_task_requests_cooperative_cancellation(
+    client,
+    db_session,
+):
+    headers = await _register_agent_user(
+        client,
+        db_session,
+        f"agent-cancel-running-{uuid.uuid4().hex[:8]}@test.com",
+    )
+    created = (
+        await client.post(
+            "/api/v1/agent/run",
+            json={"instruction": "分析宠物饮水机"},
+            headers=headers,
+        )
+    ).json()
+    task = await db_session.get(
+        AgentTask,
+        uuid.UUID(created["task_id"]),
+    )
+    task.status = "running"
+    await db_session.commit()
+
+    response = await client.post(
+        f"/api/v1/agent/tasks/{task.id}/cancel",
+        headers=headers,
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "cancel_requested"
+    await db_session.refresh(task)
+    assert task.status == "cancel_requested"
+    assert "取消" in (task.error or "")
+
+
+@pytest.mark.asyncio
+async def test_failed_agent_task_can_be_retried_as_new_task(client, db_session):
+    headers = await _register_agent_user(
+        client,
+        db_session,
+        f"agent-retry-{uuid.uuid4().hex[:8]}@test.com",
+    )
+    created = (
+        await client.post(
+            "/api/v1/agent/run",
+            json={"instruction": "分析宠物饮水机"},
+            headers=headers,
+        )
+    ).json()
+    task = await db_session.get(
+        AgentTask,
+        uuid.UUID(created["task_id"]),
+    )
+    task.status = "failed"
+    task.error = "数据源超时"
+    await db_session.commit()
+
+    retried = await client.post(
+        f"/api/v1/agent/tasks/{task.id}/retry",
+        headers=headers,
+    )
+
+    assert retried.status_code == 202, retried.text
+    body = retried.json()
+    assert body["task_id"] != str(task.id)
+    new_task = await db_session.get(
+        AgentTask,
+        uuid.UUID(body["task_id"]),
+    )
+    assert new_task.status == "pending"
+    assert json.loads(new_task.input)["instruction"] == "分析宠物饮水机"
+    retry_item = (
+        await db_session.execute(
+            select(WorkItem).where(
+                WorkItem.source_type == "agent_task",
+                WorkItem.source_id == body["task_id"],
+            )
+        )
+    ).scalar_one()
+    assert retry_item.status == "running"
+    assert retry_item.current_step == "Agent 正在重新处理"
+    await db_session.refresh(task)
+    assert task.status == "failed"
 
 
 @pytest.mark.asyncio
@@ -561,8 +677,16 @@ async def test_execute_agent_task_injects_campaign_context(monkeypatch):
         )
         db.add(user)
         await db.flush()
+        campaign_owner = User(
+            email="task-campaign-owner@test.com",
+            username="taskcampaignowner",
+            password_hash="x",
+            credits=30,
+        )
+        db.add(campaign_owner)
+        await db.flush()
         product = Product(
-            user_id=user.id,
+            user_id=campaign_owner.id,
             url="https://detail.1688.com/offer/campaign-task.html",
             title="节日香薰礼盒",
             price=59.9,
@@ -570,7 +694,7 @@ async def test_execute_agent_task_injects_campaign_context(monkeypatch):
         db.add(product)
         await db.flush()
         campaign = MarketingCampaign(
-            user_id=user.id,
+            user_id=campaign_owner.id,
             product_id=product.id,
             title="圣诞转化活动",
             budget_credits=300,
@@ -731,6 +855,102 @@ async def test_execute_agent_task_partial_does_not_charge(monkeypatch):
         assert user_now.credits == 30
 
 
+@pytest.mark.asyncio
+async def test_execute_agent_task_stops_when_cancel_requested(monkeypatch):
+    engine, factory = _make_static_factory()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    monkeypatch.setattr(exe, "async_session_factory", factory)
+
+    task_id_holder: dict[str, uuid.UUID] = {}
+
+    class _CancellableOrchestrator:
+        def __init__(self, user, db, on_step=None, campaign_id=None):
+            self.on_step = on_step
+
+        async def run(self, instruction, history=None):
+            async with factory() as other_db:
+                other_task = await other_db.get(
+                    AgentTask,
+                    task_id_holder["task_id"],
+                )
+                other_task.status = "cancel_requested"
+                await other_db.commit()
+            if self.on_step:
+                await self.on_step([
+                    {"action": "step_1", "status": "success", "title": "第一步"},
+                ])
+            return {
+                "summary": "不应完成",
+                "status": "success",
+                "steps": [],
+            }
+
+        async def run_workflow(self, workflow, params):
+            return {
+                "summary": "不应完成",
+                "status": "success",
+                "steps": [],
+            }
+
+    monkeypatch.setattr(exe, "AgentOrchestrator", _CancellableOrchestrator)
+
+    async with factory() as db:
+        user = User(
+            email="task-cancel-running@test.com",
+            username="taskcancelrunning",
+            password_hash="x",
+            credits=30,
+        )
+        db.add(user)
+        await db.flush()
+        task = AgentTask(
+            user_id=user.id,
+            task_type="agent_run",
+            status="running",
+            input=json.dumps(
+                {"instruction": "分析商品", "conversation_id": ""},
+                ensure_ascii=False,
+            ),
+            cost=1,
+        )
+        db.add(task)
+        await db.flush()
+        db.add(
+            WorkItem(
+                workspace_id=(await exe.ensure_personal_workspace(db, user)).id,
+                kind="agent_request",
+                source="agent",
+                title="取消测试任务",
+                summary="等待执行",
+                status="running",
+                current_step="Agent 正在处理",
+                source_type="agent_task",
+                source_id=str(task.id),
+            )
+        )
+        await db.commit()
+        task_id_holder["task_id"] = task.id
+        user_id = user.id
+
+    await exe.execute_agent_task(task_id_holder["task_id"])
+
+    async with factory() as db:
+        task = await db.get(AgentTask, task_id_holder["task_id"])
+        user = await db.get(User, user_id)
+        item = (
+            await db.execute(
+                select(WorkItem).where(
+                    WorkItem.source_type == "agent_task",
+                    WorkItem.source_id == str(task_id_holder["task_id"]),
+                )
+            )
+        ).scalar_one()
+        assert task.status == "cancelled"
+        assert user.credits == 30
+        assert item.status == "cancelled"
+
+
 # ── 调度器抢占 + 僵尸任务恢复 ──────────────────────────────────
 @pytest.mark.asyncio
 async def test_dispatch_agent_tasks_wires_execution(monkeypatch):
@@ -823,9 +1043,20 @@ async def test_claim_agent_tasks_recovers_stale(monkeypatch):
             user_id=user.id, task_type="agent_run", status="pending",
             input=json.dumps({"instruction": "hi"}, ensure_ascii=False), cost=1,
         )
-        db.add_all([stale, pending])
+        cancel_requested = AgentTask(
+            user_id=user.id,
+            task_type="agent_run",
+            status="cancel_requested",
+            input=json.dumps({"instruction": "cancel"}, ensure_ascii=False),
+            started_at=(
+                datetime.now(timezone.utc) - timedelta(minutes=10)
+            ),
+            cost=1,
+        )
+        db.add_all([stale, pending, cancel_requested])
         await db.commit()
         stale_id, pending_id = stale.id, pending.id
+        cancel_requested_id = cancel_requested.id
 
     sched = sched_module.SchedulerService()
     claimed = await sched._claim_agent_tasks()
@@ -833,6 +1064,13 @@ async def test_claim_agent_tasks_recovers_stale(monkeypatch):
     async with factory() as db:
         stale_now = (await db.execute(select(AgentTask).where(AgentTask.id == stale_id))).scalar_one()
         pending_now = (await db.execute(select(AgentTask).where(AgentTask.id == pending_id))).scalar_one()
+        cancelled_now = (
+            await db.execute(
+                select(AgentTask).where(
+                    AgentTask.id == cancel_requested_id
+                )
+            )
+        ).scalar_one()
         # 僵尸任务重新入队
         assert stale_now.status == "pending"
         assert stale_now.attempt == 1
@@ -843,3 +1081,5 @@ async def test_claim_agent_tasks_recovers_stale(monkeypatch):
         # 抢占返回里只有 pending 那条（僵尸任务只是重新入队，不在本轮执行）
         assert len(claimed) == 1
         assert claimed[0].id == pending_id
+        assert cancelled_now.status == "cancelled"
+        assert cancelled_now.finished_at is not None

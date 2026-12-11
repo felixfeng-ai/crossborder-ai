@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
+import { useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowRight,
@@ -24,6 +25,7 @@ import { creditBreakdownLabel, formatCreditTotal } from '@/lib/billing/balance'
 import { planAccessState } from '@/lib/billing/plans'
 import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/utils/cn'
+import { toErrorMessage } from '@/utils/errorMessage'
 
 type BillingCycle = 'monthly' | 'annual'
 type OutputMode = 'video' | 'image' | 'listing'
@@ -47,6 +49,7 @@ interface Campaign {
   code: string
   name: string
   active: boolean
+  auto_payment_enabled: boolean
   starts_at: string
   ends_at: string
   first_month_eligible: boolean
@@ -196,6 +199,7 @@ const OUTPUT_OPTIONS: Array<{
 export default function BillingPage() {
   const { user } = useAuthStore()
   const queryClient = useQueryClient()
+  const [searchParams] = useSearchParams()
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly')
   const [outputMode, setOutputMode] = useState<OutputMode>('video')
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
@@ -254,6 +258,24 @@ export default function BillingPage() {
     },
   })
 
+  const checkoutMutation = useMutation({
+    mutationFn: async (planId: string) => {
+      const response = await apiClient.post('/payments/create-checkout', {
+        plan_name: planId,
+        billing_interval: billingCycle === 'annual' ? 'yearly' : 'monthly',
+        success_url: `${window.location.origin}/app/billing?payment=success`,
+        cancel_url: `${window.location.origin}/app/billing?payment=cancel`,
+      })
+      return response.data as {
+        checkout_url: string
+        session_id: string
+      }
+    },
+    onSuccess: (data) => {
+      window.location.assign(data.checkout_url)
+    },
+  })
+
   const packMutation = useMutation({
     mutationFn: async (packId: string) => {
       const response = await apiClient.post('/billing/credit-packs/purchase', {
@@ -278,6 +300,12 @@ export default function BillingPage() {
     return () => window.cancelAnimationFrame(frame)
   }, [selectedPlan])
 
+  useEffect(() => {
+    if (searchParams.get('payment') !== 'success') return
+    void queryClient.invalidateQueries({ queryKey: ['billing-wallet'] })
+    void queryClient.invalidateQueries({ queryKey: ['my-upgrades'] })
+  }, [queryClient, searchParams])
+
   if (!user) return null
 
   const plans = campaign?.plans || []
@@ -287,6 +315,7 @@ export default function BillingPage() {
     ? new Date(wallet.plan_expires_at).toLocaleDateString('zh-CN')
     : '长期'
   const campaignActive = Boolean(campaign?.active)
+  const autoPaymentEnabled = Boolean(campaign?.auto_payment_enabled)
   const firstMonthEligible = Boolean(campaign?.first_month_eligible)
   const trialEligible = Boolean(campaign?.trial_pack_eligible)
   const professionalAccess = planAccessState(user.plan, 'professional')
@@ -406,7 +435,10 @@ export default function BillingPage() {
             </Button>
           </div>
           <p className="mt-3 text-[11px] leading-5 text-muted-foreground">
-            首月优惠每账号限一次，年付与首月优惠不可叠加；正式开通前由人工确认付款。
+            首月优惠每账号限一次，年付与首月优惠不可叠加；
+            {autoPaymentEnabled
+              ? '支持在线支付，付款成功后自动开通。'
+              : '当前使用人工转账，正式开通前由客服确认付款。'}
           </p>
         </div>
 
@@ -663,6 +695,7 @@ export default function BillingPage() {
                   disabled={!canRequest}
                   onClick={() => {
                     upgradeMutation.reset()
+                    checkoutMutation.reset()
                     setSelectedPlan(plan.id)
                   }}
                 >
@@ -697,6 +730,7 @@ export default function BillingPage() {
                 onClick={() => {
                   setSelectedPlan(null)
                   upgradeMutation.reset()
+                  checkoutMutation.reset()
                 }}
               >
                 取消
@@ -704,6 +738,42 @@ export default function BillingPage() {
             </div>
             {!upgradeMutation.data ? (
               <div className="mt-4 space-y-3">
+                {autoPaymentEnabled && (
+                  <>
+                    <Button
+                      className="w-full"
+                      disabled={checkoutMutation.isPending}
+                      onClick={() => checkoutMutation.mutate(selectedPlan)}
+                    >
+                      {checkoutMutation.isPending ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          正在打开安全支付
+                        </>
+                      ) : (
+                        <>
+                          <CreditCard className="mr-2 h-4 w-4" />
+                          在线支付并立即开通
+                        </>
+                      )}
+                    </Button>
+                    {checkoutMutation.error && (
+                      <p className="text-xs text-destructive">
+                        {toErrorMessage(
+                          checkoutMutation.error,
+                          '在线支付暂时不可用，可以使用下方人工转账',
+                        )}
+                      </p>
+                    )}
+                    <div className="flex items-center gap-3 py-1">
+                      <span className="h-px flex-1 bg-border" />
+                      <span className="text-[11px] text-muted-foreground">
+                        或人工转账
+                      </span>
+                      <span className="h-px flex-1 bg-border" />
+                    </div>
+                  </>
+                )}
                 <input
                   value={contact}
                   onChange={(event) => setContact(event.target.value)}

@@ -5,6 +5,9 @@
 
 import asyncio
 import json
+import uuid
+from datetime import datetime, timezone
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status, Query
 from fastapi.responses import StreamingResponse
@@ -20,6 +23,7 @@ from app.models.conversation import Conversation, ConversationMessage
 from app.models.agent_task import AgentTask
 from app.models.marketing_campaign import MarketingCampaign
 from app.services.workspace_scope import workspace_access_filter
+from app.services.work_items import create_work_item
 from pydantic import BaseModel, Field, field_validator
 
 router = APIRouter(prefix="/agent", tags=["AI 智能助手"])
@@ -116,7 +120,6 @@ async def create_conversation(
             await db.execute(
                 select(MarketingCampaign).where(
                     MarketingCampaign.id == parsed_campaign_id,
-                    MarketingCampaign.user_id == current_user.id,
                     workspace_access_filter(MarketingCampaign, context),
                 )
             )
@@ -273,7 +276,7 @@ def _sse_event(
     if not changed:
         return False, None, len(steps)
 
-    if status in ("succeeded", "partial", "failed"):
+    if status in ("succeeded", "partial", "failed", "cancelled"):
         if status == "succeeded":
             result = json.loads(fresh.result) if fresh.result else {}
             payload = {
@@ -289,6 +292,12 @@ def _sse_event(
                 "summary": result.get("summary", ""),
                 "steps": result.get("steps") or steps,
                 "conversation_id": result.get("conversation_id", ""),
+            }
+        elif status == "cancelled":
+            payload = {
+                "status": "cancelled",
+                "error": "任务已取消",
+                "conversation_id": "",
             }
         else:
             payload = {"status": "failed", "error": fresh.error or "任务执行失败，请重试"}
@@ -331,7 +340,6 @@ async def run_agent(
             await db.execute(
                 select(MarketingCampaign).where(
                     MarketingCampaign.id == campaign_uuid,
-                    MarketingCampaign.user_id == current_user.id,
                     workspace_access_filter(MarketingCampaign, context),
                 )
             )
@@ -517,7 +525,12 @@ async def stream_agent_task(
                 last_status = status_now
                 last_step_count = step_count
                 last_progress = progress_now
-                if status_now in ("succeeded", "partial", "failed"):
+                if status_now in (
+                    "succeeded",
+                    "partial",
+                    "failed",
+                    "cancelled",
+                ):
                     return
 
             # 心跳：防 Nginx/浏览器代理超时断开（15s 一次）
@@ -537,6 +550,116 @@ async def stream_agent_task(
             "X-Accel-Buffering": "no",  # 关 Nginx 缓冲，SSE 不被攒住
         },
     )
+
+
+@router.post("/tasks/{task_id}/cancel")
+async def cancel_agent_task(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+    context: WorkspaceContext = Depends(get_web_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """取消尚未被调度器抢占的 Agent 任务。"""
+    try:
+        tid = UUID(task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="无效的任务ID") from exc
+    task = (
+        await db.execute(
+            select(AgentTask).where(
+                AgentTask.id == tid,
+                AgentTask.user_id == current_user.id,
+                workspace_access_filter(AgentTask, context),
+            )
+        )
+    ).scalar_one_or_none()
+    if task is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if task.status in {"cancelled", "cancel_requested"}:
+        return _task_response(task)
+    if task.status == "pending":
+        task.status = "cancelled"
+        task.error = "用户已取消任务"
+        task.finished_at = datetime.now(timezone.utc)
+        await db.commit()
+        return _task_response(task)
+    if task.status == "running":
+        # 运行中只能请求协作式停止；执行器会在下一个步骤边界确认。
+        task.status = "cancel_requested"
+        task.error = "用户已请求取消任务"
+        await db.commit()
+        return _task_response(task)
+    else:
+        raise HTTPException(
+            status_code=409,
+            detail="当前任务状态不能取消",
+        )
+
+
+@router.post("/tasks/{task_id}/retry", status_code=status.HTTP_202_ACCEPTED)
+async def retry_agent_task(
+    task_id: str,
+    current_user: User = Depends(get_current_user),
+    context: WorkspaceContext = Depends(get_web_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """从失败、取消或部分完成的任务创建一次新的执行。"""
+    try:
+        tid = UUID(task_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="无效的任务ID") from exc
+    previous = (
+        await db.execute(
+            select(AgentTask).where(
+                AgentTask.id == tid,
+                AgentTask.user_id == current_user.id,
+                workspace_access_filter(AgentTask, context),
+            )
+        )
+    ).scalar_one_or_none()
+    if previous is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    if previous.status not in {"failed", "cancelled", "partial"}:
+        raise HTTPException(
+            status_code=409,
+            detail="只有失败、取消或部分完成的任务可以重试",
+        )
+    if current_user.credits < previous.cost:
+        raise HTTPException(status_code=402, detail="积分不足")
+    task = AgentTask(
+        user_id=current_user.id,
+        workspace_id=context.workspace.id,
+        task_type=previous.task_type,
+        status="pending",
+        input=previous.input,
+        cost=previous.cost,
+        idempotency_key=f"retry:{previous.id}:{uuid.uuid4().hex}",
+    )
+    db.add(task)
+    await db.flush()
+    try:
+        previous_input = json.loads(previous.input or "{}")
+    except (TypeError, json.JSONDecodeError):
+        previous_input = {}
+    instruction = str(previous_input.get("instruction") or "Agent 任务")
+    # 重试也要回到用户时间线，避免只生成后台记录而看不到处理进度。
+    await create_work_item(
+        db,
+        workspace_id=context.workspace.id,
+        actor_user_id=current_user.id,
+        kind="agent_request",
+        source="agent",
+        title=f"重新处理：{instruction[:54]}",
+        summary="Agent 正在重新执行上一次未完成的任务。",
+        priority="normal",
+        requires_action="none",
+        status="running",
+        current_step="Agent 正在重新处理",
+        source_type="agent_task",
+        source_id=str(task.id),
+    )
+    await db.commit()
+    return _task_response(task)
 
 
 class WorkflowRequest(BaseModel):

@@ -3,17 +3,18 @@
 VeyaShip - Payment & Subscription Schemas."""
 
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 
 class CreateCheckoutRequest(BaseModel):
     """Request to create a Creem.io checkout session."""
-    plan_name: str = Field(..., description="starter / professional / enterprise")
-    billing_interval: str = Field(default="monthly", description="monthly / yearly")
-    success_url: str = Field(..., description="Redirect URL on success")
-    cancel_url: str = Field(..., description="Redirect URL on cancel")
+    plan_name: Literal["standard", "professional"]
+    billing_interval: Literal["monthly", "yearly"] = "monthly"
+    success_url: str | None = None
+    cancel_url: str | None = None
 
 
 class CreateCheckoutResponse(BaseModel):
@@ -23,7 +24,7 @@ class CreateCheckoutResponse(BaseModel):
 
 class SubscriptionResponse(BaseModel):
     id: int
-    user_id: int
+    user_id: UUID
     plan_name: str
     status: str
     billing_interval: str
@@ -38,6 +39,23 @@ class SubscriptionResponse(BaseModel):
     features: Optional[Dict[str, Any]] = None
     is_active: bool
     created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class WorkspaceSubscriptionResponse(BaseModel):
+    """工作区级当前订阅，避免旧用户订阅表与新账本分叉。"""
+
+    id: UUID
+    workspace_id: UUID
+    plan: str
+    status: str
+    starts_at: datetime
+    expires_at: datetime
+    payer_user_id: UUID | None = None
+    source: str
+    created_at: datetime
+    updated_at: datetime
 
     model_config = {"from_attributes": True}
 

@@ -103,7 +103,7 @@ async def test_scheduler_registers_shopify_auto_sync_job():
     class FakeScheduler:
         running = False
 
-        def add_job(self, func, trigger, *, id, replace_existing):
+        def add_job(self, func, trigger, *, id, replace_existing, **kwargs):
             job_ids.append(id)
 
         def start(self):

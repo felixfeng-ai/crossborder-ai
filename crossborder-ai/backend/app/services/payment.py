@@ -34,8 +34,7 @@ class PaymentService:
 
     async def create_checkout_session(
         self,
-        plan_name: str,
-        billing_interval: str,
+        product_id: str,
         success_url: str,
         cancel_url: str,
         customer_email: Optional[str] = None,
@@ -44,8 +43,7 @@ class PaymentService:
         """Create a Creem.io checkout session.
 
         Args:
-            plan_name: Subscription plan identifier.
-            billing_interval: monthly or yearly.
+            product_id: Creem product identifier.
             success_url: Redirect on successful payment.
             cancel_url: Redirect on cancellation.
             customer_email: Pre-fill customer email.
@@ -54,12 +52,14 @@ class PaymentService:
         Returns:
             Checkout session data with URL.
         """
+        if not self.api_key:
+            raise RuntimeError("在线支付尚未配置")
+        if not product_id.strip():
+            raise RuntimeError("在线支付商品尚未配置")
         payload = {
-            "plan": plan_name,
-            "billing_interval": billing_interval,
+            "product_id": product_id,
             "success_url": success_url,
             "cancel_url": cancel_url,
-            "mode": "subscription",
         }
         if customer_email:
             payload["customer_email"] = customer_email

@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import and_, desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.dependencies import (
     WorkspaceContext,
@@ -183,6 +184,7 @@ async def get_campaign(
         "code": CAMPAIGN_CODE,
         "name": CAMPAIGN_NAME,
         "active": active,
+        "auto_payment_enabled": settings.AUTO_PAYMENT_ENABLED,
         "starts_at": CAMPAIGN_START.isoformat(),
         "ends_at": CAMPAIGN_END.isoformat(),
         "first_month_eligible": first_month_eligible,

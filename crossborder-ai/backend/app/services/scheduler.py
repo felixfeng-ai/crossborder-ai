@@ -20,6 +20,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import async_session_factory, engine
+from app.core.observability import emit_alert
+
+
+async def _collect_ops_snapshot() -> dict:
+    from app.services.ops_metrics import collect_ops_metrics
+
+    async with async_session_factory() as db:
+        return await collect_ops_metrics(db)
 
 logger = logging.getLogger("veyaship")
 
@@ -254,6 +262,14 @@ class SchedulerService:
             replace_existing=True,
         )
 
+        # 每 5 分钟检查队列、动作、支付和账务差异，阈值命中后写日志/Sentry。
+        self.scheduler.add_job(
+            self._emit_ops_alerts,
+            IntervalTrigger(minutes=5),
+            id="emit_ops_alerts",
+            replace_existing=True,
+        )
+
         self.scheduler.start()
         print("[Scheduler] started with all jobs registered")
 
@@ -288,6 +304,20 @@ class SchedulerService:
                 await conn.execute(
                     text("SELECT pg_advisory_unlock(:k)"), {"k": lock_id}
                 )
+
+    async def _emit_ops_alerts(self):
+        """跨进程锁内生成一次告警快照，避免 4 个 worker 重复通知。"""
+
+        async def job():
+            snapshot = await _collect_ops_snapshot()
+            for alert in snapshot.get("alerts", []):
+                emit_alert(
+                    str(alert.get("message") or "生产运营指标告警"),
+                    level=str(alert.get("severity") or "warning"),
+                    context={"code": alert.get("code")},
+                )
+
+        await self._run_with_lock("emit_ops_alerts", job)
 
     async def _run_store_checks_locked(self):
         """带跨进程锁的定时整店巡检（防 4 worker 重复写巡检记录）。"""
@@ -639,6 +669,31 @@ class SchedulerService:
                     t.status = "pending"
                     t.attempt += 1
                     t.started_at = None
+
+            # 请求取消后执行进程崩溃时，不能让任务永久停在 cancel_requested。
+            cancel_result = await db.execute(
+                select(AgentTask).where(
+                    AgentTask.status == "cancel_requested",
+                    AgentTask.started_at < now - timedelta(minutes=10),
+                )
+            )
+            cancel_stale = cancel_result.scalars().all()
+            if cancel_stale:
+                from app.services.work_items import (
+                    complete_work_item_from_agent_task,
+                )
+
+                for task in cancel_stale:
+                    task.status = "cancelled"
+                    task.error = "用户已取消任务"
+                    task.finished_at = now
+                    await complete_work_item_from_agent_task(
+                        db,
+                        agent_task_id=task.id,
+                        status="cancelled",
+                        summary="Agent 任务已取消",
+                        error=None,
+                    )
 
             await db.commit()
             return claimed

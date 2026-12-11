@@ -15,7 +15,9 @@ from app.models.agent_work import (
     WorkItemEvent,
 )
 from app.models.audio_asset import AudioAsset
+from app.models.conversation import Conversation, ConversationMessage
 from app.models.image_asset import ImageAsset
+from app.models.marketing_campaign import MarketingCampaign
 from app.services.agent_result_state import result_needs_user_input
 from app.services.work_items import (
     complete_work_item_from_agent_task,
@@ -31,20 +33,28 @@ class AgentTurnAssetError(ValueError):
     """输入素材不属于当前用户或已经失效。"""
 
 
+class AgentTurnContextError(ValueError):
+    """对话、活动或关联工作项不属于当前工作区。"""
+
+
 TURN_STATUS_BY_TASK_STATUS = {
     "pending": "pending",
     "running": "running",
+    "cancel_requested": "running",
     "succeeded": "succeeded",
     "partial": "partial",
     "failed": "failed",
+    "cancelled": "cancelled",
 }
 
 INPUT_STATUS_BY_TASK_STATUS = {
     "pending": "received",
     "running": "processing",
+    "cancel_requested": "processing",
     "succeeded": "completed",
     "partial": "completed",
     "failed": "failed",
+    "cancelled": "cancelled",
 }
 
 
@@ -97,6 +107,107 @@ async def sync_agent_turn_status(
     return changed
 
 
+
+
+async def _resolve_shared_conversation(
+    db: AsyncSession,
+    *,
+    workspace_id: UUID,
+    actor_user_id: UUID,
+    conversation_id: UUID | None,
+    campaign_id: UUID | None,
+    work_item_id: UUID | None,
+    instruction: str,
+) -> Conversation:
+    """解析 App 与 Web 共用的对话，并保留活动上下文。"""
+
+    if campaign_id is not None:
+        campaign = (
+            await db.execute(
+                select(MarketingCampaign).where(
+                    MarketingCampaign.id == campaign_id,
+                    MarketingCampaign.workspace_id == workspace_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if campaign is None:
+            raise AgentTurnContextError("营销活动不存在")
+
+    resolved_conversation_id = conversation_id
+    if resolved_conversation_id is None and work_item_id is not None:
+        item = (
+            await db.execute(
+                select(WorkItem).where(
+                    WorkItem.id == work_item_id,
+                    WorkItem.workspace_id == workspace_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if item is None:
+            raise AgentTurnContextError("工作项不存在")
+        if item.source_type == "agent_task" and item.source_id:
+            try:
+                source_task = await db.get(AgentTask, UUID(item.source_id))
+            except (TypeError, ValueError):
+                source_task = None
+            if source_task is not None and source_task.user_id == actor_user_id:
+                try:
+                    source_input = json.loads(source_task.input or "{}")
+                except (TypeError, json.JSONDecodeError):
+                    source_input = {}
+                raw_conversation_id = source_input.get("conversation_id")
+                if raw_conversation_id:
+                    try:
+                        resolved_conversation_id = UUID(
+                            str(raw_conversation_id)
+                        )
+                    except (TypeError, ValueError):
+                        resolved_conversation_id = None
+
+    conversation = None
+    if resolved_conversation_id is not None:
+        conversation = (
+            await db.execute(
+                select(Conversation).where(
+                    Conversation.id == resolved_conversation_id,
+                    Conversation.user_id == actor_user_id,
+                    Conversation.workspace_id == workspace_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if conversation is None:
+            raise AgentTurnContextError("对话不存在")
+        if (
+            campaign_id is not None
+            and conversation.campaign_id is not None
+            and conversation.campaign_id != campaign_id
+        ):
+            raise AgentTurnContextError("当前对话不属于所选营销活动")
+        if conversation.campaign_id is None and campaign_id is not None:
+            conversation.campaign_id = campaign_id
+        if campaign_id is not None:
+            conversation.workspace = "marketing"
+
+    if conversation is None:
+        conversation = Conversation(
+            user_id=actor_user_id,
+            workspace_id=workspace_id,
+            workspace="marketing" if campaign_id is not None else "general",
+            campaign_id=campaign_id,
+        )
+        db.add(conversation)
+        await db.flush()
+
+    db.add(
+        ConversationMessage(
+            conversation_id=conversation.id,
+            role="user",
+            content=instruction,
+        )
+    )
+    return conversation
+
+
 async def create_agent_turn(
     db: AsyncSession,
     *,
@@ -109,6 +220,9 @@ async def create_agent_turn(
     idempotency_key: str,
     audio_asset_id: UUID | None = None,
     parent_work_item_id: UUID | None = None,
+    conversation_id: UUID | None = None,
+    campaign_id: UUID | None = None,
+    work_item_id: UUID | None = None,
 ) -> tuple[AgentTurn, AgentTask, WorkItem]:
     audio_asset: AudioAsset | None = None
     final_text = text
@@ -189,6 +303,21 @@ async def create_agent_turn(
                 )
             )
         ).scalar_one()
+        try:
+            task_input = json.loads(task.input or "{}")
+        except (TypeError, json.JSONDecodeError):
+            task_input = {}
+        if (
+            conversation_id is not None
+            and str(task_input.get("conversation_id") or "")
+            != str(conversation_id)
+        ):
+            raise AgentTurnConflict("相同幂等键对应不同对话")
+        if (
+            campaign_id is not None
+            and str(task_input.get("campaign_id") or "") != str(campaign_id)
+        ):
+            raise AgentTurnConflict("相同幂等键对应不同营销活动")
         work_item = (
             await db.execute(
                 select(WorkItem).where(
@@ -199,6 +328,17 @@ async def create_agent_turn(
             )
         ).scalar_one()
         return existing, task, work_item
+
+    instruction = final_text or source_url or f"移动端 {input_type} 输入"
+    conversation = await _resolve_shared_conversation(
+        db,
+        workspace_id=workspace_id,
+        actor_user_id=actor_user_id,
+        conversation_id=conversation_id,
+        campaign_id=campaign_id,
+        work_item_id=work_item_id,
+        instruction=instruction,
+    )
 
     turn = AgentTurn(
         workspace_id=workspace_id,
@@ -255,7 +395,7 @@ async def create_agent_turn(
         )
     await db.flush()
 
-    instruction = final_text or source_url or f"移动端 {input_type} 输入"
+    effective_campaign_id = campaign_id or conversation.campaign_id
     task = AgentTask(
         user_id=actor_user_id,
         task_type="agent_run",
@@ -263,8 +403,13 @@ async def create_agent_turn(
         input=json.dumps(
             {
                 "instruction": instruction,
-                "conversation_id": None,
-                "workspace": "general",
+                "conversation_id": str(conversation.id),
+                "workspace": conversation.workspace,
+                "campaign_id": (
+                    str(effective_campaign_id)
+                    if effective_campaign_id is not None
+                    else ""
+                ),
                 "page_context": {
                     "source": "mobile_app",
                     "agent_turn_id": str(turn.id),
@@ -277,6 +422,11 @@ async def create_agent_turn(
                     "audio_language": (
                         audio_asset.detected_language
                         if audio_asset is not None
+                        else None
+                    ),
+                    "campaign_id": (
+                        str(effective_campaign_id)
+                        if effective_campaign_id is not None
                         else None
                     ),
                 },

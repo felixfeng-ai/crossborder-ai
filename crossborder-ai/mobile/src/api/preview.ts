@@ -1,4 +1,5 @@
 import type {
+  AgentTurnDetail,
   BootstrapResponse,
   CommandResponse,
   TimelineResponse,
@@ -270,12 +271,13 @@ export function getPreviewNotifications() {
   ];
 }
 
-export function getPreviewAgentTurn(_turnId: string) {
+export function getPreviewAgentTurn(_turnId: string): AgentTurnDetail {
   return {
     agent_turn_id: _turnId,
     status: "waiting_user",
     input_type: "text",
     text: "帮我上架一个新品",
+    conversation_id: "88888888-8888-4888-8888-888888888888",
     task_status: "succeeded",
     result_summary:
       "## 需要补充\n1. **商品来源**：请发 1688 商品链接\n2. **目标平台**：Amazon、Shopify 还是 Temu？\n3. **已有素材**：商品主图是否已上传？\n\n你把链接发我后，我会继续抓取商品、核算利润并生成 Listing。",

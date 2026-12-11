@@ -1,6 +1,8 @@
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 
+import { shouldApplyJsonContentType } from "./request-body";
+import { shouldRetryIdempotentUpload } from "../features/media/upload-retry";
 import type {
   BootstrapResponse,
   AgentControl,
@@ -13,6 +15,7 @@ import type {
   CommerceStore,
   ImageAsset,
   ImageCategory,
+  MarketingCampaign,
   NotificationItem,
   NotificationPreferences,
   ReplyDraft,
@@ -67,9 +70,10 @@ async function request<T>(
 ): Promise<T> {
   const headers = new Headers(options.headers);
   headers.set("Accept", "application/json");
-  const isFormData =
-    typeof FormData !== "undefined" && options.body instanceof FormData;
-  if (options.body && !isFormData && !headers.has("Content-Type")) {
+  if (
+    shouldApplyJsonContentType(options.body) &&
+    !headers.has("Content-Type")
+  ) {
     headers.set("Content-Type", "application/json");
   }
   if (token) {
@@ -202,6 +206,55 @@ export async function refreshAuthSession(refreshToken: string) {
       body: JSON.stringify({ refresh_token: refreshToken }),
     },
     null,
+    false,
+  );
+}
+
+export async function requestPasswordReset(email: string) {
+  return request<{ message: string }>(
+    "/api/v1/auth/password-reset/request",
+    {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    },
+    null,
+    false,
+  );
+}
+
+export async function confirmPasswordReset(
+  token: string,
+  newPassword: string,
+) {
+  return request<void>(
+    "/api/v1/auth/password-reset/confirm",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        token,
+        new_password: newPassword,
+      }),
+    },
+    null,
+    false,
+  );
+}
+
+export async function changePassword(
+  token: string,
+  currentPassword: string,
+  newPassword: string,
+) {
+  return request<AuthTokens>(
+    "/api/v1/auth/change-password",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    },
+    token,
     false,
   );
 }
@@ -364,6 +417,17 @@ export async function getCommerceStores(
   );
 }
 
+export async function getMarketingCampaigns(
+  token: string,
+  workspaceId: string,
+) {
+  return request<MarketingCampaign[]>(
+    `/api/mobile/v1/workspaces/${workspaceId}/campaigns`,
+    {},
+    token,
+  );
+}
+
 export async function getNotificationPreferences(
   token: string,
   workspaceId: string,
@@ -484,6 +548,8 @@ export async function submitAgentTurn(
     asset_ids?: string[];
     audio_asset_id?: string;
     work_item_id?: string;
+    conversation_id?: string;
+    campaign_id?: string;
   },
   idempotencyKey: string,
 ) {
@@ -722,33 +788,50 @@ export async function transcribeVoiceAsset(
   source: UploadAudioSource,
   idempotencyKey: string,
 ) {
-  const form = new FormData();
-  form.append("duration_ms", String(Math.max(0, Math.round(source.durationMs))));
-  if (source.file) {
-    form.append("file", source.file as Blob);
-  } else if (Platform.OS === "web") {
-    const audioResponse = await fetch(source.uri);
-    if (!audioResponse.ok) {
-      throw new ApiError("无法读取录制的语音", 0);
-    }
-    form.append("file", await audioResponse.blob(), source.name);
-  } else {
+  const buildForm = async () => {
+    const form = new FormData();
     form.append(
-      "file",
-      {
-        uri: source.uri,
-        name: source.name,
-        type: source.type,
-      } as unknown as Blob,
+      "duration_ms",
+      String(Math.max(0, Math.round(source.durationMs))),
     );
+    if (source.file) {
+      form.append("file", source.file as Blob);
+    } else if (Platform.OS === "web") {
+      const audioResponse = await fetch(source.uri);
+      if (!audioResponse.ok) {
+        throw new ApiError("无法读取录制的语音", 0);
+      }
+      form.append("file", await audioResponse.blob(), source.name);
+    } else {
+      form.append(
+        "file",
+        {
+          uri: source.uri,
+          name: source.name,
+          type: source.type,
+        } as unknown as Blob,
+      );
+    }
+    return form;
+  };
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // 每次重试重新创建 FormData，避免原生文件体被首次请求消费。
+      return await request<VoiceTranscriptionResponse>(
+        `/api/mobile/v1/workspaces/${workspaceId}/audio/transcriptions`,
+        {
+          method: "POST",
+          headers: { "Idempotency-Key": idempotencyKey },
+          body: await buildForm(),
+        },
+        token,
+      );
+    } catch (error) {
+      if (!shouldRetryIdempotentUpload(error, attempt)) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    }
   }
-  return request<VoiceTranscriptionResponse>(
-    `/api/mobile/v1/workspaces/${workspaceId}/audio/transcriptions`,
-    {
-      method: "POST",
-      headers: { "Idempotency-Key": idempotencyKey },
-      body: form,
-    },
-    token,
-  );
 }

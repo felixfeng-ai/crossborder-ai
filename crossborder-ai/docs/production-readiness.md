@@ -4,6 +4,12 @@
 > 范围：对当前代码库（FastAPI 后端 + React 前端）面向商业化生产的能力盘点。
 > 方法：所有结论均对照真实代码核实，附 `文件:行号` 证据；标注 ✅ 问题成立、部分成立时说明程度。
 
+> 2026-12-11 最新状态：Creem 在线支付代码已闭环，但由
+> `AUTO_PAYMENT_ENABLED=false` 默认关闭，人工转账仍是默认路径；Agent 运行中
+> 协作取消、管理员运营指标和 Sentry 阈值告警已补齐。真实 Creem 商品、Webhook
+> 和生产告警接收仍需凭据验收。详见
+> `specs/mobile-app-launch/production-controls.md`。
+
 ---
 
 ## 结论摘要
@@ -32,7 +38,7 @@
 | 4. 任务队列 + 幂等 | P1 | ✅ 已修 | Agent 异步任务状态机 + Idempotency-Key + 僵尸恢复 + 成功才扣积分 |
 | 5. 可观测性 | P1 | ✅ 已修 | Sentry（sentry-sdk）+ 请求链路 ID |
 | 6. 限流 + 修 500 | P1 | ✅ 已修 | 内存限流改数据库窗口计数（PG），并发 500 修复；**Redis 化可后置** |
-| 7. 迁移部署 | P1 | ✅ 已修 | Alembic 迁移 + 启动 create_all 防呆 + deploy 脚本梳理 |
+| 7. 迁移部署 | P1 | ✅ 已修 | 生产启动只校验 Alembic 唯一 head；禁止 create_all/stamp 兜底 |
 | 8. 分布式定时 | P2 | ✅ 已修 | PG advisory lock 跨进程防重，5 个 job 全包裹 |
 | 9. 流式输出 | P2 | ⏳ 待做（纯体验优化） | 需 SSE 基建：任务执行时推流，异步轮询已就位，可后置 |
 | 10. 前端健壮性 | P2 | ✅ 已修 | 顶层 ErrorBoundary（[ErrorBoundary.tsx](../frontend/src/components/common/ErrorBoundary.tsx)）防 LLM 字段漂移白屏 |
@@ -119,10 +125,13 @@ if event_type == "payment.succeeded":
 - 积分扣减本身是好的：`deduct_credits`（[user.py:72](backend/app/models/user.py#L72)）`with_for_update()` 行级锁 + 保存点，防并发扣超 ✅
 - **附加 bug**：[agent.py:179](backend/app/routers/agent.py#L179) 扣积分抛 `ValueError` 未捕获 → 并发抢最后一分时返回 500 而非 402；应 `except ValueError → HTTPException(402, "积分不足")`
 
-### 7. 迁移部署流程确认
+### ✅ 已修复（2026-11-20）：迁移部署流程确认
 
-- Alembic 迁移目录在（`backend/migrations/`），但 cicd-deploy.sh 部署时是否自动跑 `alembic upgrade head` **未验证**
-- schema 与代码漂移在商业化上是事故级，需确认或补上
+- 生产 PostgreSQL 启动不再调用 `Base.metadata.create_all`。
+- 启动必须存在 `alembic_version`，且 revision 等于当前代码 migrations 的唯一 head。
+- 数据库未迁移、revision 过期或多 head 时直接拒绝启动。
+- `deploy.sh` 改为先启动数据库，执行 `alembic upgrade head`，成功后才启动后端。
+- 删除 `alembic stamp head` 兜底；迁移失败必须停止部署并恢复上一版本。
 
 ---
 
@@ -170,7 +179,7 @@ if event_type == "payment.succeeded":
 | P1 | 任务队列 + 幂等 | ✅ 已修：异步状态机 + Idempotency-Key + 僵尸恢复 | 中大 |
 | P1 | 可观测性最小集 | ✅ 已修：Sentry 告警 + 链路 ID | 小 |
 | P1 | 限流 + 修 500 | ✅ 已修：数据库窗口计数；**Redis 化可后置** | 小 |
-| P1 | 迁移部署流程确认 | ✅ 已修：Alembic + 启动 create_all + deploy 脚本 | 小 |
+| P1 | 迁移部署流程确认 | ✅ 已修：启动 head 门禁 + 迁移后启动后端，无 stamp 兜底 | 小 |
 | P2 | 分布式定时 | ✅ 已修：PG advisory lock 防重 | 小 |
 | P2 | 流式输出 | ⏳ 待做：纯体验优化，需 SSE 基建 | 中 |
 | P2 | ErrorBoundary | ✅ 已修：顶层兜底防白屏 | 小 |

@@ -7,6 +7,7 @@ import {
   LayoutGrid,
   Plus,
   Store,
+  X,
 } from "lucide-react-native";
 import type { ImagePickerAsset } from "expo-image-picker";
 import { useEffect, useState } from "react";
@@ -99,6 +100,12 @@ export default function HomeScreen() {
     (state) => state.setActiveChannel,
   );
   const composerDraft = useAgentComposerStore((state) => state.draft);
+  const composerCampaign = useAgentComposerStore(
+    (state) => state.campaignContext,
+  );
+  const clearCampaign = useAgentComposerStore(
+    (state) => state.clearCampaign,
+  );
   const consumeComposerDraft = useAgentComposerStore(
     (state) => state.consumeDraft,
   );
@@ -140,6 +147,10 @@ export default function HomeScreen() {
   if (bootstrap.isLoading) return <PageLoader />;
 
   const items = timeline.data?.items ?? [];
+  const campaignContext =
+    composerCampaign?.workspaceId === workspaceId
+      ? composerCampaign
+      : null;
   const waiting = items
     .filter((item) => item.requires_action !== "none")
     .sort((a, b) => {
@@ -169,6 +180,7 @@ export default function HomeScreen() {
         input_type: isLink ? "link" : "text",
         text: isLink ? undefined : text,
         source_url: isLink ? text : undefined,
+        campaign_id: campaignContext?.id,
         idempotencyKey: createIdempotencyKey("turn"),
       });
       router.push({
@@ -186,7 +198,14 @@ export default function HomeScreen() {
   };
 
   const sendImage = async (asset: ImagePickerAsset) => {
-    if (!workspaceId || !effectiveToken || uploadingImage) return;
+    if (uploadingImage) return;
+    if (!workspaceId || !effectiveToken) {
+      Alert.alert(
+        "工作区尚未准备好",
+        "请等待账号和当前工作区加载完成后再上传图片。",
+      );
+      return;
+    }
     setUploadingImage(true);
     try {
       const assetId = PREVIEW_MODE
@@ -202,6 +221,7 @@ export default function HomeScreen() {
       const turn = await sendTurn.mutateAsync({
         input_type: "image",
         asset_ids: [assetId],
+        campaign_id: campaignContext?.id,
         idempotencyKey: createIdempotencyKey("image"),
       });
       router.push({
@@ -214,14 +234,24 @@ export default function HomeScreen() {
       });
     } catch (reason) {
       const copy = describeQueryError(reason);
-      Alert.alert(copy.title, `${copy.description} 已上传素材不会重复扣费。`);
+      Alert.alert(
+        copy.title,
+        `${copy.description}\n\n图片没有提交给 Agent，请重新选择。`,
+      );
     } finally {
       setUploadingImage(false);
     }
   };
 
   const sendVoice = async (asset: AudioRecordingAsset) => {
-    if (!workspaceId || !effectiveToken || voiceProcessing) return;
+    if (voiceProcessing) return;
+    if (!workspaceId || !effectiveToken) {
+      Alert.alert(
+        "工作区尚未准备好",
+        "请等待账号和当前工作区加载完成后再发送语音。",
+      );
+      return;
+    }
     setVoiceProcessing(true);
     try {
       const transcription = PREVIEW_MODE
@@ -245,6 +275,7 @@ export default function HomeScreen() {
         input_type: "voice",
         text: transcription.transcript,
         audio_asset_id: transcription.asset_id,
+        campaign_id: campaignContext?.id,
         idempotencyKey: createIdempotencyKey("voice"),
       });
       router.push({
@@ -455,6 +486,25 @@ export default function HomeScreen() {
             { paddingBottom: Math.max(insets.bottom, 10) },
           ]}
         >
+          {campaignContext && (
+            <View style={styles.campaignContext}>
+              <Text style={styles.campaignContextText} numberOfLines={1}>
+                营销活动 · {campaignContext.title}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="移除营销活动上下文"
+                hitSlop={8}
+                onPress={clearCampaign}
+                style={({ pressed }) => [
+                  styles.campaignContextClear,
+                  pressed && styles.functionButtonPressed,
+                ]}
+              >
+                <X color={colors.muted} size={14} strokeWidth={1.8} />
+              </Pressable>
+            </View>
+          )}
           <Composer
             sending={sendTurn.isPending || uploadingImage || voiceProcessing}
             voiceProcessing={voiceProcessing}
@@ -930,6 +980,29 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 11,
     lineHeight: 17,
+  },
+  campaignContext: {
+    minHeight: 34,
+    paddingHorizontal: 22,
+    paddingBottom: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  campaignContextText: {
+    minWidth: 0,
+    flex: 1,
+    color: colors.mutedStrong,
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  campaignContextClear: {
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 16,
   },
   composerWrap: {
     position: "absolute",

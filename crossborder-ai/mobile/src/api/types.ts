@@ -31,6 +31,19 @@ export type CommerceStore = {
   status: string;
 };
 
+export type MarketingCampaign = {
+  id: string;
+  title: string;
+  objective: string;
+  platform: string;
+  market: string;
+  language: string;
+  status: string;
+  budget_credits: number;
+  spent_credits: number;
+  updated_at: string | null;
+};
+
 /**
  * 交易类事实。amount 是字符串：金额用 float 传会丢精度，
  * currency 必须和它同行，否则前端只能瞎猜该拼 ¥ 还是 $。
@@ -219,6 +232,7 @@ export type ReplyDraft = {
 export type AgentTurnResponse = {
   agent_turn_id: string;
   status: string;
+  conversation_id: string;
   created_work_item_ids: string[];
   stream_url: string | null;
   contract_version: string;
@@ -324,6 +338,56 @@ export type AgentStep = {
   action?: string | null;
   duration_ms?: number | null;
   structured?: SourcingSearchReport | null;
+  summary?: string | null;
+  error?: string | null;
+  data?: {
+    structured?: SelectionReport | SourcingSearchReport | null;
+    [key: string]: unknown;
+  };
+  links?: { label: string; href: string }[];
+};
+
+export type SelectionMarketMetrics = {
+  sample_size?: number | null;
+  avg_price_usd?: number | null;
+  median_price_usd?: number | null;
+  price_min_usd?: number | null;
+  price_max_usd?: number | null;
+  median_monthly_units?: number | null;
+  median_purchase_volume_min?: number | null;
+  purchase_volume_coverage_pct?: number | null;
+  median_reviews?: number | null;
+  head_concentration?: number | null;
+  data_completeness_pct?: number | null;
+};
+
+export type SelectionSegment = {
+  key: string;
+  label_zh: string;
+  keyword: string;
+  status: string;
+  score: number;
+  metrics?: SelectionMarketMetrics;
+};
+
+export type SelectionReport = {
+  market?: SelectionMarketMetrics;
+  segments?: SelectionSegment[];
+  recommendation?: {
+    top_pick?: string;
+    verdict?: string;
+    score?: number | null;
+    reasons?: string[];
+    risks?: string[];
+    entry_advice?: string;
+  };
+  data_quality?: {
+    provider?: string;
+    sample_size?: number;
+    completeness_pct?: number;
+    missing_fields?: string[];
+    limitations?: string[];
+  };
 };
 
 export type AgentTurnDetail = {
@@ -331,6 +395,7 @@ export type AgentTurnDetail = {
   status: string;
   input_type: string;
   text: string | null;
+  conversation_id: string | null;
   task_status: string | null;
   result_summary: string | null;
   error: string | null;

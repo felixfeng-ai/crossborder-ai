@@ -266,6 +266,15 @@ def test_sse_event_partial_is_terminal_done():
     assert '"status": "partial"' in event
 
 
+def test_sse_event_cancelled_is_terminal():
+    task = _task(status="cancelled", error="用户已取消任务")
+    changed, event, _ = _sse_event(task, "pending", 0)
+    assert changed
+    assert "event: done" in event
+    assert '"status": "cancelled"' in event
+    assert "任务已取消" in event
+
+
 # ── SSE 端点 HTTP 层 ───────────────────────────────────────────
 async def _register(client, db_session, email: str) -> dict:
     """注册唯一邮箱用户，返回 auth header + user_id。"""

@@ -7,6 +7,7 @@ import {
   getDailyPlan,
   getImageAssets,
   getCommerceStores,
+  getMarketingCampaigns,
   getAgentTurn,
   getNotifications,
   getNotificationPreferences,
@@ -243,6 +244,36 @@ export function useCommerceStoresQuery(
   });
 }
 
+export function useMarketingCampaignsQuery(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  return useQuery({
+    queryKey: ["mobile", "marketing-campaigns", workspaceId],
+    enabled: Boolean(token && workspaceId),
+    staleTime: 30_000,
+    queryFn: async () => {
+      if (PREVIEW_MODE) {
+        return [
+          {
+            id: "99999999-9999-4999-8999-999999999999",
+            title: "夏日收纳上新",
+            objective: "conversion",
+            platform: "tiktok",
+            market: "US",
+            language: "en",
+            status: "planning",
+            budget_credits: 120,
+            spent_credits: 18,
+            updated_at: new Date().toISOString(),
+          },
+        ];
+      }
+      return getMarketingCampaigns(token!, workspaceId!);
+    },
+  });
+}
+
 export function useImageAssetsQuery(
   token: string | null,
   workspaceId: string | null,
@@ -380,6 +411,8 @@ export function useSubmitAgentTurnMutation(
       asset_ids?: string[];
       audio_asset_id?: string;
       work_item_id?: string;
+      conversation_id?: string;
+      campaign_id?: string;
       idempotencyKey: string;
     }) => {
       if (PREVIEW_MODE) {
@@ -387,6 +420,7 @@ export function useSubmitAgentTurnMutation(
         return {
           agent_turn_id: "55555555-5555-4555-8555-555555555555",
           status: "pending",
+          conversation_id: "88888888-8888-4888-8888-888888888888",
           created_work_item_ids: [
             "11111111-1111-4111-8111-111111111111",
           ],

@@ -42,7 +42,12 @@ async def _register(client, db_session, email: str):
 async def test_mobile_media_library_supports_order_replace_delete_and_private_file(
     client,
     db_session,
+    tmp_path,
+    monkeypatch,
 ):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "IMAGE_STORAGE_DIR", str(tmp_path))
     headers, workspace = await _register(
         client,
         db_session,

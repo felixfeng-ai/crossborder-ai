@@ -294,11 +294,16 @@ async def complete_work_item_from_agent_task(
         return None
 
     succeeded = status == "succeeded"
+    cancelled = status == "cancelled"
     needs_user_input = succeeded and result_needs_user_input(task_result)
     if needs_user_input:
         next_status = "waiting_user"
         next_step = "等待你补充信息"
         next_action = "input"
+    elif cancelled:
+        next_status = "cancelled"
+        next_step = "已取消"
+        next_action = "none"
     else:
         next_status = "succeeded" if succeeded else "failed"
         next_step = "已完成" if succeeded else "处理失败，可重试"
@@ -324,7 +329,9 @@ async def complete_work_item_from_agent_task(
             workspace_id=item.workspace_id,
             work_item_id=item.id,
             event_type=(
-                "work_item.agent_task.needs_input"
+                "work_item.agent_task.cancelled"
+                if cancelled
+                else "work_item.agent_task.needs_input"
                 if needs_user_input
                 else (
                     "work_item.agent_task.succeeded"

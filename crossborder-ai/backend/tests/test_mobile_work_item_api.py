@@ -15,8 +15,10 @@ from app.models.audio_asset import AudioAsset
 from app.models.agent_work import AgentTurn, AgentTurnInput, WorkItem
 from app.models.action_run import ActionRun
 from app.models.agent_task import AgentTask
+from app.models.conversation import Conversation, ConversationMessage
 from app.models.image_asset import ImageAsset
 from app.models.image_generation_task import ImageGenerationTask
+from app.models.marketing_campaign import MarketingCampaign
 from app.models.video_generation_task import VideoGenerationTask
 from app.models.customer_channel import (
     CustomerChannel,
@@ -284,6 +286,217 @@ async def test_agent_turn_creates_durable_work(client, db_session):
 
 
 @pytest.mark.asyncio
+async def test_agent_turn_creates_shared_conversation(client, db_session):
+    """App 的每次 Agent 输入都必须进入与 Web 共用的 Conversation。"""
+
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-shared-conversation@example.com",
+        username="mobile-shared-conversation",
+    )
+    response = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/agent-turns",
+        headers={**headers, "Idempotency-Key": "shared-conversation-1"},
+        json={
+            "input_type": "text",
+            "text": "帮我处理今天快超时的订单",
+        },
+    )
+
+    assert response.status_code == 202
+    conversation_id = response.json()["conversation_id"]
+    assert conversation_id
+
+    conversation = await db_session.get(
+        Conversation,
+        UUID(conversation_id),
+    )
+    assert conversation is not None
+    assert conversation.user_id == workspace.owner_user_id
+    assert conversation.workspace_id == workspace.id
+
+    messages = (
+        await db_session.execute(
+            select(ConversationMessage).where(
+                ConversationMessage.conversation_id == conversation.id,
+            )
+        )
+    ).scalars().all()
+    assert [(message.role, message.content) for message in messages] == [
+        ("user", "帮我处理今天快超时的订单"),
+    ]
+
+    task = (
+        await db_session.execute(
+            select(AgentTask).where(
+                AgentTask.idempotency_key
+                == f"mobile:{response.json()['agent_turn_id']}",
+            )
+        )
+    ).scalar_one()
+    assert json.loads(task.input)["conversation_id"] == conversation_id
+
+    detail = await client.get(
+        f"/api/mobile/v1/workspaces/{workspace.id}"
+        f"/agent-turns/{response.json()['agent_turn_id']}",
+        headers=headers,
+    )
+    assert detail.status_code == 200
+    assert detail.json()["conversation_id"] == conversation_id
+
+
+@pytest.mark.asyncio
+async def test_agent_turn_reuses_conversation_context(client, db_session):
+    """连续 App 指令应复用同一 Conversation，不能每轮另起上下文。"""
+
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-continue-conversation@example.com",
+        username="mobile-continue-conversation",
+    )
+    first = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/agent-turns",
+        headers={**headers, "Idempotency-Key": "continue-conversation-1"},
+        json={"input_type": "text", "text": "先检查店铺异常"},
+    )
+    assert first.status_code == 202
+    conversation_id = first.json()["conversation_id"]
+
+    second = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/agent-turns",
+        headers={**headers, "Idempotency-Key": "continue-conversation-2"},
+        json={
+            "input_type": "text",
+            "text": "把刚才发现的异常整理成待办",
+            "conversation_id": conversation_id,
+        },
+    )
+
+    assert second.status_code == 202
+    assert second.json()["conversation_id"] == conversation_id
+    conversations = (
+        await db_session.execute(
+            select(Conversation).where(
+                Conversation.workspace_id == workspace.id,
+                Conversation.user_id == workspace.owner_user_id,
+            )
+        )
+    ).scalars().all()
+    assert len(conversations) == 1
+    messages = (
+        await db_session.execute(
+            select(ConversationMessage)
+            .where(ConversationMessage.conversation_id == conversations[0].id)
+            .order_by(ConversationMessage.created_at, ConversationMessage.id)
+        )
+    ).scalars().all()
+    assert [message.content for message in messages] == [
+        "先检查店铺异常",
+        "把刚才发现的异常整理成待办",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_agent_turn_passes_campaign_context(client, db_session):
+    """营销指令必须把活动 ID 写入共享对话和宿主任务。"""
+
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-campaign-context@example.com",
+        username="mobile-campaign-context",
+    )
+    campaign_creator = User(
+        email="mobile-campaign-creator@example.com",
+        username="mobile-campaign-creator",
+        password_hash="not-used",
+    )
+    db_session.add(campaign_creator)
+    await db_session.flush()
+    campaign = MarketingCampaign(
+        user_id=campaign_creator.id,
+        workspace_id=workspace.id,
+        title="圣诞转化活动",
+        objective="conversion",
+        platform="tiktok",
+        market="US",
+        language="en",
+        budget_credits=100,
+    )
+    db_session.add(campaign)
+    await db_session.commit()
+
+    response = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/agent-turns",
+        headers={**headers, "Idempotency-Key": "campaign-context-1"},
+        json={
+            "input_type": "text",
+            "text": "生成三条黑五短视频文案",
+            "campaign_id": str(campaign.id),
+        },
+    )
+
+    assert response.status_code == 202
+    conversation = await db_session.get(
+        Conversation,
+        UUID(response.json()["conversation_id"]),
+    )
+    assert conversation.campaign_id == campaign.id
+    assert conversation.workspace == "marketing"
+    task = (
+        await db_session.execute(
+            select(AgentTask).where(
+                AgentTask.idempotency_key
+                == f"mobile:{response.json()['agent_turn_id']}",
+            )
+        )
+    ).scalar_one()
+    task_input = json.loads(task.input)
+    assert task_input["campaign_id"] == str(campaign.id)
+    assert task_input["workspace"] == "marketing"
+    assert task_input["page_context"]["campaign_id"] == str(campaign.id)
+
+
+@pytest.mark.asyncio
+async def test_agent_turn_rejects_foreign_conversation(client, db_session):
+    """不能借用其他用户的对话 ID 把消息写入别人的上下文。"""
+
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-conversation-owner@example.com",
+        username="mobile-conversation-owner",
+    )
+    _other_headers, other_workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-conversation-other@example.com",
+        username="mobile-conversation-other",
+    )
+    foreign = Conversation(
+        user_id=other_workspace.owner_user_id,
+        workspace_id=other_workspace.id,
+        workspace="general",
+    )
+    db_session.add(foreign)
+    await db_session.commit()
+
+    response = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/agent-turns",
+        headers={**headers, "Idempotency-Key": "foreign-conversation-1"},
+        json={
+            "input_type": "text",
+            "text": "读取其他工作区的上下文",
+            "conversation_id": str(foreign.id),
+        },
+    )
+
+    assert response.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_mobile_agent_turn_detail_exposes_progress_and_result(
     client,
     db_session,
@@ -321,7 +534,34 @@ async def test_mobile_agent_turn_detail_exposes_progress_and_result(
         ensure_ascii=False,
     )
     task.result = json.dumps(
-        {"summary": "商品草稿已准备好，等待你确认发布。"},
+        {
+            "summary": "商品草稿已准备好，等待你确认发布。",
+            "steps": [
+                {
+                    "action": "select_products",
+                    "status": "success",
+                    "summary": "宠物饮水机有机会但需验证",
+                    "data": {
+                        "structured": {
+                            "recommendation": {
+                                "top_pick": "无线易拆洗",
+                                "verdict": "有机会但需验证",
+                            },
+                            "data_quality": {
+                                "provider": "justone_api",
+                                "completeness_pct": 82,
+                            },
+                        }
+                    },
+                    "links": [
+                        {
+                            "label": "查看候选方向",
+                            "href": "/app/agent",
+                        }
+                    ],
+                }
+            ],
+        },
         ensure_ascii=False,
     )
     await db_session.commit()
@@ -338,6 +578,11 @@ async def test_mobile_agent_turn_detail_exposes_progress_and_result(
     assert payload["status"] == "succeeded"
     assert payload["result_summary"] == "商品草稿已准备好，等待你确认发布。"
     assert payload["steps"][1]["label"] == "准备 Shopify Listing"
+    assert payload["steps"][2]["action"] == "select_products"
+    assert payload["steps"][2]["data"]["structured"]["recommendation"][
+        "top_pick"
+    ] == "无线易拆洗"
+    assert payload["steps"][2]["links"][0]["label"] == "查看候选方向"
     assert payload["created_work_item_ids"]
 
 
@@ -544,6 +789,53 @@ async def test_mobile_agent_turn_detail_exposes_1688_sources(
     assert step["action"] == "find_1688_sources"
     assert step["structured"]["items"][0]["moq"] == 2
     assert step["structured"]["search_mode"] == "image"
+
+
+@pytest.mark.asyncio
+async def test_mobile_campaign_list_is_workspace_scoped(client, db_session):
+    """App 只能看到当前工作区的营销活动，团队上下文不外泄。"""
+
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-campaign-list@example.com",
+        username="mobile-campaign-list",
+    )
+    _other_headers, other_workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-campaign-list-other@example.com",
+        username="mobile-campaign-list-other",
+    )
+    own = MarketingCampaign(
+        user_id=workspace.owner_user_id,
+        workspace_id=workspace.id,
+        title="美国夏日上新",
+        objective="conversion",
+        platform="tiktok",
+        market="US",
+        language="en",
+    )
+    foreign = MarketingCampaign(
+        user_id=other_workspace.owner_user_id,
+        workspace_id=other_workspace.id,
+        title="其他工作区活动",
+        objective="awareness",
+        platform="facebook",
+        market="UK",
+        language="en",
+    )
+    db_session.add_all([own, foreign])
+    await db_session.commit()
+
+    response = await client.get(
+        f"/api/mobile/v1/workspaces/{workspace.id}/campaigns",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert [item["id"] for item in response.json()] == [str(own.id)]
+    assert response.json()[0]["title"] == "美国夏日上新"
 
 
 @pytest.mark.asyncio

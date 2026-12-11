@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
@@ -18,6 +18,8 @@ import {
   Megaphone,
   TrendingUp,
   BookOpenCheck,
+  Plus,
+  RotateCcw,
   type LucideIcon,
 } from 'lucide-react'
 import { Card } from '@/components/ui/card'
@@ -81,6 +83,8 @@ interface Message {
   content: string
   steps?: AgentStep[]
   actionResults?: AgentStep[]
+  taskId?: string
+  retryInstruction?: string
   timestamp: Date
 }
 
@@ -114,6 +118,7 @@ async function pollTaskStatus(taskId: string): Promise<any> {
     const r = await apiClient.get(`/agent/tasks/${taskId}`)
     const t = r.data
     if (t.status === 'succeeded' || t.status === 'partial') return t
+    if (t.status === 'cancelled') throw new Error('任务已取消')
     if (t.status === 'failed') throw new Error(t.error || '任务执行失败，请重试')
     if (Date.now() >= deadline) throw new Error('任务执行超时，请稍后到对话历史查看结果')
     await new Promise((resolve) => setTimeout(resolve, TASK_POLL_INTERVAL_MS))
@@ -142,6 +147,9 @@ async function streamTaskStatus(
     if (t.status === 'failed') {
       throw new Error(t.error || '任务执行失败，请重试')
     }
+    if (t.status === 'cancelled') {
+      throw new Error(t.error || '任务已取消')
+    }
     return payload
   } catch (err) {
     if (err instanceof TaskTimeoutError) {
@@ -165,6 +173,7 @@ export default function AgentPage({
   forceNewConversation?: boolean
   loadHistory?: boolean
 }) {
+  const queryClient = useQueryClient()
   const workspace = agentWorkspaceCopy(mode)
   const sidecarIntro =
     variant === 'sidecar' && pageContext
@@ -187,6 +196,14 @@ export default function AgentPage({
   const user = useAuthStore((state) => state.user)
   const [searchParams] = useSearchParams()
   const promptFromQuery = searchParams.get('prompt') || ''
+  const autosendFromQuery = searchParams.get('autosend') === '1'
+  const forceNewFromQuery = searchParams.get('new') === '1'
+  const [historyUnlocked, setHistoryUnlocked] = useState(
+    !forceNewFromQuery,
+  )
+  const shouldLoadHistory =
+    loadHistory && !forceNewConversation && historyUnlocked
+  const autoSentRef = useRef(false)
   const [messages, setMessages] = useState<Message[]>([
     {
       role: 'assistant',
@@ -199,6 +216,9 @@ export default function AgentPage({
     useState<AgentConversationSelection>({ scope: '', id: '' })
   const [campaignId, setCampaignId] = useState('')
   const [liveSteps, setLiveSteps] = useState<AgentStep[]>([]) // SSE 实时推进度
+  const [activeTaskId, setActiveTaskId] = useState('')
+  const [taskActionError, setTaskActionError] = useState('')
+  const activeTaskIdRef = useRef('')
   const chatEndRef = useRef<HTMLDivElement>(null)
 
   // 侧栏可能在页面上下文就绪前挂载；尚无用户消息时同步更新引导语。
@@ -228,7 +248,7 @@ export default function AgentPage({
       })
       return r.data.items || []
     },
-    enabled: loadHistory,
+    enabled: shouldLoadHistory,
   })
 
   const conversationScope = agentConversationScope(mode, campaignId)
@@ -306,9 +326,13 @@ export default function AgentPage({
         requestBody,
         { headers: { 'Idempotency-Key': genIdempotencyKey() } },
       )
+      activeTaskIdRef.current = res.data.task_id
+      setActiveTaskId(res.data.task_id)
       return streamTaskStatus(res.data.task_id, setLiveSteps)
     },
     onSuccess: (data) => {
+      setActiveTaskId('')
+      activeTaskIdRef.current = ''
       setLiveSteps([]) // 任务结束，实时步骤已落入消息 actionResults
       if (data.conversation_id) {
         setConversationSelection({
@@ -316,6 +340,10 @@ export default function AgentPage({
           id: data.conversation_id,
         })
       }
+      setHistoryUnlocked(true)
+      void queryClient.invalidateQueries({
+        queryKey: ['agent-conversations'],
+      })
       setMessages((prev) => [
         ...prev,
         {
@@ -326,7 +354,7 @@ export default function AgentPage({
         },
       ])
     },
-    onError: (err: any) => {
+    onError: (err: any, instruction) => {
       setLiveSteps([])
       // 轮询抛出的普通 Error 没有 response；后端 HTTP 错误走 detail，都要兜底
       const detail = toErrorMessage(err, '执行失败，请重试')
@@ -334,25 +362,143 @@ export default function AgentPage({
         ...prev,
         {
           role: 'assistant',
-          content: `❌ ${detail}`,
+          content: detail,
+          taskId: activeTaskIdRef.current,
+          retryInstruction: instruction,
+          timestamp: new Date(),
+        },
+      ])
+      setActiveTaskId('')
+      activeTaskIdRef.current = ''
+    },
+  })
+
+  const cancelMutation = useMutation({
+    mutationFn: async (taskId: string) => {
+      setTaskActionError('')
+      const response = await apiClient.post(`/agent/tasks/${taskId}/cancel`)
+      return response.data
+    },
+    onError: (error) => {
+      setTaskActionError(
+        toErrorMessage(error, '取消任务失败，请稍后重试'),
+      )
+    },
+  })
+
+  // 重试沿用原任务输入和工作项链路，不再伪装成一条新的用户指令。
+  const retryMutation = useMutation({
+    mutationFn: async (taskId: string) => {
+      setTaskActionError('')
+      setLiveSteps([])
+      const response = await apiClient.post(
+        `/agent/tasks/${taskId}/retry`,
+      )
+      const nextTaskId = response.data.task_id as string
+      activeTaskIdRef.current = nextTaskId
+      setActiveTaskId(nextTaskId)
+      return streamTaskStatus(nextTaskId, setLiveSteps)
+    },
+    onSuccess: (data) => {
+      setActiveTaskId('')
+      activeTaskIdRef.current = ''
+      setLiveSteps([])
+      setHistoryUnlocked(true)
+      if (data.conversation_id) {
+        setConversationSelection({
+          scope: conversationScope,
+          id: data.conversation_id,
+        })
+      }
+      void queryClient.invalidateQueries({
+        queryKey: ['agent-conversations'],
+      })
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: data.summary || '已重新处理完成',
+          actionResults: data.steps,
           timestamp: new Date(),
         },
       ])
     },
+    onError: (error) => {
+      setLiveSteps([])
+      setActiveTaskId('')
+      activeTaskIdRef.current = ''
+      setTaskActionError(
+        toErrorMessage(error, '重新执行失败，请稍后重试'),
+      )
+    },
   })
 
-  const handleSend = () => {
-    if (!input.trim() || agentMutation.isPending) return
-    const msg = input.trim()
+  const submitInstruction = (
+    rawInstruction: string,
+    options: { addUserMessage?: boolean } = {},
+  ) => {
+    if (
+      !rawInstruction.trim() ||
+      agentMutation.isPending ||
+      retryMutation.isPending
+    ) {
+      return false
+    }
+    const msg = rawInstruction.trim()
+    setTaskActionError('')
 
-    // 添加用户消息
-    setMessages((prev) => [...prev, { role: 'user', content: msg, timestamp: new Date() }])
+    if (options.addUserMessage !== false) {
+      setMessages((prev) => [
+        ...prev,
+        { role: 'user', content: msg, timestamp: new Date() },
+      ])
+    }
     setLiveSteps([]) // 新一轮任务，清空上一轮实时步骤
     setInput('')
 
     // 执行 Agent
     agentMutation.mutate(msg)
+    return true
   }
+
+  const handleSend = () => {
+    submitInstruction(input)
+  }
+
+  const startNewConversation = () => {
+    setConversationSelection({ scope: conversationScope, id: '' })
+    setLiveSteps([])
+    setActiveTaskId('')
+    activeTaskIdRef.current = ''
+    setTaskActionError('')
+    setMessages([
+      {
+        role: 'assistant',
+        content: workspace.intro,
+        timestamp: new Date(),
+      },
+    ])
+  }
+
+  // 首页快捷分析可携带 autosend=1，直接创建同一套持久 Agent 任务。
+  useEffect(() => {
+    if (
+      !autosendFromQuery ||
+      !promptFromQuery.trim() ||
+      autoSentRef.current ||
+      agentMutation.isPending ||
+      retryMutation.isPending
+    ) {
+      return
+    }
+    autoSentRef.current = true
+    submitInstruction(promptFromQuery)
+  }, [
+    agentMutation.isPending,
+    autosendFromQuery,
+    promptFromQuery,
+    retryMutation.isPending,
+  ])
 
   // 快捷指令点击
   const handleQuickAction = (prompt: string) => {
@@ -486,6 +632,27 @@ export default function AgentPage({
               ))}
             </Card>
           )}
+          {msg.retryInstruction && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-1 h-8"
+              disabled={agentMutation.isPending || retryMutation.isPending}
+              onClick={() => {
+                if (msg.taskId) {
+                  retryMutation.mutate(msg.taskId)
+                  return
+                }
+                submitInstruction(msg.retryInstruction || '', {
+                  addUserMessage: false,
+                })
+              }}
+            >
+              <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+              重新执行
+            </Button>
+          )}
         </div>
       </motion.div>
     )
@@ -516,6 +683,52 @@ export default function AgentPage({
         </div>
       )}
 
+      {shouldLoadHistory && (
+        <div className="flex items-center gap-2 border-b bg-background px-4 py-2">
+          <select
+            value={conversationId}
+            onChange={(event) => {
+              setConversationSelection({
+                scope: conversationScope,
+                id: event.target.value,
+              })
+              setLiveSteps([])
+            }}
+            className="h-8 min-w-0 flex-1 rounded-lg border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring"
+            aria-label="选择 Agent 对话"
+          >
+            <option value="">新对话</option>
+            {(convList || []).map((conversation: {
+              id: string
+              title: string
+            }) => (
+              <option key={conversation.id} value={conversation.id}>
+                {conversation.title || '未命名对话'}
+              </option>
+            ))}
+          </select>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 shrink-0"
+            onClick={startNewConversation}
+          >
+            <Plus className="mr-1.5 h-3.5 w-3.5" />
+            新对话
+          </Button>
+        </div>
+      )}
+
+      {taskActionError && (
+        <p
+          role="alert"
+          className="mx-4 mt-2 border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive"
+        >
+          {taskActionError}
+        </p>
+      )}
+
       {/* ── 聊天消息区 ────────────────────────────────────── */}
       <div className="min-h-0 flex-1 overflow-y-auto space-y-4 px-4 py-4">
         <AnimatePresence>
@@ -523,7 +736,7 @@ export default function AgentPage({
         </AnimatePresence>
 
         {/* 加载中：SSE 实时推进度，无进度时仅显示 spinner */}
-        {agentMutation.isPending && (
+        {(agentMutation.isPending || retryMutation.isPending) && (
           <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -535,6 +748,20 @@ export default function AgentPage({
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   正在分析并执行...
+                  {activeTaskId && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="ml-1 h-7"
+                      disabled={cancelMutation.isPending}
+                      onClick={() =>
+                        cancelMutation.mutate(activeTaskId)
+                      }
+                    >
+                      {cancelMutation.isPending ? '取消中' : '取消'}
+                    </Button>
+                  )}
                 </div>
               </div>
               {liveSteps.length > 0 && (
@@ -576,7 +803,7 @@ export default function AgentPage({
                 variant="outline"
                 size="sm"
                 className="shrink-0 gap-1.5"
-                disabled={agentMutation.isPending}
+                disabled={agentMutation.isPending || retryMutation.isPending}
                 onClick={() => handleQuickAction(action.prompt)}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -597,11 +824,15 @@ export default function AgentPage({
             placeholder={inputPlaceholder}
             aria-label={inputPlaceholder}
             className="flex-1 h-11 rounded-xl border bg-muted px-4 text-sm outline-none focus:border-primary/50 focus:ring-1 focus:ring-primary/20"
-            disabled={agentMutation.isPending}
+            disabled={agentMutation.isPending || retryMutation.isPending}
           />
           <Button
             onClick={handleSend}
-            disabled={!input.trim() || agentMutation.isPending}
+            disabled={
+              !input.trim() ||
+              agentMutation.isPending ||
+              retryMutation.isPending
+            }
             className="h-11 w-11 rounded-xl"
             size="icon"
             aria-label="发送给 AI 决策助手"

@@ -287,9 +287,14 @@ class Settings(BaseSettings):
     AD_LAUNCH_LIVE_PUBLISH_ENABLED: bool = False
 
     # --- Creem.io ---
+    AUTO_PAYMENT_ENABLED: bool = False
     CREEM_API_KEY: Optional[str] = None
     CREEM_WEBHOOK_SECRET: Optional[str] = None
     CREEM_PUBLISHABLE_KEY: Optional[str] = None
+    CREEM_PRODUCT_STANDARD_MONTHLY: Optional[str] = None
+    CREEM_PRODUCT_STANDARD_YEARLY: Optional[str] = None
+    CREEM_PRODUCT_PROFESSIONAL_MONTHLY: Optional[str] = None
+    CREEM_PRODUCT_PROFESSIONAL_YEARLY: Optional[str] = None
 
     # --- Scraping API (1688 etc.) ---
     # 服务商级别配置，对接 Open Claw / Onebound 等数据接口

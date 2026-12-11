@@ -4,7 +4,13 @@ export type FunctionShortcutTarget =
   | { type: "work-item"; workItemId: string }
   | {
       type: "route";
-      href: "/library" | "/plan" | "/activity" | "/account" | "/stores";
+      href:
+        | "/library"
+        | "/plan"
+        | "/activity"
+        | "/account"
+        | "/stores"
+        | "/campaigns";
     }
   | { type: "draft"; text: string };
 
@@ -162,6 +168,13 @@ export function buildFunctionHub(
     "帮我为商品生成一组图片素材",
     input.items,
   );
+  const campaigns: FunctionShortcut = {
+    id: "campaigns",
+    title: "营销活动",
+    detail: "绑定活动后生成文案与视频方案",
+    count: 0,
+    target: { type: "route", href: "/campaigns" },
+  };
 
   const plan: FunctionShortcut = {
     id: "plan",
@@ -205,7 +218,7 @@ export function buildFunctionHub(
       {
         id: "product",
         title: "商品与上架",
-        shortcuts: [listing, inventory, media, assetLibrary],
+        shortcuts: [listing, inventory, media, assetLibrary, campaigns],
       },
       {
         id: "customer",

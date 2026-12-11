@@ -8,6 +8,7 @@ import {
   ImagePlus,
   Images,
   MessageCircle,
+  Megaphone,
   PackagePlus,
   RotateCcw,
   ShoppingBag,
@@ -67,6 +68,8 @@ function ShortcutIcon({ id, size = 18 }: { id: string; size?: number }) {
       return <ImagePlus {...common} />;
     case "asset-library":
       return <Images {...common} />;
+    case "campaigns":
+      return <Megaphone {...common} />;
     case "plan":
       return <CalendarDays {...common} />;
     case "activity":

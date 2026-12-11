@@ -44,6 +44,7 @@ from app.models.image_asset import ImageAsset
 from app.models.agent_work import WorkItem, WorkItemEvent
 from app.models.notification import NotificationOutbox
 from app.models.integration_event import IntegrationEvent
+from app.models.marketing_campaign import MarketingCampaign
 from app.models.platform_connection import PlatformConnection
 from app.models.shopify_channel import ShopifyChannel
 from app.models.image_generation_task import ImageGenerationTask
@@ -96,6 +97,7 @@ from app.schemas.mobile import (
     MediaReferenceAsset,
     MediaRegenerateRequest,
     MediaRegenerateResponse,
+    MarketingCampaignSummary,
     MobileImageAssetResponse,
     MobileMediaSaveResponse,
     MobileVoiceTranscriptionResponse,
@@ -126,6 +128,7 @@ from app.services.audio_storage import get_audio_storage
 from app.services.agent_turns import (
     AgentTurnAssetError,
     AgentTurnConflict,
+    AgentTurnContextError,
     create_agent_turn,
     get_agent_turn_detail,
 )
@@ -2154,6 +2157,41 @@ async def list_commerce_stores(
 
 
 @router.get(
+    "/workspaces/{workspace_id}/campaigns",
+    response_model=list[MarketingCampaignSummary],
+)
+async def list_marketing_campaigns(
+    context: WorkspaceContext = Depends(get_current_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """返回当前工作区营销活动，供 App 在发起 Agent 前绑定真实上下文。"""
+
+    campaigns = (
+        await db.execute(
+            select(MarketingCampaign)
+            .where(MarketingCampaign.workspace_id == context.workspace.id)
+            .order_by(desc(MarketingCampaign.updated_at))
+            .limit(50)
+        )
+    ).scalars().all()
+    return [
+        MarketingCampaignSummary(
+            id=campaign.id,
+            title=campaign.title,
+            objective=campaign.objective,
+            platform=campaign.platform,
+            market=campaign.market,
+            language=campaign.language,
+            status=campaign.status,
+            budget_credits=campaign.budget_credits,
+            spent_credits=campaign.spent_credits,
+            updated_at=campaign.updated_at,
+        )
+        for campaign in campaigns
+    ]
+
+
+@router.get(
     "/workspaces/{workspace_id}/daily-plan",
     response_model=DailyPlanResponse,
 )
@@ -2615,7 +2653,7 @@ async def create_turn(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        turn, _task, work_item = await create_agent_turn(
+        turn, task, work_item = await create_agent_turn(
             db,
             workspace_id=context.workspace.id,
             actor_user_id=context.membership.user_id,
@@ -2626,15 +2664,30 @@ async def create_turn(
             audio_asset_id=payload.audio_asset_id,
             idempotency_key=idempotency_key,
             parent_work_item_id=payload.work_item_id,
+            conversation_id=payload.conversation_id,
+            campaign_id=payload.campaign_id,
+            work_item_id=payload.work_item_id,
         )
     except AgentTurnConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except AgentTurnAssetError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except AgentTurnContextError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    try:
+        task_input = json.loads(task.input or "{}")
+        conversation_id = UUID(str(task_input["conversation_id"]))
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Agent 对话上下文未正确保存",
+        ) from exc
 
     return AgentTurnResponse(
         agent_turn_id=turn.id,
         status=turn.status,
+        conversation_id=conversation_id,
         created_work_item_ids=[work_item.id],
         stream_url=f"/api/mobile/v1/workspaces/{context.workspace.id}/stream",
     )
@@ -2673,45 +2726,20 @@ async def get_turn_detail(
         created_work_item_ids.extend(item.id for item in pending_items)
     steps: list[AgentStepSummary] = []
     result_summary = None
+    conversation_id = None
     if task is not None:
+        try:
+            task_input = json.loads(task.input or "{}")
+            raw_conversation_id = task_input.get("conversation_id")
+            if raw_conversation_id:
+                conversation_id = UUID(str(raw_conversation_id))
+        except (TypeError, ValueError, json.JSONDecodeError):
+            conversation_id = None
         try:
             progress = json.loads(task.progress or "{}")
             raw_steps = progress.get("steps") if isinstance(progress, dict) else []
-            if isinstance(raw_steps, list):
-                for step in raw_steps:
-                    if isinstance(step, dict):
-                        action = str(step.get("action") or "").strip() or None
-                        label = str(
-                            step.get("label")
-                            or AGENT_STEP_LABELS.get(action or "", "")
-                            or action
-                            or ""
-                        ).strip()
-                        if not label:
-                            continue
-                        step_data = step.get("data")
-                        structured = (
-                            step_data.get("structured")
-                            if isinstance(step_data, dict)
-                            and action == "find_1688_sources"
-                            and isinstance(step_data.get("structured"), dict)
-                            else None
-                        )
-                        steps.append(
-                            AgentStepSummary(
-                                label=label,
-                                status=str(step.get("status") or "pending"),
-                                action=action,
-                                duration_ms=(
-                                    int(step["duration_ms"])
-                                    if isinstance(step.get("duration_ms"), (int, float))
-                                    else None
-                                ),
-                                structured=structured,
-                            )
-                        )
         except (TypeError, json.JSONDecodeError):
-            steps = []
+            raw_steps = []
         try:
             task_result = json.loads(task.result or "{}")
             if isinstance(task_result, dict):
@@ -2720,13 +2748,115 @@ async def get_turn_detail(
                     if task_result.get("summary")
                     else None
                 )
+            else:
+                task_result = {}
         except (TypeError, json.JSONDecodeError):
             result_summary = None
+            task_result = {}
+
+        result_steps = task_result.get("steps")
+        if not isinstance(result_steps, list):
+            result_steps = []
+        if not isinstance(raw_steps, list):
+            raw_steps = []
+
+        # 结果步骤完整时以最终 steps 为准；早期任务只有进度标签时再合并结果步骤。
+        source_steps = (
+            result_steps
+            if len(result_steps) >= len(raw_steps)
+            else [*raw_steps, *result_steps]
+        )
+        raw_step_by_key = {
+            (
+                str(step.get("action") or "").strip()
+                or None,
+                str(step.get("label") or "").strip(),
+                str(step.get("status") or "pending"),
+            ): step
+            for step in raw_steps
+            if isinstance(step, dict)
+        }
+        seen_steps: set[str] = set()
+        for step in source_steps:
+            if not isinstance(step, dict):
+                continue
+            action = str(step.get("action") or "").strip() or None
+            label = str(
+                step.get("label")
+                or AGENT_STEP_LABELS.get(action or "", "")
+                or action
+                or "Agent 执行"
+            ).strip()
+            key = f"{action or ''}|{label}|{step.get('status') or ''}"
+            if key in seen_steps:
+                continue
+            seen_steps.add(key)
+            raw_step = raw_step_by_key.get(
+                (
+                    action,
+                    str(step.get("label") or "").strip(),
+                    str(step.get("status") or "pending"),
+                ),
+                {},
+            )
+            data = step.get("data") or raw_step.get("data")
+            links = step.get("links")
+            structured = (
+                data.get("structured")
+                if isinstance(data, dict)
+                and action == "find_1688_sources"
+                and isinstance(data.get("structured"), dict)
+                else None
+            )
+            steps.append(
+                AgentStepSummary(
+                    label=label[:160],
+                    status=str(step.get("status") or "pending"),
+                    action=action,
+                    duration_ms=(
+                        int(step.get("duration_ms", raw_step.get("duration_ms")))
+                        if isinstance(
+                            step.get("duration_ms", raw_step.get("duration_ms")),
+                            (int, float),
+                        )
+                        else None
+                    ),
+                    structured=structured,
+                    summary=(
+                        str(
+                            step.get(
+                                "summary",
+                                raw_step.get("summary"),
+                            )
+                        )[:500]
+                        if step.get(
+                            "summary",
+                            raw_step.get("summary"),
+                        ) is not None
+                        else None
+                    ),
+                    error=(
+                        str(step.get("error"))[:500]
+                        if step.get("error") is not None
+                        else None
+                    ),
+                    data=data if isinstance(data, dict) else {},
+                    links=[
+                        {
+                            "label": str(item.get("label") or "查看")[:80],
+                            "href": str(item.get("href") or "")[:1000],
+                        }
+                        for item in (links or [])
+                        if isinstance(item, dict) and item.get("href")
+                    ][:8],
+                )
+            )
     return AgentTurnDetailResponse(
         agent_turn_id=turn.id,
         status=turn.status,
         input_type=turn.input_type,
         text=turn.text,
+        conversation_id=conversation_id,
         task_status=task.status if task else None,
         result_summary=result_summary,
         error=task.error if task else None,

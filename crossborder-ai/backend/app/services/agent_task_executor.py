@@ -38,6 +38,20 @@ from app.services.ai.agent_orchestrator import AgentOrchestrator
 logger = logging.getLogger("veyaship")
 
 
+class AgentTaskCancelled(RuntimeError):
+    """执行器观察到用户取消请求。"""
+
+
+async def _raise_if_cancel_requested(db, task_id) -> None:
+    """在步骤边界读取数据库状态，支持跨 worker 协作式取消。"""
+
+    status = await db.scalar(
+        select(AgentTask.status).where(AgentTask.id == task_id)
+    )
+    if status == "cancel_requested":
+        raise AgentTaskCancelled("用户已取消任务")
+
+
 def build_campaign_context(campaign, product=None) -> str:
     """构造注入 Agent 的营销活动事实，避免模型自行猜测活动信息。"""
     try:
@@ -197,6 +211,7 @@ async def execute_agent_task(task_id) -> None:
             async def on_step(steps: list[dict]) -> None:
                 task.progress = json.dumps({"steps": steps}, ensure_ascii=False)
                 await db.commit()
+                await _raise_if_cancel_requested(db, task.id)
 
             campaign = None
             product = None
@@ -206,7 +221,6 @@ async def execute_agent_task(task_id) -> None:
                     await db.execute(
                         select(MarketingCampaign).where(
                             MarketingCampaign.id == UUID(str(campaign_id)),
-                            MarketingCampaign.user_id == task.user_id,
                             (
                                 MarketingCampaign.workspace_id == workspace_id
                                 if original_task_workspace_id is not None
@@ -224,7 +238,6 @@ async def execute_agent_task(task_id) -> None:
                         await db.execute(
                             select(Product).where(
                                 Product.id == campaign.product_id,
-                                Product.user_id == task.user_id,
                                 (
                                     Product.workspace_id == workspace_id
                                     if original_task_workspace_id is not None
@@ -336,6 +349,7 @@ async def execute_agent_task(task_id) -> None:
                         ),
                     )
 
+            await _raise_if_cancel_requested(db, task.id)
             pending_items = await create_work_items_from_agent_result(
                 db,
                 workspace_id=workspace_id,
@@ -460,6 +474,19 @@ async def execute_agent_task(task_id) -> None:
                 )
             await db.commit()
             logger.info("Agent 任务 %s 执行成功（%s）", task.id, task.task_type)
+        except AgentTaskCancelled:
+            task.status = "cancelled"
+            task.error = "用户已取消任务"
+            task.finished_at = datetime.now(timezone.utc)
+            await complete_work_item_from_agent_task(
+                db,
+                agent_task_id=task.id,
+                status="cancelled",
+                summary="Agent 任务已取消",
+                error=None,
+            )
+            await db.commit()
+            logger.info("Agent 任务 %s 已按用户请求取消", task.id)
         except Exception as e:
             task.status = "failed"
             task.error = str(e)[:500]

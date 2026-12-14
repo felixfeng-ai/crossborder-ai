@@ -129,8 +129,31 @@ echo "当前数据库 revision："
 # 生产历史目录可能存在未跟踪迁移文件，显式升级当前正式 head，
 # 避免残留分支让 `upgrade head` 因多 head 中止。
 ./venv/bin/alembic upgrade 087_marketing_profit
-# 历史服务器可能存在多条 version 记录；迁移已成功后显式收敛为唯一正式版本。
-./venv/bin/alembic stamp 087_marketing_profit
+# 历史服务器可能存在多条 version 记录；迁移已成功后用事务收敛为唯一正式版本。
+./venv/bin/python - <<'PY'
+import asyncio
+
+import asyncpg
+
+from app.core.config import settings
+
+
+async def normalize_version() -> None:
+    dsn = settings.DB_URL.replace("postgresql+asyncpg://", "postgresql://", 1)
+    connection = await asyncpg.connect(dsn)
+    try:
+        async with connection.transaction():
+            await connection.execute("DELETE FROM alembic_version")
+            await connection.execute(
+                "INSERT INTO alembic_version(version_num) VALUES($1)",
+                "087_marketing_profit",
+            )
+    finally:
+        await connection.close()
+
+
+asyncio.run(normalize_version())
+PY
 ./venv/bin/alembic current
 echo "[4/6] 数据库迁移已到 head"
 

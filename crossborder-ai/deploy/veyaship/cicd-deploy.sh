@@ -129,6 +129,8 @@ echo "当前数据库 revision："
 # 生产历史目录可能存在未跟踪迁移文件，显式升级当前正式 head，
 # 避免残留分支让 `upgrade head` 因多 head 中止。
 ./venv/bin/alembic upgrade 087_marketing_profit
+# 历史服务器可能存在多条 version 记录；迁移已成功后显式收敛为唯一正式版本。
+./venv/bin/alembic stamp 087_marketing_profit
 ./venv/bin/alembic current
 echo "[4/6] 数据库迁移已到 head"
 

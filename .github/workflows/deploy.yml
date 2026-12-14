@@ -4,6 +4,11 @@
     push:
       branches: [main]
     workflow_dispatch:
+      inputs:
+        skip_sync:
+          description: "使用服务器现有代码，跳过 git fetch"
+          type: boolean
+          default: true
 
   jobs:
     deploy:
@@ -23,7 +28,7 @@
             GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
             GOOGLE_OAUTH_REDIRECT_URI: ${{ secrets.GOOGLE_OAUTH_REDIRECT_URI }}
             GOOGLE_ADS_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_CUSTOMER_ID }}
-            VEYASHIP_SKIP_SYNC: "0"
+            VEYASHIP_SKIP_SYNC: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_sync && '1' || '0' }}
           with:
             host: ${{ secrets.VEYASHIP_HOST }}
             username: root

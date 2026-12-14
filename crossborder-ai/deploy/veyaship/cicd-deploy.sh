@@ -10,6 +10,13 @@ ENV_FILE="$PROJECT_DIR/.env"
 
 echo "===== VeyaShip 部署开始 $(date '+%F %T') ====="
 
+deployment_error() {
+  local exit_code=$?
+  echo "::error::VeyaShip deploy failed at line ${BASH_LINENO[0]}: ${BASH_COMMAND} (exit ${exit_code})"
+  exit "${exit_code}"
+}
+trap deployment_error ERR
+
 # 生产密钥只在服务器生成并落盘，不进入仓库或 Actions 日志。
 ensure_env_value() {
   local key="$1"

@@ -113,4 +113,13 @@
               else
                 echo "未配置 MINIMAX_API_KEY Secret；可稍后通过管理员服务商配置页填写"
               fi
+              set +e
               bash "$PROJECT_DIR/deploy/veyaship/cicd-deploy.sh"
+              DEPLOY_EXIT=$?
+              set -e
+              if [ "$DEPLOY_EXIT" -ne 0 ]; then
+                echo "::error::VeyaShip deployment failed with exit code ${DEPLOY_EXIT}"
+                systemctl --no-pager --full status veyaship-backend.service || true
+                journalctl -u veyaship-backend.service -n 200 --no-pager || true
+                exit "$DEPLOY_EXIT"
+              fi

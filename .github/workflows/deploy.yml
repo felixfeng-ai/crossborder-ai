@@ -19,6 +19,27 @@
         - name: Checkout repository
           uses: actions/checkout@v4
 
+        - name: Create deployment archive
+          run: |
+            tar --exclude='crossborder-ai/.git' \
+                --exclude='crossborder-ai/frontend/node_modules' \
+                --exclude='crossborder-ai/frontend/dist' \
+                --exclude='crossborder-ai/backend/storage' \
+                --exclude='crossborder-ai/backend/.pytest_runtime*' \
+                -czf deploy-artifact.tgz crossborder-ai
+            test -s deploy-artifact.tgz
+
+        - name: Upload deployment archive
+          uses: appleboy/scp-action@v0.1.7
+          timeout-minutes: 5
+          with:
+            host: ${{ secrets.VEYASHIP_HOST }}
+            username: root
+            key: ${{ secrets.VEYASHIP_SSH_KEY }}
+            source: "deploy-artifact.tgz"
+            target: "/tmp/veyaship-deploy"
+            overwrite: true
+
         - name: SSH 执行服务器部署脚本
           uses: appleboy/ssh-action@v1.2.0
           env:
@@ -28,7 +49,7 @@
             GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
             GOOGLE_OAUTH_REDIRECT_URI: ${{ secrets.GOOGLE_OAUTH_REDIRECT_URI }}
             GOOGLE_ADS_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_CUSTOMER_ID }}
-            VEYASHIP_SKIP_SYNC: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_sync && '1' || '0' }}
+            VEYASHIP_SKIP_SYNC: "1"
           with:
             host: ${{ secrets.VEYASHIP_HOST }}
             username: root
@@ -44,6 +65,13 @@
               PROJECT_DIR=$(dirname "$COMPOSE_FILE")
               ENV_FILE="$PROJECT_DIR/.env"
               echo "生产项目目录：$PROJECT_DIR"
+              ARCHIVE="/tmp/veyaship-deploy/deploy-artifact.tgz"
+              if [ ! -s "$ARCHIVE" ]; then
+                echo "未找到 Actions 上传的部署压缩包"
+                exit 1
+              fi
+              tar -xzf "$ARCHIVE" -C /opt/veyaship --no-same-owner
+              echo "部署压缩包已解压到 /opt/veyaship"
               touch "$ENV_FILE"
               if [ -z "${JUSTONE_API_TOKEN:-}" ]; then
                 echo "缺少 JUSTONE_API_TOKEN Secret，终止部署"

@@ -194,14 +194,26 @@ async def get_db() -> AsyncSession:
 def get_expected_migration_head(
     migrations_dir: Path | None = None,
 ) -> str:
-    """读取当前代码要求的唯一 Alembic head。"""
+    """读取仓库声明的正式 Alembic head，避免服务器残留文件制造多 head。"""
 
     directory = migrations_dir or (
         Path(__file__).resolve().parents[2] / "migrations"
     )
     try:
+        manifest = directory / "EXPECTED_HEAD"
+        if manifest.is_file():
+            revision = manifest.read_text(encoding="utf-8").strip()
+            if revision:
+                scripts = ScriptDirectory(str(directory))
+                if scripts.get_revision(revision) is None:
+                    raise SchemaMigrationError(
+                        f"EXPECTED_HEAD 指向不存在的迁移：{revision}"
+                    )
+                return revision
         head = ScriptDirectory(str(directory)).get_current_head()
     except Exception as exc:
+        if isinstance(exc, SchemaMigrationError):
+            raise
         raise SchemaMigrationError(
             f"无法读取 Alembic head：{directory}"
         ) from exc

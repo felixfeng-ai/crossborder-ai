@@ -83,6 +83,14 @@ else
   done
 fi
 
+MODEL_PATH="$PROJECT_DIR/backend/storage/rembg/models/u2netp/u2netp.onnx"
+if [ ! -s "$MODEL_PATH" ]; then
+  mkdir -p "$(dirname "$MODEL_PATH")"
+  curl --fail --location --retry 5 --retry-delay 2 --connect-timeout 20 --max-time 180 \
+    -o "$MODEL_PATH" \
+    https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
+fi
+
 cd "$PROJECT_DIR/backend"
 ./venv/bin/pip install -q -r requirements.txt
 echo "[2/6] 后端依赖就绪"

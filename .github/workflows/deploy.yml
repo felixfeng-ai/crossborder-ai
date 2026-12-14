@@ -14,25 +14,6 @@
         - name: Checkout repository
           uses: actions/checkout@v4
 
-        - name: Prepare background removal model
-          shell: bash
-          run: |
-            mkdir -p crossborder-ai/backend/storage/rembg/models/u2netp
-            curl --fail --location --retry 5 --retry-delay 2 --connect-timeout 20 --max-time 180 \
-              -o crossborder-ai/backend/storage/rembg/models/u2netp/u2netp.onnx \
-              https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx
-            test -s crossborder-ai/backend/storage/rembg/models/u2netp/u2netp.onnx
-
-        - name: Upload application code
-          uses: appleboy/scp-action@v0.1.7
-          with:
-            host: ${{ secrets.VEYASHIP_HOST }}
-            username: root
-            key: ${{ secrets.VEYASHIP_SSH_KEY }}
-            source: "crossborder-ai"
-            target: "/opt/veyaship"
-            overwrite: true
-
         - name: SSH 执行服务器部署脚本
           uses: appleboy/ssh-action@v1.2.0
           env:
@@ -42,7 +23,7 @@
             GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
             GOOGLE_OAUTH_REDIRECT_URI: ${{ secrets.GOOGLE_OAUTH_REDIRECT_URI }}
             GOOGLE_ADS_CUSTOMER_ID: ${{ secrets.GOOGLE_ADS_CUSTOMER_ID }}
-            VEYASHIP_SKIP_SYNC: "1"
+            VEYASHIP_SKIP_SYNC: "0"
           with:
             host: ${{ secrets.VEYASHIP_HOST }}
             username: root

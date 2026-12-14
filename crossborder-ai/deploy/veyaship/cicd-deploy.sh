@@ -122,7 +122,13 @@ if ! printf '%s\n' "$CURRENT_OUTPUT" | grep -Eq '[0-9]{3}_'; then
     ./venv/bin/alembic stamp 021_marketing_video_projects
   fi
 fi
-./venv/bin/alembic upgrade head
+echo "当前 Alembic heads："
+./venv/bin/alembic heads
+echo "当前数据库 revision："
+./venv/bin/alembic current || true
+# 生产历史目录可能存在未跟踪迁移文件，显式升级当前正式 head，
+# 避免残留分支让 `upgrade head` 因多 head 中止。
+./venv/bin/alembic upgrade 087_marketing_profit
 ./venv/bin/alembic current
 echo "[4/6] 数据库迁移已到 head"
 

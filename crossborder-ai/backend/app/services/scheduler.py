@@ -88,6 +88,22 @@ class SchedulerService:
             replace_existing=True,
         )
 
+        # 每小时增量拉取最近两天的 YouTube/Google Ads 日级事实。
+        self.scheduler.add_job(
+            self._sync_all_youtube_ad_metrics_locked,
+            IntervalTrigger(hours=1),
+            id="youtube_ads_metrics_sync",
+            replace_existing=True,
+        )
+
+        # 每 30 分钟重算最近利润日事实，吸收退款、汇率和广告修正。
+        self.scheduler.add_job(
+            self._materialize_marketing_profit_locked,
+            IntervalTrigger(minutes=30),
+            id="marketing_profit_materialize",
+            replace_existing=True,
+        )
+
         # Every 5 seconds: 分发 Agent 异步任务（任务队列核心）
         # 在跨进程锁内抢占 pending 任务，锁外并发执行，多 worker 不重复消费
         self.scheduler.add_job(
@@ -537,6 +553,88 @@ class SchedulerService:
                 "[Scheduler] Shopify 自动同步完成："
                 f"{result['channels_succeeded']}/{result['channels_scanned']} 成功，"
                 f"{result['campaign_performance_updates']} 个活动更新"
+            )
+
+    async def _sync_all_youtube_ad_metrics_locked(self):
+        """多 worker 下只执行一份 YouTube 广告报表增量同步。"""
+
+        await self._run_with_lock(
+            "youtube_ads_metrics_sync",
+            self._sync_all_youtube_ad_metrics,
+        )
+
+    async def _sync_all_youtube_ad_metrics(self):
+        """同步所有启用广告账户，单账户失败不影响其他卖家。"""
+
+        from app.services.youtube_ads_reporting import (
+            sync_all_youtube_ad_metrics,
+        )
+
+        async with async_session_factory() as db:
+            result = await sync_all_youtube_ad_metrics(db, days=2)
+            print(
+                "[Scheduler] YouTube 广告同步完成："
+                f"{result['connections_succeeded']}/"
+                f"{result['connections_scanned']} 成功，"
+                f"{result['facts_upserted']} 条事实"
+            )
+
+    async def _materialize_marketing_profit_locked(self):
+        """多 worker 下只执行一份利润日事实物化。"""
+
+        await self._run_with_lock(
+            "marketing_profit_materialize",
+            self._materialize_marketing_profit,
+        )
+
+    async def _materialize_marketing_profit(self):
+        """重算最近七天所有存在广告或订单事实的工作区。"""
+
+        from app.models.marketing_profit import (
+            MarketingAdMetricDailyFact,
+            MarketingCommerceOrderFact,
+        )
+        from app.services.marketing_profit_materialization import (
+            materialize_marketing_profit_facts,
+        )
+
+        end_date = datetime.now(timezone.utc).date()
+        start_date = end_date - timedelta(days=6)
+        async with async_session_factory() as db:
+            ad_workspaces = (
+                await db.execute(
+                    select(MarketingAdMetricDailyFact.workspace_id)
+                    .where(
+                        MarketingAdMetricDailyFact.report_date >= start_date,
+                        MarketingAdMetricDailyFact.report_date <= end_date,
+                    )
+                    .distinct()
+                )
+            ).scalars().all()
+            order_workspaces = (
+                await db.execute(
+                    select(MarketingCommerceOrderFact.workspace_id)
+                    .where(
+                        MarketingCommerceOrderFact.report_date >= start_date,
+                        MarketingCommerceOrderFact.report_date <= end_date,
+                    )
+                    .distinct()
+                )
+            ).scalars().all()
+            workspace_ids = set(ad_workspaces) | set(order_workspaces)
+            upserted = 0
+            for workspace_id in workspace_ids:
+                result = await materialize_marketing_profit_facts(
+                    db,
+                    workspace_id=workspace_id,
+                    from_date=start_date,
+                    to_date=end_date,
+                )
+                upserted += int(result["upserted"])
+            await db.commit()
+            print(
+                "[Scheduler] 营销利润物化完成："
+                f"{len(workspace_ids)} 个工作区，{upserted} 条日事实"
             )
 
     async def _run_store_checks(self):

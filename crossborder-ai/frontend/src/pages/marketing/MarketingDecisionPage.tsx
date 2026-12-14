@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   BarChart3,
+  CalendarRange,
   CheckCircle2,
   CircleAlert,
   Loader2,
@@ -16,12 +17,18 @@ import {
 import apiClient from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { MarketingProfitControls } from '@/components/marketing/MarketingProfitControls'
 import {
   dataHealthLabel,
   decisionActionLabel,
   decisionSeverityLabel,
   formatMarketingMetric,
 } from '@/lib/marketing/decisions'
+import {
+  defaultProfitDateRange,
+  formatProfitMetric,
+  profitQualityLabel,
+} from '@/lib/marketing/profit'
 import { toErrorMessage } from '@/utils/errorMessage'
 import { cn } from '@/utils/cn'
 
@@ -90,6 +97,47 @@ interface ReportingSettings {
   minimum_sample_impressions: number
 }
 
+interface ProfitCampaign {
+  campaign_id: string | null
+  creative_id: string
+  title: string
+  spend: number
+  net_revenue: number
+  contribution_profit: number | null
+  roas: number
+  roi: number | null
+  data_quality: string
+  order_count: number
+}
+
+interface ProfitOverview {
+  period: {
+    from: string
+    to: string
+    timezone: string
+  }
+  base_currency: string
+  totals: {
+    spend: number
+    net_revenue: number
+    contribution_profit: number | null
+    contribution_margin_pct: number | null
+    roas: number
+    roi: number | null
+    order_count: number
+  }
+  data_quality: {
+    status: string
+    attribution_coverage_pct: number
+    missing_cost_order_count: number
+    missing_fx_ad_fact_count: number
+    warnings: string[]
+  }
+  by_campaign: ProfitCampaign[]
+  by_creative: ProfitCampaign[]
+  formula_version: string
+}
+
 const CHANNEL_LABELS: Record<string, string> = {
   meta: 'Meta',
   youtube: 'YouTube',
@@ -133,6 +181,7 @@ export default function MarketingDecisionPage() {
   const queryClient = useQueryClient()
   const [actionError, setActionError] = useState('')
   const [actionMessage, setActionMessage] = useState('')
+  const [profitRange, setProfitRange] = useState(defaultProfitDateRange)
 
   const overviewQuery = useQuery<MarketingOverview>({
     queryKey: ['marketing-decision-overview'],
@@ -159,6 +208,61 @@ export default function MarketingDecisionPage() {
       const response = await apiClient.get('/marketing/settings')
       return response.data
     },
+  })
+
+  const profitQuery = useQuery<ProfitOverview>({
+    queryKey: ['marketing-profit-overview', profitRange.from, profitRange.to],
+    queryFn: async () => {
+      const response = await apiClient.get('/marketing/profit/overview', {
+        params: profitRange,
+      })
+      return response.data
+    },
+  })
+
+  const profitDecisionsQuery = useQuery<{
+    total: number
+    items: MarketingDecision[]
+  }>({
+    queryKey: [
+      'marketing-profit-decisions',
+      profitRange.from,
+      profitRange.to,
+    ],
+    queryFn: async () => {
+      const response = await apiClient.get('/marketing/profit/decisions', {
+        params: profitRange,
+      })
+      return response.data
+    },
+  })
+
+  const profitDecisionRefreshMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiClient.post(
+        '/marketing/profit/decisions/refresh',
+        profitRange,
+      )
+      return response.data as {
+        created: number
+        updated: number
+        expired: number
+      }
+    },
+    onMutate: () => {
+      setActionError('')
+      setActionMessage('')
+    },
+    onSuccess: (data) => {
+      setActionMessage(
+        `利润建议已刷新，新增 ${data.created} 条，更新 ${data.updated} 条。`,
+      )
+      queryClient.invalidateQueries({
+        queryKey: ['marketing-profit-decisions'],
+      })
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '利润建议刷新失败')),
   })
 
   const refreshMutation = useMutation({
@@ -222,6 +326,7 @@ export default function MarketingDecisionPage() {
   const resolvedCount = decisions.length - pendingDecisions.length
   const HealthIcon = healthIcon(overview?.data_health.status || 'empty')
   const settings = settingsQuery.data
+  const profit = profitQuery.data
 
   return (
     <div className="space-y-5">
@@ -253,6 +358,171 @@ export default function MarketingDecisionPage() {
           {actionMessage}
         </div>
       )}
+
+       <section className="border border-border bg-[var(--factory-panel)]">
+         <div className="flex min-h-[56px] flex-wrap items-center justify-between gap-3 border-b border-border px-4">
+           <div>
+             <div className="flex flex-wrap items-center gap-2">
+               <h2 className="text-sm font-semibold">投放经营结果</h2>
+               <Badge
+                 variant={
+                   profit?.data_quality.status === 'ready' ? 'success' : 'warning'
+                 }
+               >
+                 {profitQualityLabel(profit?.data_quality.status || 'empty')}
+               </Badge>
+             </div>
+             <p className="mt-1 text-xs text-muted-foreground">
+               贡献利润已扣除商品、履约、平台、支付和退款；缺失成本不会当作 0。
+             </p>
+           </div>
+           <div className="flex items-center gap-2">
+             <CalendarRange className="h-4 w-4 text-muted-foreground" />
+             <input
+               type="date"
+               value={profitRange.from}
+               onChange={(event) =>
+                 setProfitRange((current) => ({
+                   ...current,
+                   from: event.target.value,
+                 }))
+               }
+               className="h-9 border border-border bg-background px-2 text-xs"
+               aria-label="利润开始日期"
+             />
+             <span className="text-xs text-muted-foreground">至</span>
+             <input
+               type="date"
+               value={profitRange.to}
+               onChange={(event) =>
+                 setProfitRange((current) => ({
+                   ...current,
+                   to: event.target.value,
+                 }))
+               }
+               className="h-9 border border-border bg-background px-2 text-xs"
+               aria-label="利润结束日期"
+             />
+           </div>
+         </div>
+
+         {profitQuery.isLoading ? (
+           <div className="grid min-h-32 place-items-center">
+             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+           </div>
+         ) : (
+           <>
+             <div className="grid grid-cols-2 divide-x divide-y divide-border lg:grid-cols-4 lg:divide-y-0">
+               {[
+                 [
+                   '广告花费',
+                   formatProfitMetric(
+                     profit?.totals.spend,
+                     profit?.base_currency || 'USD',
+                   ),
+                 ],
+                 [
+                   '店铺净收入',
+                   formatProfitMetric(
+                     profit?.totals.net_revenue,
+                     profit?.base_currency || 'USD',
+                   ),
+                 ],
+                 [
+                   '贡献利润',
+                   formatProfitMetric(
+                     profit?.totals.contribution_profit,
+                     profit?.base_currency || 'USD',
+                   ),
+                 ],
+                 [
+                   '投放 ROI',
+                   profit?.totals.roi == null
+                     ? '待补全'
+                     : `${(profit.totals.roi * 100).toFixed(2)}%`,
+                 ],
+               ].map(([label, value]) => (
+                 <div key={label} className="px-4 py-3">
+                   <p className="text-[11px] text-muted-foreground">{label}</p>
+                   <p className="metric-number mt-1 text-xl font-medium">{value}</p>
+                 </div>
+               ))}
+             </div>
+
+             <div className="grid gap-0 border-t border-border lg:grid-cols-[minmax(0,1fr)_280px] lg:divide-x lg:divide-border">
+               <div className="min-w-0">
+                 <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5">
+                   <p className="text-xs font-medium">活动贡献</p>
+                   <p className="text-[11px] text-muted-foreground">
+                     ROAS {profit?.totals.roas?.toFixed(2) || '0.00'}× · {profit?.totals.order_count || 0} 个订单
+                   </p>
+                 </div>
+                 {profit?.by_campaign.length ? (
+                   <div className="divide-y divide-border">
+                     {profit.by_campaign.slice(0, 6).map((item) => (
+                       <div
+                         key={item.campaign_id || item.creative_id}
+                         className="grid grid-cols-[minmax(0,1fr)_repeat(2,minmax(82px,auto))] items-center gap-3 px-4 py-3"
+                       >
+                         <div className="min-w-0">
+                           <p className="truncate text-sm font-medium">{item.title}</p>
+                           <p className="mt-0.5 text-[11px] text-muted-foreground">
+                             花费 {formatProfitMetric(item.spend, profit.base_currency)} · 净收入{' '}
+                             {formatProfitMetric(item.net_revenue, profit.base_currency)}
+                           </p>
+                         </div>
+                         <div className="text-right">
+                           <p className="text-[11px] text-muted-foreground">贡献利润</p>
+                           <p className="metric-number text-sm">
+                             {formatProfitMetric(
+                               item.contribution_profit,
+                               profit.base_currency,
+                             )}
+                           </p>
+                         </div>
+                         <div className="text-right">
+                           <p className="text-[11px] text-muted-foreground">ROI</p>
+                           <p className="metric-number text-sm">
+                             {item.roi == null ? '待补全' : `${(item.roi * 100).toFixed(2)}%`}
+                           </p>
+                         </div>
+                       </div>
+                     ))}
+                   </div>
+                 ) : (
+                   <div className="px-4 py-6 text-xs text-muted-foreground">
+                     当前日期范围没有可判断的广告花费和已归因订单。
+                   </div>
+                 )}
+               </div>
+               <div className="space-y-3 p-4 text-xs">
+                 <div className="flex items-center justify-between gap-3">
+                   <span className="text-muted-foreground">归因覆盖</span>
+                   <span className="metric-number">
+                     {profit?.data_quality.attribution_coverage_pct || 0}%
+                   </span>
+                 </div>
+                 <div className="flex items-center justify-between gap-3">
+                   <span className="text-muted-foreground">缺失成本订单</span>
+                   <span className="metric-number">
+                     {profit?.data_quality.missing_cost_order_count || 0}
+                   </span>
+                 </div>
+                 <div className="flex items-center justify-between gap-3">
+                   <span className="text-muted-foreground">缺失汇率广告</span>
+                   <span className="metric-number">
+                     {profit?.data_quality.missing_fx_ad_fact_count || 0}
+                   </span>
+                 </div>
+                 <p className="border-t border-border pt-3 leading-5 text-muted-foreground">
+                   {profit?.data_quality.warnings[0] ||
+                     `公式 ${profit?.formula_version || 'profit-v1'}，金额按 ${profit?.base_currency || 'USD'} 审计。`}
+                 </p>
+               </div>
+             </div>
+           </>
+         )}
+       </section>
 
       <section className="flex flex-wrap items-start gap-3 border border-border bg-[var(--factory-panel)] px-4 py-3">
         <HealthIcon className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--factory-accent)]" />
@@ -445,6 +715,64 @@ export default function MarketingDecisionPage() {
         </div>
 
         <aside className="space-y-5">
+           <section className="border border-border bg-[var(--factory-panel)]">
+             <div className="flex min-h-[52px] items-center justify-between gap-3 border-b border-border px-4">
+               <div>
+                 <h2 className="text-sm font-semibold">利润建议</h2>
+                 <p className="mt-0.5 text-[11px] text-muted-foreground">
+                   仅基于完整贡献利润
+                 </p>
+               </div>
+               <Button
+                 size="sm"
+                 variant="outline"
+                 className="min-h-9"
+                 onClick={() => profitDecisionRefreshMutation.mutate()}
+                 disabled={profitDecisionRefreshMutation.isPending}
+               >
+                 <RefreshCw
+                   className={cn(
+                     'mr-1.5 h-4 w-4',
+                     profitDecisionRefreshMutation.isPending && 'animate-spin',
+                   )}
+                 />
+                 刷新
+               </Button>
+             </div>
+             {profitDecisionsQuery.data?.items.filter(
+               (item) => item.status === 'pending',
+             ).length ? (
+               <div className="divide-y divide-border">
+                 {profitDecisionsQuery.data.items
+                   .filter((item) => item.status === 'pending')
+                   .slice(0, 4)
+                   .map((item) => (
+                     <div key={item.id} className="px-4 py-3">
+                       <div className="flex items-start justify-between gap-3">
+                         <p className="text-xs font-medium">{item.title}</p>
+                         <Badge variant={severityVariant(item.severity)}>
+                           {item.decision_type === 'profit_pause'
+                             ? '建议暂停'
+                             : '建议放量'}
+                         </Badge>
+                       </div>
+                       <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+                         {item.reason}
+                       </p>
+                     </div>
+                   ))}
+               </div>
+             ) : (
+               <p className="px-4 py-5 text-xs text-muted-foreground">
+                 当前没有完整利润触发的暂停或放量建议。
+               </p>
+             )}
+           </section>
+           <MarketingProfitControls
+             from={profitRange.from}
+             to={profitRange.to}
+             baseCurrency={profit?.base_currency || settings?.base_currency || 'USD'}
+           />
           <section className="border border-border bg-[var(--factory-panel)]">
             <div className="flex min-h-[52px] items-center gap-2 border-b border-border px-4">
               <ShieldAlert className="h-4 w-4 text-[color:var(--factory-accent)]" />

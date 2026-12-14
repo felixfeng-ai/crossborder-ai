@@ -88,6 +88,15 @@ from app.models.feature_usage import FeatureUsageCounter  # noqa: F401
 from app.models.credit_purchase import CreditPurchase  # noqa: F401
 from app.models.plan_upgrade import PlanUpgradeRequest  # noqa: F401
 from app.models.voc import VocAnalysis  # noqa: F401
+from app.models.marketing_profit import (  # noqa: F401
+    MarketingAdMetricDailyFact,
+    MarketingAttributionTouch,
+    MarketingCommerceOrderFact,
+    MarketingFxRate,
+    MarketingProductCostSnapshot,
+    MarketingProfitDailyFact,
+    MarketingProfitSettings,
+)
 
 target_metadata = Base.metadata
 

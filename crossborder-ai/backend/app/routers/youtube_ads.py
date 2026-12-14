@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import secrets
 import uuid
-from datetime import timedelta
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -22,6 +23,8 @@ from app.core.database import get_db
 from app.dependencies import WorkspaceContext, get_current_user, get_web_workspace
 from app.models.ad_launch import AdLaunchDraft
 from app.models.marketing_video import MarketingVideoProject
+from app.models.marketing_analytics import MarketingReportingSettings
+from app.models.marketing_profit import MarketingFxRate
 from app.models.platform_connection import PlatformConnection
 from app.models.user import User
 from app.services.marketing_video_executor import _video_path
@@ -46,6 +49,11 @@ from app.services.youtube_ads import (
     token_needs_refresh,
     upload_youtube_video,
 )
+from app.services.youtube_ads_reporting import (
+    fetch_google_ads_daily_metrics,
+    upsert_youtube_ad_metric_rows,
+)
+from app.services.marketing_attribution_service import create_tracking_link
 
 
 router = APIRouter(prefix="/ad-launches/youtube", tags=["YouTube 广告"])
@@ -61,6 +69,12 @@ class YouTubeUploadRequest(BaseModel):
 class YouTubeDraftBuildRequest(BaseModel):
     draft_id: str
     mode: Literal["validate", "paused"] = "validate"
+
+
+class YouTubeMetricSyncRequest(BaseModel):
+    start_date: date
+    end_date: date
+    currency: str = Field(default="USD", min_length=3, max_length=10)
 
 
 class YouTubeConnectionSelectRequest(BaseModel):
@@ -202,6 +216,23 @@ def _configured_customer_id(connection: PlatformConnection) -> str:
     return ""
 
 
+def _selected_account_currency(
+    connection: PlatformConnection,
+    fallback: str = "USD",
+) -> str:
+    """读取当前 Google Ads 账户币种，避免混用其他账户设置。"""
+
+    try:
+        metadata = json.loads(connection.metadata_json or "{}")
+    except (TypeError, ValueError, json.JSONDecodeError):
+        metadata = {}
+    selected = str(metadata.get("selected_customer_id") or "")
+    for item in metadata.get("ads_accounts") or []:
+        if str(item.get("id") or "") == selected:
+            return str(item.get("currency_code") or fallback).upper()
+    return fallback.upper()
+
+
 def _connection_payload(connection: PlatformConnection | None) -> dict:
     """序列化连接状态和候选资源，永不返回 Token。"""
 
@@ -319,10 +350,14 @@ async def _owned_draft(
     user: User,
     context: WorkspaceContext,
 ) -> AdLaunchDraft:
+    try:
+        draft_uuid = uuid.UUID(str(draft_id))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail="投放草稿不存在") from exc
     record = (
         await db.execute(
             select(AdLaunchDraft).where(
-                AdLaunchDraft.id == draft_id,
+                AdLaunchDraft.id == draft_uuid,
                 AdLaunchDraft.user_id == user.id,
                 workspace_access_filter(AdLaunchDraft, context),
             )
@@ -753,13 +788,33 @@ async def youtube_build(
             if not customer_ids:
                 raise YouTubeAdsError("当前 Google 账号没有可访问的 Google Ads 账户")
             customer_id = customer_ids[0]
+        attribution = (
+            await db.execute(
+                select(MarketingReportingSettings).where(
+                    MarketingReportingSettings.workspace_id
+                    == context.workspace.id
+                )
+            )
+        ).scalar_one_or_none()
+        tracking = await create_tracking_link(
+            db,
+            user=current_user,
+            workspace_id=context.workspace.id,
+            launch=draft,
+            destination_url=(
+                settings.GOOGLE_ADS_FINAL_URL or settings.APP_URL
+            ),
+            attribution_window_days=(
+                attribution.attribution_window_days if attribution else 7
+            ),
+        )
         operations = build_demand_gen_operations(
             customer_id=customer_id,
             title=draft.title,
             daily_budget=float(draft.daily_budget),
             duration_days=int(draft.duration_days),
             video_id=video_id,
-            final_url=settings.GOOGLE_ADS_FINAL_URL or settings.APP_URL,
+            final_url=tracking["tracking_url"],
             business_name=settings.GOOGLE_ADS_BUSINESS_NAME,
             audience=_draft_audience(draft),
             language=draft.language,
@@ -782,6 +837,8 @@ async def youtube_build(
         draft.external_campaign_id = resource_ids["campaign_id"] or None
         draft.external_ad_group_id = resource_ids["ad_group_id"] or None
         draft.status = "paused_ready"
+        draft.provider_status = "PAUSED"
+        draft.status_synced_at = datetime.now(timezone.utc)
     draft.error = None
     await db.commit()
     return {
@@ -794,4 +851,83 @@ async def youtube_build(
         "operations_count": len(operations),
         "idempotent_replay": False,
         "response": response,
+    }
+
+
+@router.post("/sync-metrics")
+async def youtube_sync_metrics(
+    payload: YouTubeMetricSyncRequest,
+    current_user: User = Depends(get_current_user),
+    context: WorkspaceContext = Depends(get_web_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """拉取 Google Ads 日级报表并幂等写入利润闭环事实。"""
+
+    if payload.end_date < payload.start_date:
+        raise HTTPException(status_code=400, detail="结束日期不能早于开始日期")
+    if (payload.end_date - payload.start_date).days + 1 > 366:
+        raise HTTPException(status_code=400, detail="单次同步不能超过 366 天")
+    connection = await _active_connection(db, current_user.id)
+    if connection is None:
+        raise HTTPException(status_code=400, detail="请先连接 YouTube 广告账号")
+    customer_id = _configured_customer_id(connection)
+    if not customer_id:
+        raise HTTPException(status_code=400, detail="缺少 Google Ads Customer ID")
+    access_token = await _valid_access_token(db, connection)
+    reporting = (
+        await db.execute(
+            select(MarketingReportingSettings).where(
+                MarketingReportingSettings.workspace_id == context.workspace.id
+            )
+        )
+    ).scalar_one_or_none()
+    base_currency = (reporting.base_currency if reporting else "USD").upper()
+    currency = (payload.currency or _selected_account_currency(connection)).upper()
+    if currency == base_currency:
+        exchange_rate = Decimal("1")
+    else:
+        fx = (
+            await db.execute(
+                select(MarketingFxRate)
+                .where(
+                    MarketingFxRate.workspace_id == context.workspace.id,
+                    MarketingFxRate.source_currency == currency,
+                    MarketingFxRate.target_currency == base_currency,
+                    MarketingFxRate.rate_date <= payload.end_date,
+                )
+                .order_by(
+                    MarketingFxRate.rate_date.desc(),
+                    MarketingFxRate.created_at.desc(),
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        exchange_rate = fx.rate if fx is not None else Decimal("0")
+    try:
+        rows = await fetch_google_ads_daily_metrics(
+            access_token=access_token,
+            customer_id=customer_id,
+            start_date=payload.start_date,
+            end_date=payload.end_date,
+            currency=currency,
+        )
+    except YouTubeAdsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    result = await upsert_youtube_ad_metric_rows(
+        db,
+        user=current_user,
+        workspace_id=context.workspace.id,
+        rows=rows,
+        base_currency=base_currency,
+        exchange_rate=exchange_rate,
+    )
+    await db.commit()
+    return {
+        **result,
+        "customer_id": customer_id,
+        "currency": currency,
+        "base_currency": base_currency,
+        "exchange_rate": float(exchange_rate),
+        "start_date": payload.start_date.isoformat(),
+        "end_date": payload.end_date.isoformat(),
     }

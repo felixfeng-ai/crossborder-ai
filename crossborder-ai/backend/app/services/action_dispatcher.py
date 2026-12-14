@@ -50,6 +50,7 @@ from app.services.amazon_listing_media_adapter import (
 from app.services.amazon_listing_asset_media_adapter import (
     AmazonListingAssetMediaAdapter,
 )
+from app.services.youtube_ad_action_adapter import YouTubeAdActionAdapter
 
 
 async def resolve_action_adapter(
@@ -83,6 +84,9 @@ async def resolve_action_adapter(
         "temu.listings.submit",
         "temu.inventory.update",
         "temu.pricing.submit",
+        "ads.campaign.pause",
+        "ads.campaign.resume",
+        "ads.campaign.budget.update",
     }:
         return None
 
@@ -94,6 +98,16 @@ async def resolve_action_adapter(
         user_id = workspace.owner_user_id
     if run.action_id == "listings.publish":
         return ShopifyPublishActionAdapter(db, user_id=user_id)
+    if run.action_id in {
+        "ads.campaign.pause",
+        "ads.campaign.resume",
+        "ads.campaign.budget.update",
+    }:
+        return YouTubeAdActionAdapter(
+            db,
+            user_id=user_id,
+            workspace_id=run.workspace_id,
+        )
     if run.action_id == "orders.fulfill":
         return ShopifyFulfillmentActionAdapter(db, user_id=user_id)
     if run.action_id == "refunds.create":

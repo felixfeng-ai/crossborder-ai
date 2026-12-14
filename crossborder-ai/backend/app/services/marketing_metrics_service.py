@@ -114,6 +114,9 @@ async def refresh_marketing_facts(
         await db.execute(
             select(MarketingPerformanceSnapshot).where(
                 workspace_access_filter(MarketingPerformanceSnapshot, context),
+                # Shopify 订单已进入利润事实层，旧的 30 天累计快照
+                # 不能再伪装成日事实重复累加。
+                MarketingPerformanceSnapshot.source != "shopify_orders",
             )
         )
     ).scalars().all()

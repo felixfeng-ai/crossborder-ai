@@ -138,6 +138,11 @@ def _serialize_draft(record: AdLaunchDraft) -> dict:
             if record.creative_video_project_id
             else None
         ),
+        "marketing_campaign_id": (
+            str(record.marketing_campaign_id)
+            if record.marketing_campaign_id
+            else None
+        ),
         "market": record.market,
         "language": record.language,
         "daily_budget": daily_budget,
@@ -237,6 +242,7 @@ async def create_ad_launch_draft(
         return _serialize_draft(existing)
 
     creative_id: uuid.UUID | None = None
+    marketing_campaign_id: uuid.UUID | None = None
     if payload.creative_video_project_id:
         try:
             creative_id = uuid.UUID(payload.creative_video_project_id)
@@ -254,6 +260,7 @@ async def create_ad_launch_draft(
         ).scalar_one_or_none()
         if creative is None:
             raise HTTPException(status_code=404, detail="视频不存在或尚未生成完成")
+        marketing_campaign_id = creative.campaign_id
 
     confirmation = {
         "budget_confirmed": True,
@@ -271,6 +278,7 @@ async def create_ad_launch_draft(
         title=payload.title.strip(),
         objective=payload.objective.strip(),
         creative_video_project_id=creative_id,
+        marketing_campaign_id=marketing_campaign_id,
         market=payload.market.strip().upper(),
         language=payload.language.strip(),
         daily_budget=payload.daily_budget,

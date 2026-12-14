@@ -50,6 +50,15 @@ from app.models.marketing_analytics import (
     MarketingPerformanceDailyFact,
     MarketingReportingSettings,
 )
+from app.models.marketing_profit import (
+    MarketingAdMetricDailyFact,
+    MarketingAttributionTouch,
+    MarketingCommerceOrderFact,
+    MarketingFxRate,
+    MarketingProductCostSnapshot,
+    MarketingProfitSettings,
+    MarketingProfitDailyFact,
+)
 from app.models.data_retention import DataRetentionRun
 from app.models.shopify_compliance_event import ShopifyComplianceEvent
 from app.models.credit_transaction import CreditTransaction
@@ -150,6 +159,13 @@ __all__ = [
     "AdLaunchDraft",
     "MarketValidationExperiment",
     "MarketingPerformanceDailyFact",
+    "MarketingAdMetricDailyFact",
+    "MarketingAttributionTouch",
+    "MarketingCommerceOrderFact",
+    "MarketingFxRate",
+    "MarketingProductCostSnapshot",
+    "MarketingProfitSettings",
+    "MarketingProfitDailyFact",
     "MarketingDecisionRecommendation",
     "MarketingReportingSettings",
     "MarketingCampaignPublication",

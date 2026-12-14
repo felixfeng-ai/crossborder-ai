@@ -52,7 +52,9 @@ logs/
 
 # Testing
 .pytest_cache/
-backend/.pytest_runtime/
+backend/.pytest_runtime*/
+backend/.t1/
+backend/.pt*/
 backend/.tmp/
 .coverage
 coverage/

@@ -84,6 +84,9 @@ def build_action_preview(
             "refunds.create": "即将发起退款",
             "messages.reply": "即将发送客户回复",
             "reviews.reply": "即将发布评价回复",
+            "ads.campaign.pause": "即将暂停广告",
+            "ads.campaign.resume": "即将恢复广告",
+            "ads.campaign.budget.update": "即将修改广告预算",
         }
         return _base_preview(
             run,
@@ -121,6 +124,48 @@ def build_action_preview(
                 ActionPreviewField(
                     label="通知买家",
                     value="是" if data.get("notify_customer", True) else "否",
+                ),
+            ],
+            warning=high_risk_warning,
+        )
+
+    if run.action_id in {"ads.campaign.pause", "ads.campaign.resume"}:
+        return _base_preview(
+            run,
+            title=(
+                "即将暂停广告"
+                if run.action_id.endswith("pause")
+                else "即将恢复广告"
+            ),
+            description="确认后写入 Google Ads，并回读 Campaign 最终状态。",
+            fields=[
+                ActionPreviewField(
+                    label="投放草稿",
+                    value=run.target_id,
+                    emphasis=True,
+                ),
+            ],
+            warning=high_risk_warning,
+        )
+
+    if run.action_id == "ads.campaign.budget.update":
+        return _base_preview(
+            run,
+            title="即将修改日预算",
+            description="确认后写入 Google Ads，并回读真实预算金额。",
+            fields=[
+                ActionPreviewField(
+                    label="投放草稿",
+                    value=run.target_id,
+                    emphasis=True,
+                ),
+                ActionPreviewField(
+                    label="新日预算",
+                    value=_string(data.get("daily_budget"), "未填写"),
+                ),
+                ActionPreviewField(
+                    label="预算上限",
+                    value=_string(data.get("max_daily_budget"), "未填写"),
                 ),
             ],
             warning=high_risk_warning,

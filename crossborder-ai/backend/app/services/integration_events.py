@@ -4,16 +4,26 @@ import base64
 import hashlib
 import hmac
 import json
-from datetime import datetime, timedelta, timezone
+import uuid
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.integration_event import IntegrationEvent, IntegrationLease
+from app.models.shopify_channel import ShopifyChannel
+from app.models.user import User
 from app.models.workspace import Workspace
 from app.services.agent_signals import (
     ingest_agent_signal,
     resolve_latest_signal_by_fingerprint,
+)
+from app.services.shopify_profit_sync import (
+    fetch_shopify_order_by_id,
+    upsert_shopify_order_facts,
+)
+from app.services.marketing_profit_materialization import (
+    materialize_marketing_profit_facts,
 )
 
 
@@ -207,8 +217,10 @@ async def process_pending_integration_events(
         event.attempts += 1
         try:
             payload = _event_payload(event)
-            if event.provider != "shopify" or not event.event_type.startswith(
-                "orders/"
+            is_order_event = event.event_type.startswith("orders/")
+            is_refund_event = event.event_type.startswith("refunds/")
+            if event.provider != "shopify" or not (
+                is_order_event or is_refund_event
             ):
                 event.status = "ignored"
                 event.processed_at = datetime.now(timezone.utc)
@@ -216,17 +228,66 @@ async def process_pending_integration_events(
                 continue
             order = payload.get("order")
             if not isinstance(order, dict):
-                order = payload
+                order = payload if is_order_event else None
             workspace = await db.get(Workspace, event.workspace_id)
             if workspace is None:
                 raise ValueError("workspace_missing")
             order_id = str(
-                order.get("id")
+                (
+                    order.get("id")
+                    if isinstance(order, dict)
+                    else payload.get("order_id")
+                )
                 or event.external_resource_id
                 or ""
             ).strip()
             if not order_id:
                 raise ValueError("order_id_missing")
+            channel = None
+            try:
+                channel = await db.get(
+                    ShopifyChannel,
+                    uuid.UUID(str(event.channel_id)),
+                )
+            except (TypeError, ValueError):
+                channel = None
+            if is_refund_event:
+                if channel is None:
+                    raise ValueError("shopify_channel_missing")
+                order = await fetch_shopify_order_by_id(
+                    channel=channel,
+                    order_id=order_id,
+                )
+                if order is None:
+                    raise ValueError("shopify_order_not_found")
+            if channel is not None and isinstance(order, dict):
+                owner = await db.get(User, channel.user_id)
+                if owner is not None:
+                    await upsert_shopify_order_facts(
+                        db,
+                        user=owner,
+                        channel=channel,
+                        orders=[order],
+                    )
+                    try:
+                        report_date = date.fromisoformat(
+                            str(order.get("created_at") or "")[:10]
+                        )
+                    except ValueError:
+                        report_date = datetime.now(timezone.utc).date()
+                    await materialize_marketing_profit_facts(
+                        db,
+                        workspace_id=event.workspace_id,
+                        from_date=report_date,
+                        to_date=report_date,
+                    )
+            if is_refund_event:
+                event.status = "normalized"
+                event.processed_at = datetime.now(timezone.utc)
+                event.error_code = None
+                event.available_at = None
+                normalized += 1
+                continue
             fingerprint = (
                 f"shopify-order:{event.channel_id}:{order_id}:unfulfilled"
             )

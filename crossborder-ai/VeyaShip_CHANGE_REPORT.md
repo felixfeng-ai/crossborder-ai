@@ -2,6 +2,120 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.8.0 - 2026-12-14
+
+### 交付主题
+
+营销利润生产闭环第二阶段：Shopify 点击归因、订单与退款即时利润、
+利润日事实物化、数据新鲜度、利润建议和 App 经营摘要。
+
+### 业务变化
+
+- 新增 Shopify Theme App Extension，把广告落地页的 `veya_click_id`
+  本地保存 7 天并写入 Cart Attributes，最终进入订单 Note Attributes。
+- Shopify `orders/paid`、`orders/updated` 事件会即时更新订单利润事实，
+  不再只依赖每 6 小时全量同步。
+- `refunds/create` 事件会按订单 ID 读取真实订单并更新退款、净收入和利润。
+- 利润日事实新增自动物化和手动重建，最近 7 天每 30 分钟自动重算。
+- 广告事实超过 6 小时未更新时返回 `stale`，并显示最近广告同步与订单更新时间。
+- 新增活动级利润建议：完整数据下负贡献利润建议暂停，高 ROI 且正贡献利润建议放量。
+- 利润建议重复刷新保持幂等，不覆盖已接受或已拒绝历史。
+- 新增 App 经营摘要接口，只返回一条结论、首要问题和最多两个动作。
+- Web 营销决策页新增“利润建议”和“重建日事实”入口。
+
+### 技术与数据
+
+- `IntegrationEvent` Worker 现在把订单和退款事件直接接入订单利润事实层。
+- Shopify 订单读取新增单订单 API，退款事件无需等待后续全量同步。
+- 新增 `materialize_marketing_profit_facts`，按活动、投放、创意、日期和
+  基准币幂等生成利润日事实。
+- 调度器新增 `marketing_profit_materialize`，与其他节点使用跨进程锁隔离。
+- `MarketingProfitDailyFact` 的利润和 ROI 字段支持 `null`，不完整数据
+  不再写入虚假零利润。
+- 新增利润决策服务，仅处理 `data_quality=complete` 的活动。
+- 新增 `/marketing/profit/materialize`、`/decisions/refresh`、
+  `/decisions` 和 `/app-summary` 接口。
+- Shopify Theme Extension 不读取客户邮箱、电话、地址或支付信息。
+
+### 验证
+
+- TDD 第二阶段专项：`8 passed`。
+- 新增与既有营销利润组合覆盖率：`82%`。
+- 后端全量：`1261 passed, 4 skipped`。
+- 前端全量：`81 files / 268 tests passed`。
+- 前端 TypeScript 类型检查：通过。
+- Vite 生产构建：通过。
+- Alembic 空库升级到 `087_marketing_profit`：通过。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- Shopify Theme App Extension 仍需在真实开发店铺安装并完成一次真实下单验收。
+- Shopify Payments 实际 payout、手续费和 chargeback 的自动对账尚未接入，
+  当前费用仍以配置费率作为估算依据。
+- Google Ads 真实暂停、恢复和预算修改仍需生产广告账户验收。
+- Meta、TikTok、Amazon Ads 尚未接入同一自动报表与利润适配器。
+- `npm run lint` 仍因仓库未安装 `eslint` 无法执行。
+
+## v1.7.0 - 2026-12-13
+
+### 交付主题
+
+营销投放利润闭环：把视频广告、店铺订单、退款、成本、汇率、归因和
+受控广告动作连接成可审计的贡献利润链路。
+
+### 业务变化
+
+- 营销决策页新增“投放经营结果”，按日期范围展示广告花费、店铺净收入、
+  贡献利润、ROAS、贡献利润 ROI、归因覆盖率和数据完整度。
+- 利润未知时显示“待补全”，不再把缺失成本或汇率显示成零利润。
+- 支持按活动与创意查看贡献利润，可定位拖累利润的素材。
+- 新增利润口径配置，可设置平台费率、支付费率、固定费、履约成本、
+  汇率和 SKU 成本版本。
+- Shopify 订单自动进入利润事实层，同一店铺订单重复同步只更新原记录。
+- YouTube/Google Ads 支持手动和每小时自动拉取日级报表，并同步视频观看
+  与四分段完播指标。
+- 广告最终 URL 使用第一方 `veya_click_id` 跳转，点击后记录触点和透传参数，
+  Shopify 订单可按点击标识完成唯一主归因。
+- 营销 Agent 新增真实利润查询工具，只能解释确定性结果，不能自行猜测 ROI。
+- 新增暂停、恢复、修改日预算三个受控广告动作，执行前必须预检和确认，
+  执行后必须回读 Google Ads 状态。
+
+### 技术与数据
+
+- 新增广告事实、订单利润、点击归因、汇率、SKU 成本、利润设置和日级利润
+  事实表，迁移版本为 `087_marketing_profit`。
+- 金额使用 `Numeric/Decimal` 保存，区分原币、基准币、汇率和来源。
+- 广告平台收入仅作为诊断字段；贡献利润以交易平台订单和退款为收入事实。
+- 贡献利润公式固定为 `profit-v1`：净收入减去商品、头程、包装、履约、
+  平台费、支付费和其他变动成本，再减广告花费。
+- 旧 `shopify_orders` 累计快照不再进入营销日事实刷新，避免 30 天窗口
+  被重复累加。
+- `AdLaunchDraft` 新增营销活动关联、平台状态、版本和状态同步时间。
+- 广告动作复用 `ActionRun` 的预检、确认、执行、回读和幂等机制。
+- 调度器新增 `youtube_ads_metrics_sync`，每小时同步最近两天并隔离账户失败。
+- 修复 Windows 长路径导致的 App 图片和语音私有存储写入失败。
+
+### 验证
+
+- TDD 新增营销利润、订单同步、广告报表、归因、Agent、广告动作专项：
+  `28 passed`。
+- 新增逻辑层覆盖率：`82%`。
+- 后端全量：`1252 passed, 4 skipped`。
+- Windows 长临时目录下的公共图片用例已用短 basetemp 单独复跑通过。
+- Alembic 从空 SQLite 数据库升级到 `087_marketing_profit`：通过。
+- 前端全量：`80 files / 267 tests passed`。
+- 前端 TypeScript 类型检查：通过。
+- Vite 生产构建：通过。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 仓库 `npm run lint` 失败，原因是开发依赖未安装 `eslint`，不是本次代码报错。
+- 真实 Google Ads 报表拉取、暂停、恢复和预算修改仍需生产广告账户验收。
+- Meta、TikTok、Amazon Ads 尚未接入同一自动报表适配器。
+- 当前 ROI 是已归因广告贡献利润 ROI；因果增量 ROI 仍需对照组或 holdout。
+
 # Web 发布记录
 
 ## v1.4.14 - 2026-12-11

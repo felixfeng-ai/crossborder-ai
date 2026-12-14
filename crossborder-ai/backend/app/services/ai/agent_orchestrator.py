@@ -168,6 +168,7 @@ PARALLEL_SAFE_TOOLS = frozenset({
     "analyze_category",
     "analyze_product_decision",
     "find_1688_sources",
+    "get_marketing_profit_summary",
 })
 
 # 营销工作区默认只开放营销资产和内容能力，避免模型把营销任务误解为选品任务。
@@ -179,6 +180,7 @@ MARKETING_ALLOWED_TOOLS = frozenset({
     "create_marketing_campaign_plan",
     "create_marketing_video_plan",
     "generate_marketing_copy",
+    "get_marketing_profit_summary",
     "analyze_facebook_creative_trends",
     "screen_ip_risk",
     "search_platform_policies",
@@ -871,6 +873,31 @@ class AgentOrchestrator:
                         },
                     },
                     "required": ["platforms"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_marketing_profit_summary",
+                "description": (
+                    "读取指定日期范围内已归因订单、广告花费、退款、成本、"
+                    "汇率和贡献利润。必须使用该工具的确定性结果回答 ROI，"
+                    "不能在成本或汇率缺失时自行估算。"
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "from": {
+                            "type": "string",
+                            "description": "开始日期，格式 YYYY-MM-DD",
+                        },
+                        "to": {
+                            "type": "string",
+                            "description": "结束日期，格式 YYYY-MM-DD",
+                        },
+                    },
+                    "required": ["from", "to"],
                 },
             },
         },
@@ -2219,6 +2246,7 @@ class AgentOrchestrator:
 - 用户要求营销方案、活动方案或投放方案 → 用 create_marketing_campaign_plan
 - 用户提到营销视频想法、分镜或方案 → 用 create_marketing_video_plan
 - 用户提到广告文案、TikTok/Amazon/Shopify 文案或 A/B 测试 → 用 generate_marketing_copy
+- 用户询问投放利润、ROI、ROAS、退款或哪条创意赚钱 → 用 get_marketing_profit_summary
 - 用户提到 Facebook/Meta 热门视频、爆款创意、竞品帖子或创意趋势 → 用 analyze_facebook_creative_trends
 - 用户提到素材、最近图片/视频 → 用 list_materials
 - 用户提到同步 Shopify 销量/库存 → 用 sync_shopify_operations
@@ -2316,6 +2344,10 @@ class AgentOrchestrator:
 18. generate_marketing_copy — 生成多平台 A/B 文案资产
    参数: {"platforms": ["tiktok", "amazon", "shopify"], "language": "en", "instructions": "..."}
    注意: 必须在已选择营销活动时使用
+
+18aa. get_marketing_profit_summary — 读取真实广告花费、已归因订单和贡献利润
+   参数: {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}
+   注意: 只能解释确定性结果；利润为 null 时必须说明成本或汇率缺失，禁止自行估算 ROI
 
 18b. analyze_facebook_creative_trends — 分析 Facebook 公开创意趋势
    参数: {"keyword": "可选搜索词", "window_days": 14, "max_posts": 20}
@@ -2438,6 +2470,8 @@ class AgentOrchestrator:
                 return await self._do_create_marketing_video_plan(params)
             elif action == "generate_marketing_copy":
                 return await self._do_generate_marketing_copy(params)
+            elif action == "get_marketing_profit_summary":
+                return await self._do_get_marketing_profit_summary(params)
             elif action == "analyze_facebook_creative_trends":
                 return await self._do_analyze_facebook_creative_trends(params)
             elif action == "compliance_check":
@@ -3283,6 +3317,80 @@ class AgentOrchestrator:
                 f"已生成 {len(assets)} 条多平台 A/B 文案，"
                 "可在活动文案素材板查看和编辑"
             ),
+        }
+
+    async def _do_get_marketing_profit_summary(self, params: dict) -> dict:
+        """读取确定性利润事实，禁止模型自行计算 ROI。"""
+
+        from datetime import date
+
+        from app.dependencies import WorkspaceContext
+        from app.models.workspace import Workspace, WorkspaceMember
+        from app.services.marketing_profit_service import build_profit_overview
+
+        if self.workspace_id is None:
+            return {
+                "action": "get_marketing_profit_summary",
+                "status": "failed",
+                "error": "当前会话缺少工作区上下文",
+            }
+        try:
+            from_date = date.fromisoformat(str(params.get("from") or ""))
+            to_date = date.fromisoformat(str(params.get("to") or ""))
+        except ValueError:
+            return {
+                "action": "get_marketing_profit_summary",
+                "status": "failed",
+                "error": "请提供有效的开始和结束日期",
+            }
+        if to_date < from_date or (to_date - from_date).days + 1 > 366:
+            return {
+                "action": "get_marketing_profit_summary",
+                "status": "failed",
+                "error": "利润查询日期范围无效",
+            }
+        workspace = await self.db.get(Workspace, self.workspace_id)
+        membership = (
+            await self.db.execute(
+                select(WorkspaceMember).where(
+                    WorkspaceMember.workspace_id == self.workspace_id,
+                    WorkspaceMember.user_id == self.user.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if workspace is None or membership is None:
+            return {
+                "action": "get_marketing_profit_summary",
+                "status": "failed",
+                "error": "当前用户无权访问该工作区利润",
+            }
+        data = await build_profit_overview(
+            self.db,
+            context=WorkspaceContext(
+                workspace=workspace,
+                membership=membership,
+                explicit=True,
+            ),
+            from_date=from_date,
+            to_date=to_date,
+        )
+        profit = data["totals"]["contribution_profit"]
+        summary = (
+            "当前利润数据不完整，需先补齐成本或汇率"
+            if profit is None
+            else (
+                f"广告花费 {data['totals']['spend']:.2f} {data['base_currency']}，"
+                f"贡献利润 {profit:.2f} {data['base_currency']}，"
+                f"ROI {data['totals']['roi'] * 100:.2f}%。"
+                if data["totals"]["roi"] is not None
+                else "当前没有广告花费，无法计算 ROI。"
+            )
+        )
+        return {
+            "action": "get_marketing_profit_summary",
+            "status": "success",
+            "data": data,
+            "summary": summary,
         }
 
     async def _get_amazon_market_analysis(self, keyword: str) -> dict[str, Any]:

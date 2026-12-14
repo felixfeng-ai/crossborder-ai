@@ -23,6 +23,7 @@ from app.services.automation_settings import (
     automation_enabled_for_user,
     record_task_state,
 )
+from app.services.shopify_profit_sync import upsert_shopify_order_facts
 from app.services.workspaces import ensure_personal_workspace
 
 
@@ -200,14 +201,24 @@ async def sync_shopify_operations(
                     {
                         "limit": 250,
                         "page_info": page_info,
-                        "fields": "id,created_at,line_items,financial_status,cancelled_at,currency",
+                        "fields": (
+                            "id,created_at,line_items,financial_status,cancelled_at,"
+                            "currency,note_attributes,refunds,total_discounts,"
+                            "total_tax,total_shipping_price_set,current_total_price,"
+                            "landing_site"
+                        ),
                     }
                     if page_info
                     else {
                         "status": "any",
                         "limit": 250,
                         "created_at_min": created_at_min,
-                        "fields": "id,created_at,line_items,financial_status,cancelled_at,currency",
+                        "fields": (
+                            "id,created_at,line_items,financial_status,cancelled_at,"
+                            "currency,note_attributes,refunds,total_discounts,"
+                            "total_tax,total_shipping_price_set,current_total_price,"
+                            "landing_site"
+                        ),
                     }
                 )
                 orders_response = await client.get(
@@ -249,6 +260,12 @@ async def sync_shopify_operations(
         raise ShopifyOperationsSyncError("Shopify 运营数据同步请求失败") from exc
 
     sales_by_sku = aggregate_order_sales(orders, days=safe_days)
+    profit_result = await upsert_shopify_order_facts(
+        db,
+        user=user,
+        channel=channel,
+        orders=orders,
+    )
     stock_by_sku = extract_stock_by_sku(products)
     sync_skus = set(sales_by_sku) | set(stock_by_sku)
     variants = (
@@ -337,6 +354,8 @@ async def sync_shopify_operations(
         "sales_rate_updates": sales_rate_updates,
         "stock_updates": stock_updates,
         "campaign_performance_updates": len(campaign_metrics),
+        "profit_order_facts": int(profit_result["upserted"]),
+        "profit_order_incomplete": int(profit_result["incomplete"]),
         "unmatched_skus": unmatched[:100],
         "synced_at": datetime.now(timezone.utc).isoformat(),
     }

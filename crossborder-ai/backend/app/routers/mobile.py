@@ -244,10 +244,11 @@ def _mobile_asset_path(storage_key: str) -> Path:
 def _mobile_jpeg_path(source: Path) -> Path:
     """为 Android 生成可内联显示的 JPEG 缓存，兼容 WebP 解码差异。"""
 
-    target = source.with_name(f"{source.stem}.mobile.jpg")
+    cache_name = hashlib.sha256(str(source).encode("utf-8")).hexdigest()[:16]
+    target = source.with_name(f"{cache_name}.mobile.jpg")
     if target.is_file() and target.stat().st_mtime >= source.stat().st_mtime:
         return target
-    temp = target.with_name(f"{target.name}.{uuid.uuid4().hex}.tmp")
+    temp = target.with_name(f"{cache_name}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         with PILImage.open(source) as image:
             if "A" in image.getbands():
@@ -905,10 +906,8 @@ async def upload_mobile_image_asset(
     normalized, width, height = await _normalize_mobile_image(file)
 
     asset_id = uuid.uuid4()
-    storage_key = (
-        f"mobile/{context.workspace.id}/"
-        f"{context.membership.user_id}/{asset_id}.webp"
-    )
+    # 资源 UUID 全局唯一，扁平对象键可避免 Windows 长路径且仍由数据库校验租户归属。
+    storage_key = f"mobile/{asset_id.hex}.webp"
     target = _mobile_asset_path(storage_key)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(normalized)
@@ -1115,10 +1114,7 @@ async def replace_mobile_image_asset(
     if asset is None:
         raise HTTPException(status_code=404, detail="素材不存在")
     normalized, width, height = await _normalize_mobile_image(file)
-    replacement_key = (
-        f"mobile/{context.workspace.id}/"
-        f"{context.membership.user_id}/{uuid.uuid4()}.webp"
-    )
+    replacement_key = f"mobile/{uuid.uuid4().hex}.webp"
     target = _mobile_asset_path(replacement_key)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(normalized)
@@ -1290,9 +1286,9 @@ async def transcribe_mobile_voice(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     asset_id = uuid.uuid4()
+    # 使用无连字符 UUID 缩短 Windows 私有存储路径，避免超过 260 字符。
     relative_key = (
-        f"mobile/{context.workspace.id}/"
-        f"{context.membership.user_id}/{asset_id}.{extension}"
+        f"mobile/{context.workspace.id.hex}/{asset_id.hex}.{extension}"
     )
     prefix = settings.AUDIO_OBJECT_PREFIX.strip("/")
     storage_key = f"{prefix}/{relative_key}" if prefix else relative_key

@@ -69,6 +69,12 @@ class AdLaunchDraft(Base):
         nullable=True,
         index=True,
     )
+    marketing_campaign_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("marketing_campaigns.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     market: Mapped[str] = mapped_column(String(50), nullable=False)
     language: Mapped[str] = mapped_column(String(30), nullable=False)
     daily_budget: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
@@ -89,6 +95,15 @@ class AdLaunchDraft(Base):
         String(255), nullable=True
     )
     external_url: Mapped[Optional[str]] = mapped_column(String(1000), nullable=True)
+    provider_status: Mapped[Optional[str]] = mapped_column(
+        String(50), nullable=True
+    )
+    provider_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    status_synced_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     idempotency_key: Mapped[str] = mapped_column(String(100), nullable=False)
     created_at: Mapped[datetime] = mapped_column(

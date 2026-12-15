@@ -1,6 +1,6 @@
 """媒体签名地址时间桶测试。"""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, urlparse
 
 from app.core.security import decode_token_safe
@@ -28,10 +28,16 @@ def test_media_token_expiry_uses_fixed_fifteen_minute_bucket():
 def test_signed_media_path_is_stable_within_bucket(monkeypatch):
     """同资源同用户在时间桶内获得完全相同的签名 URL。"""
 
+    current = datetime.now(timezone.utc)
+    bucket_start = current.replace(
+        minute=(current.minute // 15) * 15,
+        second=1,
+        microsecond=0,
+    )
     monkeypatch.setattr(
         media_tokens,
         "_utc_now",
-        lambda: datetime(2026, 12, 15, 12, 2, tzinfo=timezone.utc),
+        lambda: bucket_start,
     )
     kwargs = {
         "resource_type": "image_asset",
@@ -47,7 +53,7 @@ def test_signed_media_path_is_stable_within_bucket(monkeypatch):
     monkeypatch.setattr(
         media_tokens,
         "_utc_now",
-        lambda: datetime(2026, 12, 15, 12, 10, tzinfo=timezone.utc),
+        lambda: bucket_start + timedelta(minutes=8),
     )
     second = media_tokens.sign_media_path(
         "/api/v1/images/assets/asset-1/thumbnail",
@@ -61,3 +67,6 @@ def test_signed_media_path_is_stable_within_bucket(monkeypatch):
     assert payload["type"] == "media_access"
     assert payload["resource_id"] == "asset-1"
     assert payload["sub"] == "user-1"
+    assert payload["exp"] == int(
+        media_tokens.media_token_expires_at(bucket_start).timestamp()
+    )

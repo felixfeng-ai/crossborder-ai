@@ -30,11 +30,12 @@
 - 前端 TypeScript 类型检查：通过。
 - Vite 生产构建：通过。
 - 真实浏览器：切换素材并往返 Tab 后，详情预览保持可见，宽度 `1280`、`opacity=1`，控制台错误 `0`。
+- 线上生产前端 chunk 已包含 `naturalWidth`、`complete`、`onPointerEnter` 与 `onPointerDown` 修复逻辑。
 - `git diff --check`：通过。
 
 ### 当前边界
 
-- 本轮修复尚未提交、推送和部署。
+- 本轮修复已提交并推送 `main`，由 GitHub Actions 自动部署到生产。
 - 线上旧素材仍建议在下次部署后执行派生图回填脚本，提前生成历史 `preview` 文件。
 - 仓库未安装 `eslint`，`npm run lint` 仍无法执行。
 

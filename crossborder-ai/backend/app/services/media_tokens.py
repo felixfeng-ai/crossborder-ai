@@ -7,7 +7,7 @@
 from datetime import datetime, timezone
 from urllib.parse import urlencode
 
-import jwt
+from jose import jwt
 
 from app.core.config import settings
 from app.core.security import decode_token_safe

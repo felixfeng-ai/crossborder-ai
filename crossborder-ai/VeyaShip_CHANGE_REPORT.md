@@ -25,6 +25,7 @@
 - 上传、白底处理、AI 生成和移动端素材写入都会生成派生图；失败只记录日志，不阻断原图入库和访问。
 - 派生接口返回 `Cache-Control: private, max-age=300` 和校验缓存头；异常回退原图时返回 `no-store`，避免把原图缓存成缩略图。
 - 媒体签名改为 15 分钟时间桶，同一资源在时间桶内返回稳定 URL，权限声明和作用域不变。
+- 媒体签名复用项目已声明的 `python-jose`，不新增运行时依赖。
 - `/images/assets` 新增可选 `limit`、`cursor`，响应新增 `has_more`、`next_cursor`，按创建时间和 ID 倒序稳定分页。
 - 新增 `backend/scripts/backfill_image_derivatives.py`，默认 dry-run，使用 `--apply` 幂等回填。
 

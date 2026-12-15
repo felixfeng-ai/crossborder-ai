@@ -78,7 +78,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
                 VeyaShip
               </span>
               <span className="block whitespace-nowrap text-[11px] leading-4 text-muted-foreground">
-                AI 跨境运营台
+                AI 出海工作台
               </span>
             </div>
           )}

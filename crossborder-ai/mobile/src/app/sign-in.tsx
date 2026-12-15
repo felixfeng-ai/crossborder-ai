@@ -268,7 +268,7 @@ export default function SignInScreen() {
             </View>
 
             <Text style={styles.tagline}>
-              一台手机，一个 Agent，一天的跨境工作
+              一台手机，一个 Agent，一天的出海工作
             </Text>
 
             <View style={styles.fields}>

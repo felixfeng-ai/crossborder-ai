@@ -67,7 +67,7 @@ export function DownloadAppDialog({
                   把 Veya 放进手机
                 </Dialog.Title>
                 <Dialog.Description className="mt-0.5 text-xs leading-5 text-muted-foreground">
-                  一台手机，一个 Agent，随时处理一天的跨境工作。
+                  一台手机，一个 Agent，随时处理一天的出海工作。
                 </Dialog.Description>
               </div>
             </div>

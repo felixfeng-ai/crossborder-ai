@@ -107,7 +107,7 @@ VeyaShip 是跨境卖家的石墨决策台：以中性近黑层级、纸白命�
 - Input: opaque field on panel, 6px radius, visible label and brand focus ring.
 - Sidebar: neutral active fill and text weight change; no coloured pill and no left accent bar.
 - Header: shows current workspace group and page title; keeps App download visible, places credits, language, theme and store switching in the tools menu, and keeps account as the final action.
-- Brand mark: geometric V-route with three route nodes and one amber destination node; sidebar subtitle is `AI 跨境运营台`.
+- Brand mark: geometric V-route with three route nodes and one amber destination node; sidebar subtitle is `AI 出海工作台`.
 - Pipeline: ordered operational steps with completed, running, blocked and waiting states.
 - AI status: model/tool activity is shown only where it helps the current decision.
 - Login and registration: split-page authentication with an AI Agent execution chain on the left and one focused form on the right; mobile collapses to the brand claim plus the complete form.

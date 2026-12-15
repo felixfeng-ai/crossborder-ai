@@ -3,6 +3,8 @@ import {
   buildImageMaterials,
   buildVideoMaterials,
   formatMaterialDateTime,
+  imageCandidateSignature,
+  imagePlaceholderUrl,
   imageSourceCandidates,
   materialQueryPlan,
 } from './materials'
@@ -241,5 +243,36 @@ describe('material center normalization', () => {
       singleVideos: false,
       marketingVideos: false,
     })
+  })
+
+  it('素材对象重建但 URL 未变时详情候选签名保持稳定', () => {
+    const material = {
+      url: '/original.webp',
+      thumbnailUrl: '/thumbnail.webp',
+      previewUrl: '/preview.webp',
+    }
+    const rebuilt = { ...material }
+    const first = imageSourceCandidates(material, 'detail')
+    const second = imageSourceCandidates(rebuilt, 'detail')
+
+    expect(second).not.toBe(first)
+    expect(imageCandidateSignature(second)).toBe(imageCandidateSignature(first))
+    expect(
+      imageCandidateSignature(
+        imageSourceCandidates({ ...material, previewUrl: '/preview-v2.webp' }, 'detail'),
+      ),
+    ).not.toBe(imageCandidateSignature(first))
+  })
+
+  it('详情优先把网格缩略图作为预览占位，网格本身不需要占位', () => {
+    const material = {
+      url: '/original.webp',
+      thumbnailUrl: '/thumbnail.webp',
+      previewUrl: '/preview.webp',
+    }
+
+    expect(imagePlaceholderUrl(material, 'detail')).toBe('/thumbnail.webp')
+    expect(imagePlaceholderUrl({ ...material, thumbnailUrl: null }, 'detail')).toBeNull()
+    expect(imagePlaceholderUrl(material, 'grid')).toBeNull()
   })
 })

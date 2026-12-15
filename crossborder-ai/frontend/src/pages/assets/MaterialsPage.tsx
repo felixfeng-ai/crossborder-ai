@@ -50,6 +50,23 @@ import { cn } from '@/utils/cn'
 type ImageFilter = 'all' | ImageMaterial['source']
 type VideoFilter = 'all' | VideoMaterial['source']
 
+const preloadedPreviewImages = new Map<string, HTMLImageElement>()
+
+/** 悬停、聚焦或触摸按下时预取详情图，让点击选择更快命中缓存。 */
+function preloadMaterialPreview(material: ImageMaterial) {
+  if (typeof window === 'undefined') return
+  const source = material.previewUrl || material.url
+  if (!source) return
+  const resolved = resolveMediaUrl(source)
+  if (preloadedPreviewImages.has(resolved)) return
+  if (preloadedPreviewImages.size >= 128) preloadedPreviewImages.clear()
+  const image = new window.Image()
+  image.decoding = 'async'
+  image.onerror = () => preloadedPreviewImages.delete(resolved)
+  image.src = resolved
+  preloadedPreviewImages.set(resolved, image)
+}
+
 export default function MaterialsPage() {
   const queryClient = useQueryClient()
   const [tab, setTab] = useState<MaterialTab>('images')
@@ -468,6 +485,9 @@ function ImageGrid({
           <button
             type="button"
             className="group block w-full text-left"
+            onPointerEnter={() => preloadMaterialPreview(item)}
+            onPointerDown={() => preloadMaterialPreview(item)}
+            onFocus={() => preloadMaterialPreview(item)}
             onClick={() => onSelect(item.id)}
           >
             <div className="block aspect-square overflow-hidden bg-[var(--factory-raised)]">

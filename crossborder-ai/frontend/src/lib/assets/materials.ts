@@ -122,6 +122,22 @@ export function imageSourceCandidates(
   return [...new Set(ordered.filter((value): value is string => Boolean(value)))]
 }
 
+/** 用实际 URL 集合识别变化，素材对象重建但地址未变时不能重置加载状态。 */
+export function imageCandidateSignature(candidates: readonly string[]): string {
+  return candidates.join('\u0000')
+}
+
+/** 详情预览完成前使用已缓存的网格缩略图占位。 */
+export function imagePlaceholderUrl(
+  material: Pick<ImageMaterial, 'thumbnailUrl' | 'previewUrl'>,
+  purpose: 'grid' | 'detail',
+): string | null {
+  if (purpose !== 'detail') return null
+  const thumbnail = material.thumbnailUrl || null
+  if (!thumbnail || thumbnail === material.previewUrl) return null
+  return thumbnail
+}
+
 export function buildImageMaterials(
   assets: ImageAssetInput[],
   history: GeneratedImageHistoryInput[],

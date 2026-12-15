@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from sqlalchemy import select
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.models.image_asset import ImageAsset
+from app.services.image_derivatives import generate_image_derivatives
 from app.services.image_processing import normalize_uploaded_image
 
 
@@ -35,6 +36,7 @@ async def download_generated_image(url: str) -> bytes:
 
 def _write_generated_asset(
     *,
+    asset_id: UUID,
     user_id: UUID,
     task_id: UUID,
     variant_index: int,
@@ -54,6 +56,11 @@ def _write_generated_asset(
         raise ValueError("生成图片存储路径无效")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(normalized)
+    try:
+        generate_image_derivatives(asset_id, target)
+    except Exception as exc:
+        # 派生图失败时保留原图，实际访问缩略图接口时还会按需重试。
+        logger.warning("生成素材派生图失败 asset=%s: %s", asset_id, exc)
     return storage_key, width, height, len(normalized)
 
 
@@ -83,10 +90,12 @@ async def materialize_image_task_assets(
     for variant_index, url in enumerate(image_urls[:4]):
         if variant_index in by_variant or not str(url).strip():
             continue
+        asset_id = uuid4()
         try:
             data = await download_generated_image(str(url))
             storage_key, width, height, file_size = await asyncio.to_thread(
                 _write_generated_asset,
+                asset_id=asset_id,
                 user_id=user_id,
                 task_id=task_id,
                 variant_index=variant_index,
@@ -102,6 +111,7 @@ async def materialize_image_task_assets(
             continue
 
         asset = ImageAsset(
+            id=asset_id,
             user_id=user_id,
             workspace_id=workspace_id,
             name=f"AI 生成 · {prompt[:80]} · {variant_index + 1}"[:255],
@@ -147,14 +157,17 @@ async def materialize_image_bytes(
     for variant_index, data in enumerate(images[:4]):
         if variant_index in by_variant:
             continue
+        asset_id = uuid4()
         storage_key, width, height, file_size = await asyncio.to_thread(
             _write_generated_asset,
+            asset_id=asset_id,
             user_id=user_id,
             task_id=task_id,
             variant_index=variant_index,
             data=data,
         )
         asset = ImageAsset(
+            id=asset_id,
             user_id=user_id,
             workspace_id=workspace_id,
             name=f"AI 图片编辑 · {prompt[:80]} · {variant_index + 1}"[:255],

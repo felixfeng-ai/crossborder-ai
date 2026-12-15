@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 import os
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -134,6 +135,7 @@ from app.services.agent_turns import (
 )
 from app.services.mobile_events import stream_workspace_events
 from app.services.image_processing import normalize_uploaded_image
+from app.services.image_derivatives import generate_image_derivatives
 from app.services.generated_image_assets import materialize_image_task_assets
 from app.services.email_channel_service import sync_customer_inbox
 from app.services.customer_reply_adapter import (
@@ -177,6 +179,7 @@ from app.services.business_time import business_date_in_timezone
 
 
 router = APIRouter(prefix="/api/mobile/v1", tags=["Mobile App"])
+logger = logging.getLogger("veyaship")
 
 ACTION_LABELS = {
     "confirm": "确认处理",
@@ -911,6 +914,15 @@ async def upload_mobile_image_asset(
     target = _mobile_asset_path(storage_key)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(normalized)
+    try:
+        await run_in_threadpool(
+            generate_image_derivatives,
+            asset_id,
+            target,
+        )
+    except Exception as exc:
+        # 移动端已有 JPEG 展示缓存，WebP 派生失败不影响上传和原图读取。
+        logger.warning("移动端素材派生图生成失败 asset=%s: %s", asset_id, exc)
     max_sort_order = (
         await db.execute(
             select(func.max(ImageAsset.sort_order)).where(

@@ -1,6 +1,11 @@
 /** 素材中心：聚合图片、单镜视频和营销成片，提供筛选、预览与删除。 */
-import { useEffect, useMemo, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
   Clock3,
@@ -19,15 +24,19 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import MaterialImage from '@/components/materials/MaterialImage'
 import { WorkspaceImageLibrary } from '@/components/materials/WorkspaceImageLibrary'
 import {
+  MATERIAL_IMAGE_PAGE_SIZE,
   buildImageMaterials,
   buildVideoMaterials,
   formatMaterialDateTime,
   imageSourceLabel,
+  materialQueryPlan,
   type GeneratedImageHistoryInput,
-  type ImageAssetInput,
+  type ImageAssetListPayload,
   type ImageMaterial,
+  type MaterialTab,
   type MarketingProjectInput,
   type VideoMaterial,
   type VideoTaskInput,
@@ -43,7 +52,7 @@ type VideoFilter = 'all' | VideoMaterial['source']
 
 export default function MaterialsPage() {
   const queryClient = useQueryClient()
-  const [tab, setTab] = useState('images')
+  const [tab, setTab] = useState<MaterialTab>('images')
   const [imageFilter, setImageFilter] = useState<ImageFilter>('all')
   const [videoFilter, setVideoFilter] = useState<VideoFilter>('all')
   const [selectedImageId, setSelectedImageId] = useState('')
@@ -51,17 +60,39 @@ export default function MaterialsPage() {
   const [deleteTarget, setDeleteTarget] = useState<ImageMaterial | VideoMaterial | null>(null)
   const [actionError, setActionError] = useState('')
 
-  // 图片和视频来自三套业务接口，前端只做统一展示，不复制资源事实。
-  const assetsQuery = useQuery<ImageAssetInput[]>({
-    queryKey: ['material-image-assets'],
-    queryFn: async () => {
-      const response = await apiClient.get('/images/assets')
-      return response.data.items || []
+  // 图片和视频按当前 Tab 独立加载，避免视频接口拖住图片首屏。
+  const queryPlan = materialQueryPlan(tab)
+  const assetsQuery = useInfiniteQuery({
+    queryKey: ['material-image-assets', imageFilter],
+    enabled: queryPlan.imageAssets,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) => {
+      const response = await apiClient.get<ImageAssetListPayload>('/images/assets', {
+        params: {
+          limit: MATERIAL_IMAGE_PAGE_SIZE,
+          cursor: pageParam,
+          kind: imageFilter === 'all' ? undefined : imageFilter,
+        },
+      })
+      return {
+        items: response.data.items || [],
+        total: response.data.total || 0,
+        has_more: Boolean(response.data.has_more),
+        next_cursor: response.data.next_cursor || null,
+      }
     },
+    getNextPageParam: (lastPage) => (
+      lastPage.has_more && lastPage.next_cursor
+        ? lastPage.next_cursor
+        : undefined
+    ),
   })
 
   const imageHistoryQuery = useQuery<GeneratedImageHistoryInput[]>({
     queryKey: ['material-image-history'],
+    enabled:
+      queryPlan.imageHistory &&
+      (imageFilter === 'all' || imageFilter === 'generated'),
     queryFn: async () => {
       const response = await apiClient.get('/images/history')
       return response.data || []
@@ -70,6 +101,7 @@ export default function MaterialsPage() {
 
   const singleVideoQuery = useQuery<VideoTaskInput[]>({
     queryKey: ['material-single-videos'],
+    enabled: queryPlan.singleVideos,
     queryFn: async () => {
       const response = await apiClient.get('/videos/history')
       return response.data || []
@@ -78,19 +110,31 @@ export default function MaterialsPage() {
 
   const marketingVideoQuery = useQuery<MarketingProjectInput[]>({
     queryKey: ['material-marketing-videos'],
+    enabled: queryPlan.marketingVideos,
     queryFn: async () => {
       const response = await apiClient.get('/marketing-videos/projects')
       return response.data || []
     },
   })
 
+  const loadedAssets = useMemo(
+    () => assetsQuery.data?.pages.flatMap((page) => page.items) || [],
+    [assetsQuery.data],
+  )
+  // 上传/白底筛选由服务端处理；只有全部或 AI 生成才合并未入库历史图。
+  const historyForMaterials = useMemo(
+    () => (
+      imageFilter === 'all' || imageFilter === 'generated'
+        ? imageHistoryQuery.data || []
+        : []
+    ),
+    [imageFilter, imageHistoryQuery.data],
+  )
+
   // 把不同来源映射成统一素材项，并依靠来源字段保留删除与预览语义。
   const images = useMemo(
-    () => buildImageMaterials(
-      assetsQuery.data || [],
-      imageHistoryQuery.data || [],
-    ),
-    [assetsQuery.data, imageHistoryQuery.data],
+    () => buildImageMaterials(loadedAssets, historyForMaterials),
+    [historyForMaterials, loadedAssets],
   )
   const videos = useMemo(
     () => buildVideoMaterials(
@@ -99,9 +143,7 @@ export default function MaterialsPage() {
     ),
     [marketingVideoQuery.data, singleVideoQuery.data],
   )
-  const visibleImages = imageFilter === 'all'
-    ? images
-    : images.filter((item) => item.source === imageFilter)
+  const visibleImages = images
   const visibleVideos = videoFilter === 'all'
     ? videos
     : videos.filter((item) => item.source === videoFilter)
@@ -145,11 +187,29 @@ export default function MaterialsPage() {
     onError: (error) => setActionError(toErrorMessage(error, '删除素材失败')),
   })
 
-  const loading =
-    assetsQuery.isLoading ||
-    imageHistoryQuery.isLoading ||
-    singleVideoQuery.isLoading ||
-    marketingVideoQuery.isLoading
+  // 图片资产先展示；历史生成图即使较慢也只在返回后增量合并。
+  const imagesLoading = queryPlan.imageAssets && assetsQuery.isLoading
+  const videosLoading =
+    (queryPlan.singleVideos && singleVideoQuery.isLoading) ||
+    (queryPlan.marketingVideos && marketingVideoQuery.isLoading)
+  const imagesError = queryPlan.imageAssets && assetsQuery.isError
+  const videosError =
+    (queryPlan.singleVideos && singleVideoQuery.isError) ||
+    (queryPlan.marketingVideos && marketingVideoQuery.isError)
+  const imageListComplete =
+    assetsQuery.isSuccess && !assetsQuery.hasNextPage
+  const imageTotal = assetsQuery.data?.pages[0]?.total ?? images.length
+  const videosLoaded =
+    singleVideoQuery.isSuccess && marketingVideoQuery.isSuccess
+  const imageFilterCount = (source: ImageFilter): number | null => {
+    if (source === imageFilter) return imageTotal
+    if (imageFilter === 'all' && imageListComplete) {
+      return source === 'all'
+        ? imageTotal
+        : images.filter((item) => item.source === source).length
+    }
+    return null
+  }
 
   return (
     <motion.div
@@ -168,12 +228,16 @@ export default function MaterialsPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="metric-number">
-            {images.length} 图片
-          </Badge>
-          <Badge variant="outline" className="metric-number">
-            {videos.length} 视频
-          </Badge>
+          {assetsQuery.data && (
+            <Badge variant="outline" className="metric-number">
+              {images.length} 张图片
+            </Badge>
+          )}
+          {videosLoaded && (
+            <Badge variant="outline" className="metric-number">
+              {videos.length} 视频
+            </Badge>
+          )}
         </div>
       </div>
 
@@ -184,7 +248,7 @@ export default function MaterialsPage() {
       )}
 
       <section className="border border-border bg-[var(--factory-panel)]">
-        <Tabs value={tab} onValueChange={setTab}>
+        <Tabs value={tab} onValueChange={(value) => setTab(value as MaterialTab)}>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
             <TabsList>
               <TabsTrigger value="images">图片</TabsTrigger>
@@ -196,19 +260,28 @@ export default function MaterialsPage() {
             </p>
           </div>
 
-          {loading ? (
-            <div className="flex min-h-80 items-center justify-center">
-              <Loader2 className="h-7 w-7 animate-spin text-muted-foreground" />
-            </div>
-          ) : (
-            <>
-              <TabsContent value="images" className="m-0">
+          <TabsContent value="images" className="m-0">
+            {imagesLoading ? (
+              <MaterialQueryState loading />
+            ) : imagesError ? (
+              <MaterialQueryState
+                label="图片素材加载失败"
+                onRetry={() => {
+                  void assetsQuery.refetch()
+                  void imageHistoryQuery.refetch()
+                }}
+              />
+            ) : (
+              <>
                 <div className="flex flex-wrap gap-1 border-b border-border px-4 py-2">
                   <FilterButton
                     active={imageFilter === 'all'}
                     onClick={() => setImageFilter('all')}
                   >
-                    全部 {images.length}
+                    全部
+                    {imageFilterCount('all') != null
+                      ? ` ${imageFilterCount('all')}`
+                      : ''}
                   </FilterButton>
                   {(['upload', 'processed', 'generated'] as const).map((source) => (
                     <FilterButton
@@ -216,7 +289,10 @@ export default function MaterialsPage() {
                       active={imageFilter === source}
                       onClick={() => setImageFilter(source)}
                     >
-                      {imageSourceLabel(source)} {images.filter((item) => item.source === source).length}
+                      {imageSourceLabel(source)}
+                      {imageFilterCount(source) != null
+                        ? ` ${imageFilterCount(source)}`
+                        : ''}
                     </FilterButton>
                   ))}
                 </div>
@@ -227,6 +303,16 @@ export default function MaterialsPage() {
                       selectedId={selectedImageId}
                       onSelect={setSelectedImageId}
                       onDelete={setDeleteTarget}
+                      hasMore={Boolean(assetsQuery.hasNextPage)}
+                      loadingMore={assetsQuery.isFetchingNextPage}
+                      onLoadMore={() => {
+                        if (
+                          assetsQuery.hasNextPage &&
+                          !assetsQuery.isFetchingNextPage
+                        ) {
+                          void assetsQuery.fetchNextPage()
+                        }
+                      }}
                     />
                   </div>
                   <ImageDetail
@@ -234,9 +320,23 @@ export default function MaterialsPage() {
                     onDelete={setDeleteTarget}
                   />
                 </div>
-              </TabsContent>
+              </>
+            )}
+          </TabsContent>
 
-              <TabsContent value="videos" className="m-0">
+          <TabsContent value="videos" className="m-0">
+            {videosLoading ? (
+              <MaterialQueryState loading />
+            ) : videosError ? (
+              <MaterialQueryState
+                label="视频素材加载失败"
+                onRetry={() => {
+                  void singleVideoQuery.refetch()
+                  void marketingVideoQuery.refetch()
+                }}
+              />
+            ) : (
+              <>
                 <div className="flex flex-wrap gap-1 border-b border-border px-4 py-2">
                   <FilterButton
                     active={videoFilter === 'all'}
@@ -280,12 +380,12 @@ export default function MaterialsPage() {
                     onDelete={setDeleteTarget}
                   />
                 </div>
-              </TabsContent>
-              <TabsContent value="workspace" className="m-0">
-                <WorkspaceImageLibrary />
-              </TabsContent>
-            </>
-          )}
+              </>
+            )}
+          </TabsContent>
+          <TabsContent value="workspace" className="m-0">
+            <WorkspaceImageLibrary />
+          </TabsContent>
         </Tabs>
       </section>
 
@@ -316,18 +416,46 @@ function ImageGrid({
   selectedId,
   onSelect,
   onDelete,
+  hasMore,
+  loadingMore,
+  onLoadMore,
 }: {
   items: ImageMaterial[]
   selectedId: string
   onSelect: (id: string) => void
   onDelete: (item: ImageMaterial) => void
+  hasMore: boolean
+  loadingMore: boolean
+  onLoadMore: () => void
 }) {
+  const sentinelRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const node = sentinelRef.current
+    if (
+      !node ||
+      !hasMore ||
+      loadingMore ||
+      typeof IntersectionObserver === 'undefined'
+    ) {
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) onLoadMore()
+      },
+      { rootMargin: '240px 0px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [hasMore, loadingMore, onLoadMore])
+
   if (!items.length) {
     return <EmptyMaterials label="当前分类还没有图片素材" />;
   }
   return (
     <div className="grid grid-cols-2 gap-3 p-4 md:grid-cols-3 xl:grid-cols-5">
-      {items.map((item) => (
+      {items.map((item, index) => (
         <article
           key={item.id}
           className={cn(
@@ -342,14 +470,15 @@ function ImageGrid({
             className="group block w-full text-left"
             onClick={() => onSelect(item.id)}
           >
-            <span className="group block aspect-square overflow-hidden bg-[var(--factory-raised)]">
-              <img
-                src={resolveMediaUrl(item.url)}
+            <div className="block aspect-square overflow-hidden bg-[var(--factory-raised)]">
+              <MaterialImage
+                key={item.id}
+                material={item}
+                purpose="grid"
                 alt={item.name}
-                loading="lazy"
-                className="h-full w-full object-contain p-2 transition-transform duration-200 group-hover:scale-[1.02]"
+                eager={index < 5 || selectedId === item.id}
               />
-            </span>
+            </div>
             <div className="space-y-1.5 p-2.5">
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate text-xs font-medium">{item.name}</p>
@@ -379,6 +508,17 @@ function ImageGrid({
           </Button>
         </article>
       ))}
+      {hasMore && (
+        <div
+          ref={sentinelRef}
+          className="col-span-full flex h-10 items-center justify-center"
+          aria-hidden="true"
+        >
+          {loadingMore && (
+            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -422,10 +562,13 @@ function ImageDetail({
       </div>
       <div className="mt-3 flex min-h-[360px] items-center justify-center border border-border bg-[var(--factory-raised)]">
         {material ? (
-          <img
-            src={resolveMediaUrl(material.url)}
+          <MaterialImage
+            key={material.id}
+            material={material}
+            purpose="detail"
             alt={material.name}
-            className="max-h-[520px] w-full object-contain p-3"
+            priority
+            className="min-h-[360px]"
           />
         ) : (
           <div className="text-center text-xs text-muted-foreground">
@@ -701,7 +844,37 @@ function VideoPreview({
 }
 
 
-/** 来源筛选按钮只改变当前视图，不触发服务端查询。 */
+/** 图片与视频接口按区域独立展示 loading 和重试，避免互相阻塞。 */
+function MaterialQueryState({
+  loading = false,
+  label = '',
+  onRetry,
+}: {
+  loading?: boolean
+  label?: string
+  onRetry?: () => void
+}) {
+  if (loading) {
+    return (
+      <div className="flex min-h-80 items-center justify-center">
+        <Loader2 className="h-7 w-7 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+  return (
+    <div className="flex min-h-80 flex-col items-center justify-center gap-3 text-center">
+      <p className="text-sm text-muted-foreground">{label}</p>
+      {onRetry && (
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+          重试
+        </Button>
+      )}
+    </div>
+  )
+}
+
+
+/** 来源筛选按钮切换查询条件，图片筛选由服务端分页返回。 */
 function FilterButton({
   active,
   onClick,

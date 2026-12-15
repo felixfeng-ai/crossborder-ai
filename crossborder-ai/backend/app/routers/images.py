@@ -10,7 +10,10 @@
 - GET  /api/v1/images/history        → 当前用户最近 N 条记录（画廊/仪表盘，顶层路径固定）
 """
 
+import base64
+import binascii
 import json
+import logging
 import re
 import uuid
 from datetime import datetime, timezone
@@ -19,7 +22,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Query, UploadFile
 from fastapi.responses import FileResponse
-from sqlalchemy import desc, select
+from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
@@ -54,6 +57,11 @@ from app.services.image_processing import (
     list_platform_presets,
     normalize_uploaded_image,
 )
+from app.services.image_derivatives import (
+    ensure_image_derivative,
+    generate_image_derivatives,
+    remove_image_derivatives,
+)
 from app.services.image_quality import (
     effective_image_generation_mode,
     estimate_image_cost_micros,
@@ -74,6 +82,7 @@ from app.core.access_control import check_feature_access
 from pydantic import BaseModel, Field
 
 router = APIRouter(prefix="/images", tags=["AI 图片生成"])
+logger = logging.getLogger("veyaship")
 
 
 class GenerateImageRequest(BaseModel):
@@ -132,6 +141,8 @@ class ImageAssetItem(BaseModel):
     name: str
     kind: str
     image_url: str
+    thumbnail_url: str
+    preview_url: str
     file_path: str
     width: int
     height: int
@@ -150,6 +161,8 @@ class ImageAssetListResponse(BaseModel):
 
     items: list[ImageAssetItem]
     total: int
+    has_more: bool = False
+    next_cursor: Optional[str] = None
 
 
 class ProcessImageRequest(BaseModel):
@@ -230,11 +243,11 @@ def _parse_urls(raw: Optional[str]) -> list[str]:
         return []
 
 
-def _asset_image_url(asset: ImageAsset) -> str:
+def _asset_media_url(asset: ImageAsset, leaf: str) -> str:
     """生成绑定素材、用户和工作区的短时签名 URL。"""
 
     return sign_media_path(
-        f"{settings.API_V1_PREFIX}/images/assets/{asset.id}/file",
+        f"{settings.API_V1_PREFIX}/images/assets/{asset.id}/{leaf}",
         resource_type="image_asset",
         resource_id=asset.id,
         user_id=asset.user_id,
@@ -246,6 +259,35 @@ def _asset_file_path(asset: ImageAsset) -> str:
     """返回可持久化的稳定资源路径，查询参数令牌不得写入业务字段。"""
 
     return f"{settings.API_V1_PREFIX}/images/assets/{asset.id}/file"
+
+
+def _encode_asset_cursor(asset: ImageAsset) -> str:
+    """把上一页最后一条素材编码为不透明游标。"""
+
+    payload = json.dumps(
+        {
+            "created_at": asset.created_at.isoformat(),
+            "id": str(asset.id),
+        },
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+
+def _decode_asset_cursor(cursor: str) -> tuple[datetime, uuid.UUID]:
+    """解析素材游标，损坏时返回明确 400 防止重复加载。"""
+
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        decoded = base64.urlsafe_b64decode(padded.encode("ascii"))
+        payload = json.loads(decoded.decode("utf-8"))
+        created_at = datetime.fromisoformat(str(payload["created_at"]))
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        asset_id = uuid.UUID(str(payload["id"]))
+    except (ValueError, KeyError, TypeError, json.JSONDecodeError, binascii.Error):
+        raise HTTPException(status_code=400, detail="素材分页游标无效")
+    return created_at, asset_id
 
 
 def _signed_task_image_urls(task: ImageGenerationTask) -> list[str]:
@@ -281,7 +323,9 @@ def _serialize_asset(asset: ImageAsset) -> ImageAssetItem:
         id=str(asset.id),
         name=asset.name,
         kind=asset.kind,
-        image_url=_asset_image_url(asset),
+        image_url=_asset_media_url(asset, "file"),
+        thumbnail_url=_asset_media_url(asset, "thumbnail"),
+        preview_url=_asset_media_url(asset, "preview"),
         file_path=_asset_file_path(asset),
         width=asset.width,
         height=asset.height,
@@ -512,6 +556,15 @@ async def upload_image_asset(
     target = _asset_path(storage_key)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(normalized)
+    try:
+        await run_in_threadpool(
+            generate_image_derivatives,
+            asset_id,
+            target,
+        )
+    except Exception as exc:
+        # 派生图属于展示优化，失败不能阻断原图入库。
+        logger.warning("上传素材派生图生成失败 asset=%s: %s", asset_id, exc)
 
     asset = ImageAsset(
         id=asset_id,
@@ -534,34 +587,77 @@ async def upload_image_asset(
 @router.get("/assets", response_model=ImageAssetListResponse)
 async def list_image_assets(
     kind: Optional[str] = Query(None, pattern="^(upload|processed|generated)$"),
+    limit: Optional[int] = Query(
+        None,
+        ge=1,
+        le=60,
+        description="每页条数；不传时保持全量返回",
+    ),
+    cursor: Optional[str] = Query(
+        None,
+        max_length=512,
+        description="上一页返回的不透明分页游标",
+    ),
     current_user: User = Depends(get_current_user),
     context: WorkspaceContext = Depends(get_web_workspace),
     db: AsyncSession = Depends(get_db),
 ):
     """列出当前用户的上传、白底处理和 AI 生成素材。"""
-    query = select(ImageAsset).where(
+    filters = [
         ImageAsset.user_id == current_user.id,
         workspace_access_filter(ImageAsset, context),
-    )
+    ]
     if kind:
-        query = query.where(ImageAsset.kind == kind)
-    result = await db.execute(
-        query.order_by(desc(ImageAsset.created_at), desc(ImageAsset.id))
+        filters.append(ImageAsset.kind == kind)
+
+    total = int(
+        (
+            await db.execute(
+                select(func.count(ImageAsset.id)).where(*filters)
+            )
+        ).scalar_one()
     )
-    assets = result.scalars().all()
+
+    query = select(ImageAsset).where(*filters)
+    if cursor:
+        cursor_created_at, cursor_id = _decode_asset_cursor(cursor)
+        # 时间戳相同时继续按 ID 倒序，避免并列记录跨页重复或遗漏。
+        query = query.where(
+            or_(
+                ImageAsset.created_at < cursor_created_at,
+                and_(
+                    ImageAsset.created_at == cursor_created_at,
+                    ImageAsset.id < cursor_id,
+                ),
+            )
+        )
+    query = query.order_by(desc(ImageAsset.created_at), desc(ImageAsset.id))
+    if limit is not None:
+        query = query.limit(limit + 1)
+
+    result = await db.execute(query)
+    fetched = list(result.scalars().all())
+    has_more = limit is not None and len(fetched) > limit
+    assets = fetched[:limit] if limit is not None else fetched
     return ImageAssetListResponse(
         items=[_serialize_asset(asset) for asset in assets],
-        total=len(assets),
+        total=total,
+        has_more=has_more,
+        next_cursor=(
+            _encode_asset_cursor(assets[-1])
+            if has_more and assets
+            else None
+        ),
     )
 
 
-@router.get("/assets/{asset_id}/file")
-async def get_image_asset_file(
+async def _get_signed_image_asset(
     asset_id: str,
-    token: Optional[str] = Query(None, description="短时媒体访问令牌"),
-    db: AsyncSession = Depends(get_db),
-):
-    """使用短时签名 URL 提供图片文件，匿名 UUID 地址不再可直接读取。"""
+    token: Optional[str],
+    db: AsyncSession,
+) -> ImageAsset:
+    """解析短时签名 URL，并校验素材、用户和工作区归属。"""
+
     try:
         parsed_id = uuid.UUID(asset_id)
     except ValueError:
@@ -581,6 +677,65 @@ async def get_image_asset_file(
         workspace_id=asset.workspace_id,
     ):
         raise HTTPException(status_code=401, detail="图片访问令牌无效或已过期")
+    return asset
+
+
+def _private_media_headers(*, fallback: bool = False) -> dict[str, str]:
+    """返回私有媒体缓存头；兜底原图禁止被当作缩略图缓存。"""
+
+    headers = {"X-Content-Type-Options": "nosniff"}
+    if fallback:
+        headers["Cache-Control"] = "no-store"
+        headers["X-Image-Derivative-Fallback"] = "1"
+    else:
+        headers["Cache-Control"] = "private, max-age=300"
+    return headers
+
+
+async def _serve_image_derivative(
+    asset: ImageAsset,
+    variant: str,
+) -> FileResponse:
+    """优先返回派生图；异常时回退原图保证素材仍可查看。"""
+
+    path = _asset_path(asset.storage_key)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="素材文件不存在")
+    try:
+        target = await run_in_threadpool(
+            ensure_image_derivative,
+            asset.id,
+            variant,
+            path,
+        )
+    except Exception as exc:
+        logger.warning(
+            "素材派生图生成失败，回退原图 asset=%s variant=%s: %s",
+            asset.id,
+            variant,
+            exc,
+        )
+        return FileResponse(
+            path,
+            media_type=asset.content_type,
+            headers=_private_media_headers(fallback=True),
+        )
+    return FileResponse(
+        target,
+        media_type="image/webp",
+        headers=_private_media_headers(),
+    )
+
+
+@router.get("/assets/{asset_id}/file")
+async def get_image_asset_file(
+    asset_id: str,
+    token: Optional[str] = Query(None, description="短时媒体访问令牌"),
+    db: AsyncSession = Depends(get_db),
+):
+    """使用短时签名 URL 提供图片原图，匿名 UUID 地址不可直接读取。"""
+
+    asset = await _get_signed_image_asset(asset_id, token, db)
     path = _asset_path(asset.storage_key)
     if not path.is_file():
         raise HTTPException(status_code=404, detail="素材文件不存在")
@@ -588,7 +743,32 @@ async def get_image_asset_file(
         path,
         media_type=asset.content_type,
         filename=f"{asset.name}.{path.suffix.lstrip('.')}",
+        headers=_private_media_headers(),
     )
+
+
+@router.get("/assets/{asset_id}/thumbnail")
+async def get_image_asset_thumbnail(
+    asset_id: str,
+    token: Optional[str] = Query(None, description="短时媒体访问令牌"),
+    db: AsyncSession = Depends(get_db),
+):
+    """返回素材网格使用的 480px WebP 缩略图。"""
+
+    asset = await _get_signed_image_asset(asset_id, token, db)
+    return await _serve_image_derivative(asset, "grid")
+
+
+@router.get("/assets/{asset_id}/preview")
+async def get_image_asset_preview(
+    asset_id: str,
+    token: Optional[str] = Query(None, description="短时媒体访问令牌"),
+    db: AsyncSession = Depends(get_db),
+):
+    """返回素材详情使用的 1280px WebP 预览图。"""
+
+    asset = await _get_signed_image_asset(asset_id, token, db)
+    return await _serve_image_derivative(asset, "preview")
 
 
 @router.post("/assets/{asset_id}/process", response_model=ImageAssetItem, status_code=201)
@@ -629,6 +809,14 @@ async def process_image_asset(
     target = _asset_path(storage_key)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(output)
+    try:
+        await run_in_threadpool(
+            generate_image_derivatives,
+            processed_id,
+            target,
+        )
+    except Exception as exc:
+        logger.warning("白底素材派生图生成失败 asset=%s: %s", processed_id, exc)
 
     asset = ImageAsset(
         id=processed_id,
@@ -709,6 +897,7 @@ async def delete_image_asset(
                 await db.flush()
     if path.is_file():
         path.unlink()
+    remove_image_derivatives(asset.id)
     return None
 
 

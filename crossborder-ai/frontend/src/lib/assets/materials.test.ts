@@ -3,6 +3,8 @@ import {
   buildImageMaterials,
   buildVideoMaterials,
   formatMaterialDateTime,
+  imageSourceCandidates,
+  materialQueryPlan,
 } from './materials'
 
 
@@ -156,5 +158,88 @@ describe('material center normalization', () => {
 
     expect(items).toHaveLength(1)
     expect(items[0].id).toBe('generated-asset')
+  })
+
+  it('图片素材保留网格、详情和原图三个层次的地址', () => {
+    const items = buildImageMaterials(
+      [
+        {
+          id: 'asset-1',
+          name: '商品图',
+          kind: 'upload',
+          image_url: '/api/v1/images/assets/asset-1/file?token=1',
+          thumbnail_url: '/api/v1/images/assets/asset-1/thumbnail?token=1',
+          preview_url: '/api/v1/images/assets/asset-1/preview?token=1',
+          width: 1600,
+          height: 1200,
+          file_size: 240000,
+          created_at: '2026-12-15T10:00:00Z',
+        },
+      ],
+      [],
+    )
+
+    expect(items[0]).toMatchObject({
+      url: '/api/v1/images/assets/asset-1/file?token=1',
+      thumbnailUrl: '/api/v1/images/assets/asset-1/thumbnail?token=1',
+      previewUrl: '/api/v1/images/assets/asset-1/preview?token=1',
+    })
+  })
+
+  it('网格按缩略图、预览图、原图降级，详情只使用预览图和原图', () => {
+    const material = buildImageMaterials(
+      [
+        {
+          id: 'asset-1',
+          name: '商品图',
+          kind: 'upload',
+          image_url: '/original.webp',
+          thumbnail_url: '/thumbnail.webp',
+          preview_url: '/preview.webp',
+          width: 1600,
+          height: 1200,
+          file_size: 240000,
+          created_at: '2026-12-15T10:00:00Z',
+        },
+      ],
+      [],
+    )[0]
+
+    expect(imageSourceCandidates(material, 'grid')).toEqual([
+      '/thumbnail.webp',
+      '/preview.webp',
+      '/original.webp',
+    ])
+    expect(imageSourceCandidates(material, 'detail')).toEqual([
+      '/preview.webp',
+      '/original.webp',
+    ])
+    expect(
+      imageSourceCandidates(
+        { ...material, thumbnailUrl: null, previewUrl: null },
+        'grid',
+      ),
+    ).toEqual(['/original.webp'])
+  })
+
+  it('只有当前 Tab 需要的接口才参与首屏请求', () => {
+    expect(materialQueryPlan('images')).toEqual({
+      imageAssets: true,
+      imageHistory: true,
+      singleVideos: false,
+      marketingVideos: false,
+    })
+    expect(materialQueryPlan('videos')).toEqual({
+      imageAssets: false,
+      imageHistory: false,
+      singleVideos: true,
+      marketingVideos: true,
+    })
+    expect(materialQueryPlan('workspace')).toEqual({
+      imageAssets: false,
+      imageHistory: false,
+      singleVideos: false,
+      marketingVideos: false,
+    })
   })
 })

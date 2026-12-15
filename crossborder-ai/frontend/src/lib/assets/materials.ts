@@ -3,6 +3,8 @@ export interface ImageAssetInput {
   name: string
   kind: 'upload' | 'processed' | 'generated'
   image_url: string
+  thumbnail_url?: string | null
+  preview_url?: string | null
   width: number
   height: number
   file_size: number
@@ -10,6 +12,13 @@ export interface ImageAssetInput {
   generation_task_id?: string | null
   variant_index?: number | null
   created_at: string
+}
+
+export interface ImageAssetListPayload {
+  items: ImageAssetInput[]
+  total: number
+  has_more?: boolean
+  next_cursor?: string | null
 }
 
 export interface GeneratedImageHistoryInput {
@@ -52,6 +61,8 @@ export interface ImageMaterial {
   source: 'upload' | 'processed' | 'generated'
   name: string
   url: string
+  thumbnailUrl?: string | null
+  previewUrl?: string | null
   createdAt: string
   width?: number
   height?: number
@@ -61,6 +72,10 @@ export interface ImageMaterial {
   platform?: string | null
   deleteEndpoint: string
 }
+
+export type MaterialTab = 'images' | 'workspace' | 'videos'
+
+export const MATERIAL_IMAGE_PAGE_SIZE = 24
 
 export interface VideoMaterial {
   id: string
@@ -86,6 +101,27 @@ export function imageSourceLabel(source: ImageMaterial['source']): string {
   return IMAGE_SOURCE_LABELS[source]
 }
 
+/** 按当前 Tab 决定要启动的查询，避免视频接口阻塞图片首屏。 */
+export function materialQueryPlan(tab: MaterialTab) {
+  return {
+    imageAssets: tab === 'images',
+    imageHistory: tab === 'images',
+    singleVideos: tab === 'videos',
+    marketingVideos: tab === 'videos',
+  }
+}
+
+/** 返回图片地址的降级顺序，去空并防止同一地址重复尝试。 */
+export function imageSourceCandidates(
+  material: Pick<ImageMaterial, 'url' | 'thumbnailUrl' | 'previewUrl'>,
+  purpose: 'grid' | 'detail',
+): string[] {
+  const ordered = purpose === 'grid'
+    ? [material.thumbnailUrl, material.previewUrl, material.url]
+    : [material.previewUrl, material.url]
+  return [...new Set(ordered.filter((value): value is string => Boolean(value)))]
+}
+
 export function buildImageMaterials(
   assets: ImageAssetInput[],
   history: GeneratedImageHistoryInput[],
@@ -96,6 +132,8 @@ export function buildImageMaterials(
     source: asset.kind,
     name: asset.name,
     url: asset.image_url,
+    thumbnailUrl: asset.thumbnail_url || null,
+    previewUrl: asset.preview_url || null,
     createdAt: asset.created_at,
     width: asset.width,
     height: asset.height,

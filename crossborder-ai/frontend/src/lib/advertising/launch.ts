@@ -40,6 +40,9 @@ const DRAFT_STATUS_LABELS: Record<string, string> = {
   validated: '构建校验通过',
   paused_ready: '暂停草稿已创建',
   build_failed: '构建失败',
+  activation_pending: '启用确认中',
+  activation_failed: '启用待核对',
+  removed: '平台已移除',
 }
 
 const MISSING_REQUIREMENT_LABELS: Record<string, string> = {
@@ -49,6 +52,13 @@ const MISSING_REQUIREMENT_LABELS: Record<string, string> = {
   account: '待选择广告账户',
   budget: '待确认预算',
   audience: '待确认受众',
+  campaign_not_ready: '待创建 Google Ads 暂停草稿',
+  draft_not_paused_ready: '草稿当前状态不可启用',
+  landing_page_missing: '验证页尚未发布',
+  experiment_not_running: '验证实验尚未运行',
+  currency_mismatch: '投放币种与验证预算不一致',
+  channel_permission_pending: '渠道权限待完成',
+  provider_state_mismatch: '平台状态待核对',
 }
 
 /** 日预算乘以投放天数；页面展示与确认快照都使用这个结果。 */
@@ -83,5 +93,17 @@ export function missingRequirementLabels(requirements: string[]): string[] {
 /** 未识别的后端状态保持中性，不把未知状态误报成成功。 */
 export function adLaunchStatusLabel(status: string): string {
   return DRAFT_STATUS_LABELS[status] || '状态待确认'
+}
+
+const ACTION_LABELS: Record<string, string> = {
+  activate: '确认并启用',
+  pause: '暂停投放',
+  update_budget: '修改日预算',
+  sync_status: '同步状态',
+}
+
+/** 动作按钮文案与后端 ActionRun 类型保持一致。 */
+export function adLaunchActionLabel(action: string): string {
+  return ACTION_LABELS[action] || '执行动作'
 }
 

@@ -85,6 +85,7 @@ export function CreativeTrendInlinePanel({
           type="button"
           variant="outline"
           size="sm"
+          className="min-h-11 sm:min-h-8"
           disabled={productName.trim().length < 2 || mutation.isPending}
           onClick={() => mutation.mutate()}
         >

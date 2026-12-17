@@ -2,6 +2,67 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.8.5 - 2026-12-18
+
+### 交付主题
+
+打通出海验证到 YouTube 受控投放的完整准备链路：验证工作台直接进入视频工作台，生成验证素材，创建受实验预算约束的暂停广告草稿，并通过 `ActionRun` 确认启用、暂停和同步真实状态。
+
+### 业务变化
+
+- 验证工作台投放准备区现在展示关联活动、投放草稿、平台消耗、剩余预算和草稿状态。
+- 验证工作台新增“生成验证视频”直出入口，视频工作台自动带入实验商品、目标市场、语言和验证假设，不再跳转 Agent 对话。
+- 视频项目保存验证实验对应的 `campaign_id`，成片成功后可直接进入该实验的投放准备。
+- 投放草稿支持通过 `validation_experiment_id` 关联验证实验，市场、语言和预算币种必须与实验一致。
+- 验证实验的草稿承诺预算和平台实际消耗不能突破测试总预算，超额创建或修改预算会被拒绝。
+- 关联实验的 YouTube 投放最终落地页必须是已发布验证页，并经过第一方点击入口注入 `veya_click_id`。
+- 投放中心展示验证剩余预算、已承诺预算、Google Ads Campaign、平台状态、最近同步时间和最新动作。
+- YouTube 暂停草稿支持“确认并启用”“暂停投放”“修改日预算”“同步状态”，所有写操作均进入现有 `ActionRun`。
+- 启用前确认层展示日预算、总预算、实验剩余预算、Google Ads 账户和验证落地页，并要求确认预算上限、受众与落地页。
+- 同一次预算确认不会产生重复动作，平台状态只有回读为 `ENABLED` 或 `PAUSED` 后才更新。
+- 平台广告消耗优先作为验证预算实际消耗；人工补录的广告费用不再与平台消耗重复计数，其他验证成本仍可单独计入。
+- 视频工作台和投放中心将“问 AI”入口移至页头，并隐藏全局悬浮球，避免遮挡创作区、预算确认区和设置卡片。
+- 视频工作台移动端 Tab、生成、下载、投放、时长、模板和引擎控件统一达到 44px 触控热区。
+- Meta 继续明确显示权限待完成，不出现真实启用按钮。
+
+### 技术与数据
+
+- 新增 `ad_channel_adapter.py`，定义广告渠道同步协议和 Meta/YouTube 能力边界。
+- 新增 `market_validation_delivery.py`，统一计算关联草稿、承诺预算、平台消耗、曝光、点击和剩余预算。
+- 新增 `ad_launch_action_service.py`，通过现有 `WorkItem`、`ActionRun`、`ads.campaign.resume`、`ads.campaign.pause` 和 `ads.campaign.budget.update` 创建受控动作。
+- 新增 `ad_launch_lifecycle.py`，统一处理 Google Ads `ENABLED`、`PAUSED`、`REMOVED` 回读和草稿状态映射。
+- `AdLaunchDraft` 响应新增验证实验、交付摘要、平台状态、可执行动作、阻断原因和最新动作。
+- 新增 `GET /ad-launches/{draft_id}`、`POST /ad-launches/{draft_id}/actions` 和 `POST /ad-launches/{draft_id}/sync-status`；草稿列表支持按 `validation_experiment_id` 过滤。
+- `POST /ad-launches` 新增 `validation_experiment_id`，复用现有活动关联字段，不创建平行投放模型。
+- `YouTubeAdActionAdapter` 增加版本并发校验、验证预算执行前复核、状态同步和回读后草稿状态回写。
+- 既有 YouTube 指标同步任务增加投放状态回读，单条失败不影响其他草稿。
+- `POST /marketing-videos/projects` 支持 `validation_experiment_id` 和 `campaign_id`，保存到已有 `MarketingVideoProject.campaign_id`，响应返回活动标识。
+- 人工证据补录增加 `cost_kind` 元数据，区分 `ad_spend` 和 `other`。
+- 验证证据摘要新增平台消耗、人工广告费用、人工其他成本、已承诺预算和可用预算字段。
+- 复用现有模型字段，不新增数据库迁移。
+
+### 验证
+
+- 后端 R11 专项：`7 passed`。
+- 后端 R10、R11、证据闭环、YouTube 投放动作和 OpenAPI 契约组合：`26 passed`。
+- 后端 YouTube 同步、广告草稿、广告动作和契约最终组合：`32 passed`。
+- 后端 YouTube 报表同步与利润闭环回归：`35 passed`。
+- 营销视频 Agent 回归：`23 passed`。
+- 前端全量：`85 files / 299 tests passed`。
+- 前端 TypeScript 类型检查：通过。
+- Vite 生产构建：通过。
+- 首屏资源体积门禁：通过（250 KB gzip，低于 256 KB 预算）。
+- 真实浏览器验收：验证工作台投放摘要、视频工作台验证上下文、投放中心确认草稿和启用确认弹窗均完成 1440 与 390 视口检查。
+- 真实浏览器状态检查：页面无横向溢出；手机端当前页面无低于 44px 的可见按钮；视频和投放中心无悬浮球遮挡。
+- 关键截图：`validation-delivery-desktop.jpg`、`validation-delivery-mobile-390.jpg`、`video-validation-context-desktop.jpg`、`video-validation-context-mobile-390.jpg`、`advertising-validation-draft-desktop.jpg`、`advertising-draft-actions-desktop.jpg`、`advertising-draft-actions-mobile-390.jpg`、`advertising-enable-dialog-desktop.jpg`、`advertising-enable-dialog-mobile-390.jpg`。
+
+### 当前边界
+
+- 本地与自动测试使用模拟 Google Ads 响应验证启用、暂停、改预算和回读状态；真实 Google Ads 生产账户仍需执行一次端到端验收。
+- Meta 继续保留 `permission_pending`，本轮只建立渠道协议，不开放真实启用。
+- 广告曝光和点击只作为获客上下文，仍不能替代留资、承诺或付费证据。
+- 所有改动仍在当前工作区，未提交远程、未推送、未部署生产。
+
 ## v1.8.4 - 2026-12-17
 
 ### 交付主题

@@ -25,9 +25,14 @@ from app.models.ad_launch import AdLaunchDraft
 from app.models.marketing_video import MarketingVideoProject
 from app.models.marketing_analytics import MarketingReportingSettings
 from app.models.marketing_profit import MarketingFxRate
+from app.models.market_validation import MarketValidationExperiment
 from app.models.platform_connection import PlatformConnection
 from app.models.user import User
 from app.services.marketing_video_executor import _video_path
+from app.services.market_validation_delivery import (
+    ValidationDeliveryError,
+    validate_validation_budget_proposal,
+)
 from app.services.workspace_scope import workspace_access_filter
 from app.services.youtube_ads import (
     GOOGLE_OAUTH_SCOPES,
@@ -760,6 +765,37 @@ async def youtube_build(
     video_id = (draft.external_creative_id or "").strip()
     if not video_id:
         raise HTTPException(status_code=400, detail="请先上传 YouTube 视频")
+    destination_url = settings.GOOGLE_ADS_FINAL_URL or settings.APP_URL
+    if draft.marketing_campaign_id is not None:
+        experiment = (
+            await db.execute(
+                select(MarketValidationExperiment).where(
+                    MarketValidationExperiment.workspace_id
+                    == context.workspace.id,
+                    MarketValidationExperiment.campaign_id
+                    == draft.marketing_campaign_id,
+                )
+            )
+        ).scalars().first()
+        if experiment is not None:
+            try:
+                delivery = await validate_validation_budget_proposal(
+                    db,
+                    experiment,
+                    proposed_total=(
+                        Decimal(str(draft.daily_budget))
+                        * int(draft.duration_days or 0)
+                    ),
+                    exclude_draft_id=draft.id,
+                )
+            except ValidationDeliveryError as exc:
+                draft.status = "build_failed"
+                draft.error = str(exc)
+                await db.commit()
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            destination_url = (
+                f"{settings.APP_URL.rstrip('/')}{delivery['public_path']}"
+            )
     connection = await _active_connection(db, current_user.id)
     if connection is None:
         raise HTTPException(status_code=400, detail="请先连接 YouTube")
@@ -801,9 +837,7 @@ async def youtube_build(
             user=current_user,
             workspace_id=context.workspace.id,
             launch=draft,
-            destination_url=(
-                settings.GOOGLE_ADS_FINAL_URL or settings.APP_URL
-            ),
+            destination_url=destination_url,
             attribution_window_days=(
                 attribution.attribution_window_days if attribution else 7
             ),

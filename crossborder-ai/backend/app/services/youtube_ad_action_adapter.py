@@ -15,10 +15,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.crypto import decrypt_value, encrypt_value
 from app.models.ad_launch import AdLaunchDraft
+from app.models.market_validation import MarketValidationExperiment
 from app.models.platform_connection import PlatformConnection
+from app.services.ad_launch_lifecycle import apply_provider_snapshot
 from app.services.action_runtime import (
     ActionExecution,
     ActionVerification,
+)
+from app.services.market_validation_delivery import (
+    ValidationDeliveryError,
+    validate_validation_budget_proposal,
 )
 from app.services.youtube_ads import (
     GOOGLE_ADS_BASE_URL,
@@ -127,6 +133,8 @@ async def read_google_ads_campaign_state(
 class YouTubeAdActionAdapter:
     """实现 ActionAdapter 协议的 YouTube 广告动作。"""
 
+    channel = "youtube"
+
     def __init__(
         self,
         db: AsyncSession,
@@ -185,6 +193,59 @@ class YouTubeAdActionAdapter:
             normalize_customer_id(customer_id),
         )
 
+    @staticmethod
+    def _assert_version(draft: AdLaunchDraft, input_data: dict) -> None:
+        """拒绝在草稿已被同步更新后继续执行旧动作。"""
+
+        expected = input_data.get("draft_provider_version")
+        if expected not in (None, "") and int(expected) != int(
+            draft.provider_version or 1
+        ):
+            raise YouTubeAdActionError("投放状态已更新，请重新确认后再执行")
+
+    async def _recheck_validation_budget(
+        self,
+        draft: AdLaunchDraft,
+        proposed_total: Decimal,
+    ) -> None:
+        """执行前重新读取验证实验和预算，防止确认后被其他动作占用。"""
+
+        if draft.marketing_campaign_id is None:
+            return
+        experiment = (
+            await self.db.execute(
+                select(MarketValidationExperiment).where(
+                    MarketValidationExperiment.workspace_id
+                    == draft.workspace_id,
+                    MarketValidationExperiment.campaign_id
+                    == draft.marketing_campaign_id,
+                )
+            )
+        ).scalars().first()
+        if experiment is None:
+            return
+        if draft.currency.upper() != experiment.test_budget_currency.upper():
+            raise YouTubeAdActionError("投放币种与验证实验预算币种不一致")
+        try:
+            await validate_validation_budget_proposal(
+                self.db,
+                experiment,
+                proposed_total=proposed_total,
+                exclude_draft_id=draft.id,
+            )
+        except ValidationDeliveryError as exc:
+            raise YouTubeAdActionError(str(exc)) from exc
+
+    async def read_status(self, target_id: str) -> dict[str, Any]:
+        """读取草稿当前 Google Ads 状态，供投放中心手动同步。"""
+
+        draft, _connection, token, customer_id = await self._context(target_id)
+        return await read_google_ads_campaign_state(
+            access_token=token,
+            customer_id=customer_id,
+            campaign_id=str(draft.external_campaign_id),
+        )
+
     async def preflight(
         self,
         *,
@@ -195,6 +256,21 @@ class YouTubeAdActionAdapter:
         """执行前读取真实状态，并阻止超上限预算。"""
 
         draft, _connection, token, customer_id = await self._context(target_id)
+        self._assert_version(draft, input_data)
+        if action_id == "ads.campaign.resume":
+            current = await read_google_ads_campaign_state(
+                access_token=token,
+                customer_id=customer_id,
+                campaign_id=str(draft.external_campaign_id),
+            )
+            if current.get("status") != "PAUSED":
+                raise YouTubeAdActionError("只有平台状态为暂停的广告可以启用")
+            await self._recheck_validation_budget(
+                draft,
+                Decimal(str(draft.daily_budget))
+                * int(draft.duration_days or 0),
+            )
+            return current
         if action_id == "ads.campaign.budget.update":
             requested = input_data.get("daily_budget")
             cap = input_data.get("max_daily_budget")
@@ -202,6 +278,10 @@ class YouTubeAdActionAdapter:
                 raise YouTubeAdActionError("修改预算必须提供日预算和预算上限")
             if Decimal(str(requested)) > Decimal(str(cap)):
                 raise YouTubeAdActionError("日预算不能超过用户确认的预算上限")
+            await self._recheck_validation_budget(
+                draft,
+                Decimal(str(requested)) * int(draft.duration_days or 0),
+            )
         return await read_google_ads_campaign_state(
             access_token=token,
             customer_id=customer_id,
@@ -219,6 +299,7 @@ class YouTubeAdActionAdapter:
         """提交 Google Ads Mutate，写接口成功仍需回读。"""
 
         draft, _connection, token, customer_id = await self._context(target_id)
+        self._assert_version(draft, input_data)
         before = await read_google_ads_campaign_state(
             access_token=token,
             customer_id=customer_id,
@@ -257,6 +338,18 @@ class YouTubeAdActionAdapter:
             ]
         else:
             raise YouTubeAdActionError("不支持的广告动作")
+        if action_id == "ads.campaign.resume":
+            await self._recheck_validation_budget(
+                draft,
+                Decimal(str(draft.daily_budget))
+                * int(draft.duration_days or 0),
+            )
+        elif action_id == "ads.campaign.budget.update":
+            await self._recheck_validation_budget(
+                draft,
+                Decimal(str(input_data["daily_budget"]))
+                * int(draft.duration_days or 0),
+            )
         response = await mutate_google_ads(
             access_token=token,
             customer_id=customer_id,
@@ -306,6 +399,14 @@ class YouTubeAdActionAdapter:
             matched = snapshot["daily_budget_micros"] == requested
         else:
             raise YouTubeAdActionError("不支持的广告动作")
+        apply_provider_snapshot(draft, snapshot, matched=matched)
+        if action_id == "ads.campaign.budget.update" and matched:
+            requested_budget = (execution.output or {}).get(
+                "requested_daily_budget"
+            )
+            if requested_budget not in (None, ""):
+                draft.daily_budget = Decimal(str(requested_budget))
+        await self.db.flush()
         return ActionVerification(
             matched=matched,
             snapshot=snapshot,

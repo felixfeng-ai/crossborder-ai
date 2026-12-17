@@ -21,7 +21,9 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.dependencies import WorkspaceContext, get_current_user, get_web_workspace
 from app.models.image_asset import ImageAsset
+from app.models.marketing_campaign import MarketingCampaign
 from app.models.marketing_video import MarketingVideoProject, MarketingVideoShot
+from app.models.market_validation import MarketValidationExperiment
 from app.models.user import InsufficientCreditsError, User
 from app.models.video_generation_task import VideoGenerationTask
 from app.services.ai.persona_kit import build_persona_kit, fetch_persona, format_persona_block
@@ -117,6 +119,8 @@ class CreateMarketingProjectRequest(BaseModel):
     template_id: str = "presenter_demo"
     model: str = "MiniMax-H3-Lite"
     resolution: str = "480P"
+    campaign_id: str | None = None
+    validation_experiment_id: str | None = None
 
 
 class StoryboardPreviewRequest(BaseModel):
@@ -139,6 +143,8 @@ class CreateStoryboardProjectRequest(StoryboardPreviewRequest):
     language: str = Field("en", min_length=2, max_length=30)
     model: str = "MiniMax-H3-Lite"
     resolution: str = "480P"
+    campaign_id: str | None = None
+    validation_experiment_id: str | None = None
 
 
 class MarketingShotResponse(BaseModel):
@@ -169,6 +175,7 @@ class MarketingProjectResponse(BaseModel):
     language: str
     duration: int
     template_id: str
+    campaign_id: Optional[str] = None
     mode: str = "creative"
     reference_assets: list[ProductReferenceAssetResponse] = Field(default_factory=list)
     continuity_mode: str = "natural"
@@ -220,6 +227,73 @@ async def _asset_owned(
     if asset is None:
         raise HTTPException(status_code=404, detail="商品首帧不存在")
     return asset
+
+
+async def _resolve_project_campaign(
+    db: AsyncSession,
+    *,
+    current_user: User,
+    context: WorkspaceContext,
+    campaign_id: str | None,
+    validation_experiment_id: str | None,
+) -> uuid.UUID | None:
+    """校验视频项目关联的营销活动或验证实验。"""
+
+    resolved_from_experiment: uuid.UUID | None = None
+    if validation_experiment_id:
+        try:
+            experiment_id = uuid.UUID(validation_experiment_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="验证实验不存在") from exc
+        experiment = (
+            await db.execute(
+                select(MarketValidationExperiment).where(
+                    MarketValidationExperiment.id == experiment_id,
+                    MarketValidationExperiment.user_id == current_user.id,
+                    workspace_access_filter(
+                        MarketValidationExperiment,
+                        context,
+                    ),
+                )
+            )
+        ).scalar_one_or_none()
+        if experiment is None:
+            raise HTTPException(status_code=404, detail="验证实验不存在")
+        if experiment.campaign_id is None:
+            raise HTTPException(
+                status_code=400,
+                detail="请先为验证实验准备营销活动",
+            )
+        resolved_from_experiment = experiment.campaign_id
+
+    resolved_from_campaign: uuid.UUID | None = None
+    if campaign_id:
+        try:
+            campaign_uuid = uuid.UUID(campaign_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="营销活动不存在") from exc
+        campaign = (
+            await db.execute(
+                select(MarketingCampaign).where(
+                    MarketingCampaign.id == campaign_uuid,
+                    workspace_access_filter(MarketingCampaign, context),
+                )
+            )
+        ).scalar_one_or_none()
+        if campaign is None:
+            raise HTTPException(status_code=404, detail="营销活动不存在")
+        resolved_from_campaign = campaign.id
+
+    if (
+        resolved_from_experiment is not None
+        and resolved_from_campaign is not None
+        and resolved_from_experiment != resolved_from_campaign
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="验证实验与营销活动不一致",
+        )
+    return resolved_from_experiment or resolved_from_campaign
 
 
 async def _normalize_reference_assets(
@@ -484,6 +558,7 @@ async def _serialize_project(
         language=project.language,
         duration=project.duration,
         template_id=project.template_id,
+        campaign_id=str(project.campaign_id) if project.campaign_id else None,
         mode=project.mode or "creative",
         reference_assets=_parse_reference_assets(project),
         continuity_mode=(
@@ -595,6 +670,13 @@ async def create_professional_storyboard_project(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    campaign_uuid = await _resolve_project_campaign(
+        db,
+        current_user=current_user,
+        context=context,
+        campaign_id=payload.campaign_id,
+        validation_experiment_id=payload.validation_experiment_id,
+    )
     await _asset_owned(
         db,
         payload.source_asset_id,
@@ -652,6 +734,7 @@ async def create_professional_storyboard_project(
     project = MarketingVideoProject(
         user_id=current_user.id,
         workspace_id=context.workspace.id,
+        campaign_id=campaign_uuid,
         source_asset_id=uuid.UUID(payload.source_asset_id),
         reference_assets_json=json.dumps(reference_assets, ensure_ascii=False),
         title=title[:255],
@@ -741,6 +824,13 @@ async def create_marketing_project(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
+    campaign_uuid = await _resolve_project_campaign(
+        db,
+        current_user=current_user,
+        context=context,
+        campaign_id=payload.campaign_id,
+        validation_experiment_id=payload.validation_experiment_id,
+    )
     await _asset_owned(
         db,
         payload.source_asset_id,
@@ -801,6 +891,7 @@ async def create_marketing_project(
     project = MarketingVideoProject(
         user_id=current_user.id,
         workspace_id=context.workspace.id,
+        campaign_id=campaign_uuid,
         source_asset_id=uuid.UUID(payload.source_asset_id),
         reference_assets_json=json.dumps(reference_assets, ensure_ascii=False),
         title=plan["title"],

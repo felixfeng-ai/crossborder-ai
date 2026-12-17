@@ -57,6 +57,7 @@ export interface MarketingVideoProject {
   language: string
   duration: number
   template_id: string
+  campaign_id?: string | null
   mode?: 'creative' | 'script' | string
   reference_assets?: MarketingProductReference[]
   continuity_mode?: 'natural' | string

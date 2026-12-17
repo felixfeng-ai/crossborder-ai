@@ -51,5 +51,17 @@ describe('market validation entry', () => {
     expect(source).toContain('调整实验配置')
     expect(source).toContain('目标证据和预算已锁定')
   })
+
+  it('验证工作台展示关联投放和视频工作台直出入口', () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/pages/validation/MarketValidationPage.tsx'),
+      'utf8',
+    )
+
+    expect(source).toContain('生成验证视频')
+    expect(source).toContain('linked_draft_count')
+    expect(source).toContain('provider_spend')
+    expect(source).toContain('remaining_budget')
+  })
 })
 

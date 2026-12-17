@@ -26,9 +26,9 @@ def _permission(
 def build_ad_channel_catalog(settings: Settings) -> list[dict[str, Any]]:
     """返回 Meta 与 YouTube 的权限、账户和发布能力状态。"""
 
-    # 本轮只有草稿与权限目录，真实发布端点尚未接入，不能让环境开关
-    # 单独把渠道误报为可发布。
-    publish_implementation_ready = False
+    # YouTube 已接入暂停草稿和 ActionRun 受控启用；Meta 仍等待正式审核。
+    youtube_activation_ready = True
+    meta_activation_ready = False
     meta_credentials = bool(
         settings.META_AD_APP_ID and settings.META_AD_APP_SECRET
     )
@@ -41,12 +41,12 @@ def build_ad_channel_catalog(settings: Settings) -> list[dict[str, Any]]:
         google_oauth_credentials and settings.GOOGLE_OAUTH_REDIRECT_URI
     )
     meta_live = bool(
-        publish_implementation_ready
+        meta_activation_ready
         and settings.AD_LAUNCH_LIVE_PUBLISH_ENABLED
         and meta_credentials
     )
     youtube_live = bool(
-        publish_implementation_ready
+        youtube_activation_ready
         and settings.AD_LAUNCH_LIVE_PUBLISH_ENABLED
         and google_ads_credentials
     )
@@ -115,6 +115,7 @@ def build_ad_channel_catalog(settings: Settings) -> list[dict[str, Any]]:
             ],
             "app_credentials_configured": meta_credentials,
             "live_publish_enabled": meta_live,
+            "controlled_activation_enabled": False,
             "state": "ready" if meta_live else "permission_pending",
         },
         {
@@ -179,6 +180,7 @@ def build_ad_channel_catalog(settings: Settings) -> list[dict[str, Any]]:
             "app_credentials_configured": google_ads_credentials,
             "test_publish_enabled": youtube_test_ready,
             "live_publish_enabled": youtube_live,
+            "controlled_activation_enabled": youtube_live,
             "state": (
                 "ready"
                 if youtube_live

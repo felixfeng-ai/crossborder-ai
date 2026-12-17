@@ -569,14 +569,20 @@ class SchedulerService:
         from app.services.youtube_ads_reporting import (
             sync_all_youtube_ad_metrics,
         )
+        from app.services.ad_launch_action_service import (
+            sync_youtube_ad_launch_statuses,
+        )
 
         async with async_session_factory() as db:
             result = await sync_all_youtube_ad_metrics(db, days=2)
+            status_result = await sync_youtube_ad_launch_statuses(db)
+            await db.commit()
             print(
                 "[Scheduler] YouTube 广告同步完成："
                 f"{result['connections_succeeded']}/"
                 f"{result['connections_scanned']} 成功，"
-                f"{result['facts_upserted']} 条事实"
+                f"{result['facts_upserted']} 条事实，"
+                f"{status_result['synced']} 条投放状态"
             )
 
     async def _materialize_marketing_profit_locked(self):

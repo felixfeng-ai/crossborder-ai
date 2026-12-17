@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
+  Bot,
   CheckCircle2,
   ChevronDown,
   CircleAlert,
@@ -16,9 +17,12 @@ import {
   Megaphone,
   OctagonAlert,
   PauseCircle,
+  PlayCircle,
+  RefreshCw,
   Save,
   ShieldCheck,
   UploadCloud,
+  X,
   Youtube,
 } from 'lucide-react'
 import apiClient from '@/api/client'
@@ -27,6 +31,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
+  adLaunchActionLabel,
   adLaunchStatusLabel,
   audienceSummary,
   missingRequirementLabels,
@@ -35,6 +40,7 @@ import {
 } from '@/lib/advertising/launch'
 import { toErrorMessage } from '@/utils/errorMessage'
 import { cn } from '@/utils/cn'
+import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
 
 
 interface PermissionItem {
@@ -55,6 +61,7 @@ interface AdChannel {
   app_credentials_configured: boolean
   test_publish_enabled?: boolean
   live_publish_enabled: boolean
+  controlled_activation_enabled?: boolean
   state: string
 }
 
@@ -71,6 +78,10 @@ interface AdLaunchDraft {
   title: string
   objective: string
   creative_video_project_id: string | null
+  marketing_campaign_id: string | null
+  validation_experiment_id: string | null
+  validation: ValidationLink | null
+  delivery: DeliverySummary | null
   market: string
   language: string
   daily_budget: number
@@ -83,8 +94,69 @@ interface AdLaunchDraft {
   external_ad_group_id: string | null
   external_creative_id: string | null
   external_url: string | null
+  provider_status: string | null
+  provider_version: number
+  status_synced_at: string | null
+  activation_blockers: string[]
+  activation_ready: boolean
+  available_actions: string[]
+  latest_action: AdActionSummary | null
   error: string | null
   created_at: string
+}
+
+interface ValidationLink {
+  experiment_id: string
+  product_name: string
+  market: string
+  language: string
+  status: string
+  test_budget: number
+  budget_currency: string
+  committed_budget: number
+  provider_spend: number
+  remaining_budget: number
+}
+
+interface DeliverySummary {
+  linked_draft_count: number
+  provider_spend: number
+  impressions: number
+  clicks: number
+  remaining_budget: number
+  budget_currency: string
+  landing_page_published: boolean
+  public_path: string | null
+}
+
+interface AdActionSummary {
+  id: string
+  work_item_id: string
+  action_id: string
+  status: string
+  risk_level: string
+  error_code: string | null
+  confirmed_at: string | null
+  preview?: {
+    title: string
+    fields: Array<{ label: string; value: string; emphasis?: boolean }>
+  } | null
+}
+
+interface ValidationAdvertisingContext {
+  id: string
+  campaign_id: string | null
+  product_name: string
+  market: string
+  language: string
+  hypothesis: string
+  status: string
+  delivery: {
+    remaining_budget: number
+    budget_currency: string
+    landing_page_published: boolean
+    public_path: string | null
+  }
 }
 
 interface MarketingVideoOption {
@@ -124,6 +196,11 @@ interface YouTubeConnection {
   selected_customer_id?: string | null
   ads_account_error?: string | null
   token_expires_at?: number | null
+}
+
+interface AdActionDialogState {
+  draft: AdLaunchDraft
+  action: 'activate' | 'pause' | 'update_budget'
 }
 
 const MARKET_OPTIONS = [
@@ -204,12 +281,24 @@ function draftCreatives(videos: MarketingVideoOption[]) {
   return videos.filter((video) => video.status === 'succeeded')
 }
 
+function draftActionPending(draft: AdLaunchDraft): boolean {
+  return Boolean(
+    draft.latest_action &&
+      ['queued', 'running', 'awaiting_confirmation'].includes(
+        draft.latest_action.status,
+      ),
+  )
+}
+
 
 export default function AdvertisingPage() {
   const queryClient = useQueryClient()
+  const openAgentSidecar = useAgentSidecarStore((state) => state.open)
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedChannel = searchParams.get('channel')
   const requestedProject = searchParams.get('project') || ''
+  const validationExperimentId =
+    searchParams.get('validation_experiment_id') || ''
   const [selectedChannelId, setSelectedChannelId] = useState<'meta' | 'youtube'>(
     requestedChannel === 'youtube' ? 'youtube' : 'meta',
   )
@@ -230,6 +319,13 @@ export default function AdvertisingPage() {
   const [successMessage, setSuccessMessage] = useState('')
   const [selectedYouTubeChannelId, setSelectedYouTubeChannelId] = useState('')
   const [selectedYouTubeCustomerId, setSelectedYouTubeCustomerId] = useState('')
+  const [actionDialog, setActionDialog] = useState<AdActionDialogState | null>(
+    null,
+  )
+  const [actionDailyBudget, setActionDailyBudget] = useState('')
+  const [actionBudgetCap, setActionBudgetCap] = useState('')
+  const [actionBudgetConfirmed, setActionBudgetConfirmed] = useState(false)
+  const [actionAudienceConfirmed, setActionAudienceConfirmed] = useState(false)
 
   const overviewQuery = useQuery<AdLaunchOverview>({
     queryKey: ['ad-launch-overview'],
@@ -240,11 +336,35 @@ export default function AdvertisingPage() {
   })
 
   const draftsQuery = useQuery<{ total: number; items: AdLaunchDraft[] }>({
-    queryKey: ['ad-launch-drafts'],
+    queryKey: ['ad-launch-drafts', validationExperimentId],
     queryFn: async () => {
-      const response = await apiClient.get('/ad-launches')
+      const response = await apiClient.get('/ad-launches', {
+        params: validationExperimentId
+          ? { validation_experiment_id: validationExperimentId }
+          : undefined,
+      })
       return response.data
     },
+    refetchInterval: (query) =>
+      query.state.data?.items.some((item) =>
+        item.latest_action &&
+        ['queued', 'running', 'awaiting_confirmation'].includes(
+          item.latest_action.status,
+        ),
+      )
+        ? 3000
+        : false,
+  })
+
+  const validationContextQuery = useQuery<ValidationAdvertisingContext>({
+    queryKey: ['ad-launch-validation-context', validationExperimentId],
+    queryFn: async () => {
+      const response = await apiClient.get(
+        `/market-validations/${validationExperimentId}`,
+      )
+      return response.data
+    },
+    enabled: Boolean(validationExperimentId),
   })
 
   const videosQuery = useQuery<MarketingVideoOption[]>({
@@ -281,6 +401,7 @@ export default function AdvertisingPage() {
   }, [youtubeConnectionQuery.data])
 
   const channels = overviewQuery.data?.channels || []
+  const validationContext = validationContextQuery.data || null
   const completedVideos = useMemo(
     () => draftCreatives(videosQuery.data || []),
     [videosQuery.data],
@@ -303,6 +424,19 @@ export default function AdvertisingPage() {
       .filter(Boolean),
     exclusions: [],
   }
+
+  useEffect(() => {
+    if (!validationContext) return
+    setSelectedChannelId('youtube')
+    setMarket(validationContext.market)
+    setLanguage(validationContext.language)
+    setCurrency(validationContext.delivery.budget_currency)
+    setTitle((current) =>
+      current.trim()
+        ? current
+        : `${validationContext.product_name} · ${validationContext.market} 验证投放`,
+    )
+  }, [validationContext?.id])
 
   useEffect(() => {
     if (searchParams.get('youtube_connected') === '1') {
@@ -379,6 +513,7 @@ export default function AdvertisingPage() {
           title: title.trim(),
           objective,
           creative_video_project_id: selectedProjectId || null,
+          validation_experiment_id: validationExperimentId || undefined,
           market,
           language,
           daily_budget: budgetNumber,
@@ -537,6 +672,83 @@ export default function AdvertisingPage() {
     onError: (error) => setActionError(toErrorMessage(error, 'Google Ads 草稿构建失败')),
   })
 
+  const syncStatusMutation = useMutation({
+    mutationFn: async (draft: AdLaunchDraft) => {
+      const response = await apiClient.post(
+        `/ad-launches/${draft.id}/sync-status`,
+      )
+      return response.data as AdLaunchDraft
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: (draft) => {
+      setSuccessMessage(
+        `平台状态已同步：${draft.provider_status || '待确认'}`,
+      )
+      queryClient.invalidateQueries({ queryKey: ['ad-launch-drafts'] })
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '同步 Google Ads 状态失败')),
+  })
+
+  const adActionMutation = useMutation({
+    mutationFn: async (input: {
+      draft: AdLaunchDraft
+      action: 'activate' | 'pause' | 'update_budget'
+      dailyBudget?: number
+      maxDailyBudget?: number
+      budgetConfirmed: boolean
+      audienceConfirmed: boolean
+    }) => {
+      const response = await apiClient.post(
+        `/ad-launches/${input.draft.id}/actions`,
+        {
+          action: input.action,
+          daily_budget: input.dailyBudget,
+          max_daily_budget: input.maxDailyBudget,
+          budget_confirmed: input.budgetConfirmed,
+          audience_confirmed: input.audienceConfirmed,
+          confirm: true,
+        },
+        { headers: { 'Idempotency-Key': crypto.randomUUID() } },
+      )
+      return response.data as {
+        action_run_id: string
+        status: string
+      }
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: (result, input) => {
+      setSuccessMessage(
+        `${adLaunchActionLabel(input.action)}已提交，动作状态：${result.status}`,
+      )
+      setActionDialog(null)
+      setActionBudgetConfirmed(false)
+      setActionAudienceConfirmed(false)
+      queryClient.invalidateQueries({ queryKey: ['ad-launch-drafts'] })
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '投放动作提交失败')),
+  })
+
+  const openActionDialog = (
+    draft: AdLaunchDraft,
+    action: 'activate' | 'pause' | 'update_budget',
+  ) => {
+    setActionDialog({ draft, action })
+    setActionDailyBudget(String(draft.daily_budget))
+    setActionBudgetCap(String(draft.daily_budget))
+    setActionBudgetConfirmed(false)
+    setActionAudienceConfirmed(false)
+    setActionError('')
+    setSuccessMessage('')
+  }
+
   const chooseChannel = (channel: AdChannel['channel']) => {
     setSelectedChannelId(channel)
     setSuccessMessage('')
@@ -556,6 +768,19 @@ export default function AdvertisingPage() {
     budgetConfirmed &&
     audienceConfirmed &&
     !createMutation.isPending
+  const actionBudgetNumber = Number(actionDailyBudget) || 0
+  const actionCapNumber = Number(actionBudgetCap) || 0
+  const canSubmitAdAction =
+    Boolean(actionDialog) &&
+    !adActionMutation.isPending &&
+    (actionDialog?.action === 'pause' ||
+      (actionDialog?.action === 'activate' &&
+        actionBudgetConfirmed &&
+        actionAudienceConfirmed) ||
+      (actionDialog?.action === 'update_budget' &&
+        actionBudgetConfirmed &&
+        actionBudgetNumber > 0 &&
+        actionCapNumber >= actionBudgetNumber))
   const youtubeConnectionStatus =
     youtubeConnectionQuery.data?.status || 'not_connected'
   const youtubeConnected = youtubeConnectionStatus === 'connected'
@@ -583,11 +808,55 @@ export default function AdvertisingPage() {
             选择已完成视频，确认渠道、预算和受众，再把投放任务交给 Meta 或 YouTube。
           </p>
         </div>
-        <div className="flex min-h-9 items-center gap-2 border border-border px-3 text-xs text-muted-foreground">
-          <ShieldCheck className="h-4 w-4 text-[color:var(--factory-mint)]" />
-          真实发布由应用审批状态控制
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            onClick={openAgentSidecar}
+          >
+            <Bot className="mr-2 h-4 w-4" />
+            问 AI
+          </Button>
+          <div className="hidden min-h-9 items-center gap-2 border border-border px-3 text-xs text-muted-foreground sm:flex">
+            <ShieldCheck className="h-4 w-4 text-[color:var(--factory-mint)]" />
+            真实发布由应用审批状态控制
+          </div>
         </div>
       </header>
+
+      {validationContext && (
+        <section className="flex flex-wrap items-center justify-between gap-4 border border-border bg-[var(--factory-panel)] px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-[11px] text-muted-foreground">当前验证实验</p>
+            <p className="mt-1 truncate text-sm font-medium">
+              {validationContext.product_name} · {validationContext.market}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+            <span className="text-muted-foreground">
+              剩余预算
+              <strong className="metric-number ml-2 text-foreground">
+                {formatCurrency(
+                  validationContext.delivery.remaining_budget,
+                  validationContext.delivery.budget_currency,
+                )}
+              </strong>
+            </span>
+            <Badge
+              variant={
+                validationContext.delivery.landing_page_published
+                  ? 'success'
+                  : 'warning'
+              }
+            >
+              {validationContext.delivery.landing_page_published
+                ? '验证页已发布'
+                : '验证页待发布'}
+            </Badge>
+          </div>
+        </section>
+      )}
 
       {actionError && (
         <div className="flex items-start gap-2 border border-[color:rgba(217,139,112,0.35)] bg-[rgba(217,139,112,0.08)] px-3 py-2 text-sm text-[color:var(--factory-coral)]">
@@ -776,6 +1045,7 @@ export default function AdvertisingPage() {
                 <Button
                   type="button"
                   size="sm"
+                  className="min-h-11 sm:min-h-8"
                   onClick={() => selectYouTubeMutation.mutate()}
                   disabled={
                     selectYouTubeMutation.isPending ||
@@ -792,7 +1062,13 @@ export default function AdvertisingPage() {
                 </Button>
               ) : youtubeNeedsAdsAccount ? (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button variant="outline" size="sm" type="button" asChild>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    className="min-h-11 sm:min-h-8"
+                    asChild
+                  >
                     <a
                       href="https://ads.google.com/nav/selectaccount?sf=mt:"
                       target="_blank"
@@ -806,6 +1082,7 @@ export default function AdvertisingPage() {
                     variant="outline"
                     size="sm"
                     type="button"
+                    className="min-h-11 sm:min-h-8"
                     onClick={() => refreshYouTubeMutation.mutate()}
                     disabled={refreshYouTubeMutation.isPending}
                   >
@@ -820,6 +1097,7 @@ export default function AdvertisingPage() {
                   type="button"
                   variant="outline"
                   size="sm"
+                  className="min-h-11 sm:min-h-8"
                   onClick={() => connectYouTubeMutation.mutate()}
                   disabled={connectYouTubeMutation.isPending}
                 >
@@ -992,6 +1270,7 @@ export default function AdvertisingPage() {
                 <select
                   id="ad-currency"
                   value={currency}
+                  disabled={Boolean(validationContext)}
                   onChange={(event) => {
                     setCurrency(event.target.value)
                     setBudgetConfirmed(false)
@@ -1179,6 +1458,33 @@ export default function AdvertisingPage() {
                       Google Ads Campaign ID：{draft.external_campaign_id}
                     </p>
                   )}
+                  {draft.validation && (
+                    <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                      验证剩余预算{' '}
+                      {formatCurrency(
+                        draft.validation.remaining_budget,
+                        draft.validation.budget_currency,
+                      )}{' '}
+                      · 已承诺{' '}
+                      {formatCurrency(
+                        draft.validation.committed_budget,
+                        draft.validation.budget_currency,
+                      )}
+                    </p>
+                  )}
+                  {(draft.provider_status || draft.status_synced_at) && (
+                    <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
+                      Google Ads：{draft.provider_status || '待同步'}
+                      {draft.status_synced_at
+                        ? ` · ${new Date(draft.status_synced_at).toLocaleString('zh-CN')}`
+                        : ''}
+                    </p>
+                  )}
+                  {draft.latest_action && (
+                    <p className="mt-1 text-[11px] leading-4 text-[var(--factory-accent)]">
+                      最近动作：{draft.latest_action.action_id} · {draft.latest_action.status}
+                    </p>
+                  )}
                   {draft.error && (
                     <p className="mt-1 break-words text-[11px] leading-4 text-[color:var(--factory-coral)]">
                       {draft.error}
@@ -1226,11 +1532,75 @@ export default function AdvertisingPage() {
                         )}
                         上传视频
                       </Button>
-                    ) : draft.status === 'paused_ready' ? (
-                      <span className="inline-flex min-h-9 items-center gap-1.5 border border-border px-3 text-xs text-muted-foreground">
-                        <PauseCircle className="h-4 w-4" />
-                        暂停草稿已创建
-                      </span>
+                    ) : ['paused_ready', 'paused', 'active'].includes(
+                      draft.status,
+                    ) ? (
+                      <>
+                        {draft.status === 'active' ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            type="button"
+                            className="min-h-11 sm:min-h-8"
+                            disabled={draftActionPending(draft)}
+                            onClick={() => openActionDialog(draft, 'pause')}
+                          >
+                            <PauseCircle className="mr-1.5 h-4 w-4" />
+                            暂停投放
+                          </Button>
+                        ) : draft.activation_ready ? (
+                          <Button
+                            size="sm"
+                            type="button"
+                            className="min-h-11 sm:min-h-8"
+                            disabled={
+                              draftActionPending(draft) ||
+                              !youtubeConnected
+                            }
+                            onClick={() => openActionDialog(draft, 'activate')}
+                          >
+                            <PlayCircle className="mr-1.5 h-4 w-4" />
+                            确认并启用
+                          </Button>
+                        ) : (
+                          <span className="inline-flex min-h-11 items-center border border-border px-3 text-xs text-muted-foreground sm:min-h-8">
+                            {missingRequirementLabels(
+                              draft.activation_blockers || [],
+                            )[0] || '等待启用条件'}
+                          </span>
+                        )}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          className="min-h-11 sm:min-h-8"
+                          disabled={syncStatusMutation.isPending}
+                          onClick={() => syncStatusMutation.mutate(draft)}
+                        >
+                          <RefreshCw
+                            className={cn(
+                              'mr-1.5 h-4 w-4',
+                              syncStatusMutation.isPending && 'animate-spin',
+                            )}
+                          />
+                          同步状态
+                        </Button>
+                        {draft.available_actions.includes('update_budget') && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            type="button"
+                            className="min-h-11 sm:min-h-8"
+                            disabled={draftActionPending(draft)}
+                            onClick={() =>
+                              openActionDialog(draft, 'update_budget')
+                            }
+                          >
+                            <Save className="mr-1.5 h-4 w-4" />
+                            修改日预算
+                          </Button>
+                        )}
+                      </>
                     ) : (
                       <>
                         <Button
@@ -1274,6 +1644,218 @@ export default function AdvertisingPage() {
           </div>
         )}
       </section>
+
+      {actionDialog && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !adActionMutation.isPending) {
+              setActionDialog(null)
+            }
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ad-action-dialog-title"
+            className="max-h-[calc(100dvh-32px)] w-full max-w-[560px] overflow-y-auto border border-[var(--factory-line-strong)] bg-[var(--factory-panel)] shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+              <div className="min-w-0">
+                <p className="text-[11px] text-muted-foreground">Google Ads 受控动作</p>
+                <h2
+                  id="ad-action-dialog-title"
+                  className="mt-1 text-base font-semibold"
+                >
+                  {adLaunchActionLabel(actionDialog.action)}
+                </h2>
+                <p className="mt-1 truncate text-xs text-muted-foreground">
+                  {actionDialog.draft.title}
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="min-h-11 min-w-11 shrink-0"
+                aria-label="关闭投放动作确认"
+                disabled={adActionMutation.isPending}
+                onClick={() => setActionDialog(null)}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              {actionDialog.action !== 'pause' && (
+                <div className="grid grid-cols-2 gap-3 border border-border bg-background p-3 text-xs">
+                  <div>
+                    <p className="text-muted-foreground">日预算</p>
+                    <p className="metric-number mt-1 font-medium">
+                      {formatCurrency(
+                        actionDialog.action === 'update_budget'
+                          ? actionBudgetNumber
+                          : actionDialog.draft.daily_budget,
+                        actionDialog.draft.currency,
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">投放总预算</p>
+                    <p className="metric-number mt-1 font-medium">
+                      {formatCurrency(
+                        actionDialog.action === 'update_budget'
+                          ? totalAdBudget(
+                              actionBudgetNumber,
+                              actionDialog.draft.duration_days,
+                            )
+                          : actionDialog.draft.total_budget,
+                        actionDialog.draft.currency,
+                      )}
+                    </p>
+                  </div>
+                  {actionDialog.draft.validation && (
+                    <div className="col-span-2 border-t border-border pt-3">
+                      <p className="text-muted-foreground">验证实验剩余预算</p>
+                      <p className="metric-number mt-1 font-medium">
+                        {formatCurrency(
+                          actionDialog.draft.validation.remaining_budget,
+                          actionDialog.draft.validation.budget_currency,
+                        )}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {actionDialog.action === 'update_budget' && (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ad-action-daily-budget">新的日预算</Label>
+                    <Input
+                      id="ad-action-daily-budget"
+                      type="number"
+                      min="1"
+                      value={actionDailyBudget}
+                      onChange={(event) => setActionDailyBudget(event.target.value)}
+                      className="h-11"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ad-action-budget-cap">预算上限</Label>
+                    <Input
+                      id="ad-action-budget-cap"
+                      type="number"
+                      min="1"
+                      value={actionBudgetCap}
+                      onChange={(event) => setActionBudgetCap(event.target.value)}
+                      className="h-11"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {actionDialog.action === 'activate' && (
+                <div className="space-y-2 border-y border-border py-3 text-xs">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-muted-foreground">Google Ads 账户</span>
+                    <span className="text-right font-medium">
+                      {connectedAdsAccount?.name || '已连接账户'}
+                    </span>
+                  </div>
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="text-muted-foreground">验证落地页</span>
+                    <span className="max-w-[320px] break-all text-right font-mono text-[11px]">
+                      {actionDialog.draft.delivery?.public_path || '待确认'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {actionDialog.action === 'pause' ? (
+                <p className="text-sm leading-6 text-muted-foreground">
+                  确认后会写入 Google Ads 并回读暂停状态。暂停期间不会继续产生新的曝光。
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 border border-border bg-background px-3 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={actionBudgetConfirmed}
+                      onChange={(event) =>
+                        setActionBudgetConfirmed(event.target.checked)
+                      }
+                      className="h-4 w-4 accent-[var(--factory-accent)]"
+                    />
+                    确认预算上限与投放天数
+                  </label>
+                  {actionDialog.action === 'activate' && (
+                    <label className="flex min-h-11 cursor-pointer items-center gap-3 border border-border bg-background px-3 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={actionAudienceConfirmed}
+                        onChange={(event) =>
+                          setActionAudienceConfirmed(event.target.checked)
+                        }
+                        className="h-4 w-4 accent-[var(--factory-accent)]"
+                      />
+                      确认受众、视频与验证落地页
+                    </label>
+                  )}
+                </div>
+              )}
+
+              <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-end">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11"
+                  disabled={adActionMutation.isPending}
+                  onClick={() => setActionDialog(null)}
+                >
+                  取消
+                </Button>
+                <Button
+                  type="button"
+                  className="min-h-11"
+                  disabled={!canSubmitAdAction}
+                  onClick={() =>
+                    adActionMutation.mutate({
+                      draft: actionDialog.draft,
+                      action: actionDialog.action,
+                      dailyBudget:
+                        actionDialog.action === 'update_budget'
+                          ? actionBudgetNumber
+                          : undefined,
+                      maxDailyBudget:
+                        actionDialog.action === 'update_budget'
+                          ? actionCapNumber
+                          : undefined,
+                      budgetConfirmed:
+                        actionDialog.action === 'pause'
+                          ? true
+                          : actionBudgetConfirmed,
+                      audienceConfirmed:
+                        actionDialog.action === 'activate'
+                          ? actionAudienceConfirmed
+                          : true,
+                    })
+                  }
+                >
+                  {adActionMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="mr-2 h-4 w-4" />
+                  )}
+                  {actionDialog.action === 'activate'
+                    ? '确认并启用'
+                    : adLaunchActionLabel(actionDialog.action)}
+                </Button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   )
 }

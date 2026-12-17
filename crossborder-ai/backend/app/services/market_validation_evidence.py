@@ -93,6 +93,7 @@ def serialize_landing_page(page: ValidationLandingPage) -> dict[str, Any]:
 def serialize_evidence_event(event: ValidationEvidenceEvent) -> dict[str, Any]:
     """输出证据事件，绝不返回加密联系方式。"""
 
+    metadata = _json_object(event.metadata_json)
     return {
         "id": str(event.id),
         "event_type": event.event_type,
@@ -106,6 +107,7 @@ def serialize_evidence_event(event: ValidationEvidenceEvent) -> dict[str, Any]:
         "verification_status": event.verification_status,
         "proof_url": event.proof_url,
         "note": event.note,
+        "cost_kind": metadata.get("cost_kind", "ad_spend"),
         "has_contact": bool(event.contact_encrypted),
         "has_click_id": bool(event.click_id),
         "created_at": event.created_at.isoformat(),
@@ -131,6 +133,7 @@ def serialize_decision_snapshot(
 def summarize_validation_evidence(
     experiment: MarketValidationExperiment,
     events: Iterable[ValidationEvidenceEvent],
+    delivery: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """把证据事件聚合为前端和决策引擎共用的确定性格局。"""
 
@@ -143,7 +146,8 @@ def summarize_validation_evidence(
     by_level = {level: 0 for level in LEVEL_ORDER}
     by_status = Counter(event.verification_status for event in event_list)
     qualified_events: list[ValidationEvidenceEvent] = []
-    budget_spent = Decimal("0")
+    manual_ad_spend = Decimal("0")
+    manual_other_cost = Decimal("0")
 
     for event in event_list:
         level = EVENT_LEVELS.get(event.event_type, "E0")
@@ -155,7 +159,11 @@ def summarize_validation_evidence(
             and (event.cost_currency or "").upper()
             == experiment.test_budget_currency.upper()
         ):
-            budget_spent += event.cost_amount
+            metadata = _json_object(event.metadata_json)
+            if metadata.get("cost_kind") == "other":
+                manual_other_cost += event.cost_amount
+            else:
+                manual_ad_spend += event.cost_amount
 
     target_count = sum(
         1
@@ -172,7 +180,20 @@ def summarize_validation_evidence(
             break
 
     budget_limit = experiment.test_budget
+    provider_spend = Decimal(
+        str((delivery or {}).get("provider_spend") or 0)
+    )
+    budget_spent = (
+        provider_spend + manual_other_cost
+        if provider_spend > 0
+        else manual_ad_spend + manual_other_cost
+    )
     remaining = budget_limit - budget_spent
+    available_budget = (
+        Decimal(str(delivery.get("remaining_budget") or 0))
+        if delivery is not None
+        else max(Decimal("0"), remaining)
+    )
     return {
         "total_events": len(event_list),
         "qualified_events": len(qualified_events),
@@ -187,6 +208,13 @@ def summarize_validation_evidence(
         "required_count": required_count,
         "budget_limit": _money(budget_limit),
         "budget_spent": _money(budget_spent),
+        "manual_ad_spend": _money(manual_ad_spend),
+        "manual_other_cost": _money(manual_other_cost),
+        "provider_spend": _money(provider_spend),
+        "committed_budget": _money(
+            Decimal(str((delivery or {}).get("committed_budget") or 0))
+        ),
+        "available_budget": _money(max(Decimal("0"), available_budget)),
         "budget_remaining": _money(max(Decimal("0"), remaining)),
         "budget_currency": experiment.test_budget_currency,
         "exhausted": budget_spent >= budget_limit,

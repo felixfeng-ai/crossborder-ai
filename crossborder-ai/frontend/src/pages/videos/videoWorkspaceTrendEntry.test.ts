@@ -23,4 +23,15 @@ describe('video workspace creative trend entry', () => {
     expect(panelSource).toContain('应用到创意方案')
     expect(panelSource).not.toContain('/app/marketing-agent')
   })
+
+  it('视频工作台直接承接验证实验上下文并生成验证投放素材', () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/pages/videos/MarketingVideosPage.tsx'),
+      'utf8',
+    )
+
+    expect(source).toContain('validation_experiment_id')
+    expect(source).toContain('用于出海验证')
+    expect(source).not.toContain('/app/marketing-agent')
+  })
 })

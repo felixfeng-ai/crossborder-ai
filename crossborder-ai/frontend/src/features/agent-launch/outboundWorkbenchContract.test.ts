@@ -124,11 +124,18 @@ describe('AI 出海工作台主链路契约', () => {
     )
 
     expect(sidecar).toContain("const validationPage = location.pathname.startsWith('/app/validation')")
-    expect(sidecar).toContain('hiddenOnFullPage = isAgentFullPage(location.pathname) || validationPage')
+    expect(sidecar).toContain("const videoWorkspace = location.pathname.startsWith('/app/videos')")
+    expect(sidecar).toContain("const advertisingPage = location.pathname.startsWith('/app/advertising')")
+    expect(sidecar).toContain('validationPage ||')
+    expect(sidecar).toContain('videoWorkspace ||')
+    expect(sidecar).toContain('advertisingPage')
     expect(sidecar).not.toContain('compactOnMobile')
     expect(page).toContain('onOpenAgent')
     expect(page).toContain('问 AI')
     expect(page).not.toContain('min-h-11 lg:hidden')
+    const videoPage = readSource('src/pages/videos/VideoWorkspacePage.tsx')
+    expect(videoPage).toContain('openAgentSidecar')
+    expect(videoPage).toContain('问 AI')
   })
 
   it('客户页面预览使用统一英文层级和更宽的内边距', () => {

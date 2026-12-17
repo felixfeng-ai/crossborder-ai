@@ -32,8 +32,15 @@ export function AgentSidecar() {
   )
 
   const validationPage = location.pathname.startsWith('/app/validation')
+  const videoWorkspace = location.pathname.startsWith('/app/videos')
+  const advertisingPage = location.pathname.startsWith('/app/advertising')
   // 验证工作台在流程区提供行内 AI 入口，全端隐藏悬浮球以免遮挡计划与表单。
-  const hiddenOnFullPage = isAgentFullPage(location.pathname) || validationPage
+  // 视频工作台在页头提供行内入口，避免悬浮球遮挡创作与投放设置。
+  const hiddenOnFullPage =
+    isAgentFullPage(location.pathname) ||
+    validationPage ||
+    videoWorkspace ||
+    advertisingPage
   const effectiveContext =
     context.route === location.pathname
       ? context

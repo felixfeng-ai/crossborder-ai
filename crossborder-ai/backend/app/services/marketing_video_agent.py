@@ -12,6 +12,7 @@ from app.services.minimax_video import PRODUCT_LOCK_PROMPT, estimate_video_credi
 
 PLATFORM_OPTIONS = (
     {"id": "tiktok", "name": "TikTok / Reels / Shorts", "ratio": "9:16"},
+    {"id": "youtube", "name": "YouTube Shorts / Demand Gen", "ratio": "9:16"},
     {"id": "shopify_ads", "name": "Shopify 广告", "ratio": "9:16"},
     {"id": "marketplace", "name": "通用电商详情页", "ratio": "9:16"},
 )

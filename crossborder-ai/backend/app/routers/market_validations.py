@@ -33,6 +33,7 @@ from app.services.market_validation_evidence import (
     summarize_validation_evidence,
 )
 from app.services.market_validation_plan import build_market_validation_plan
+from app.services.market_validation_delivery import summarize_validation_delivery
 from app.services.marketing_campaigns import (
     build_validation_campaign,
     serialize_campaign,
@@ -185,6 +186,7 @@ class ManualEvidenceCreate(BaseModel):
     currency: str | None = Field(default=None, min_length=3, max_length=8)
     cost_amount: Decimal | None = Field(default=None, ge=0, le=100_000_000)
     cost_currency: str | None = Field(default=None, min_length=3, max_length=8)
+    cost_kind: Literal["ad_spend", "other"] = "ad_spend"
     proof_url: str | None = Field(default=None, max_length=3000)
     note: str | None = Field(default=None, max_length=4000)
 
@@ -371,7 +373,8 @@ async def _serialize_detail(
     page = await _owned_landing_page(db, record.id)
     events = await _experiment_events(db, record.id)
     decision = await _latest_decision(db, record.id)
-    summary = summarize_validation_evidence(record, events)
+    delivery = await summarize_validation_delivery(db, record)
+    summary = summarize_validation_evidence(record, events, delivery)
     payload = _serialize(record)
     product_image_url: str | None = None
     if record.product_id:
@@ -379,6 +382,7 @@ async def _serialize_detail(
         product_image_url = product.main_image_url if product else None
     payload["product_image_url"] = product_image_url
     payload["landing_page"] = serialize_landing_page(page) if page else None
+    payload["delivery"] = delivery
     payload["evidence_summary"] = summary
     payload["latest_decision"] = (
         serialize_decision_snapshot(decision) if decision else None
@@ -813,10 +817,12 @@ async def get_validation_evidence(
         db, experiment_id, current_user.id, context
     )
     events = await _experiment_events(db, record.id)
+    delivery = await summarize_validation_delivery(db, record)
     return {
         "total": len(events),
         "items": [serialize_evidence_event(event) for event in events],
-        "summary": summarize_validation_evidence(record, events),
+        "summary": summarize_validation_evidence(record, events, delivery),
+        "delivery": delivery,
     }
 
 
@@ -871,6 +877,11 @@ async def create_manual_validation_evidence(
         verification_status="documented" if proof_url else "unverified",
         proof_url=proof_url,
         note=(payload.note or "").strip() or None,
+        metadata_json=json.dumps(
+            {"cost_kind": payload.cost_kind},
+            ensure_ascii=False,
+            sort_keys=True,
+        ),
     )
     db.add(event)
     await db.commit()
@@ -891,7 +902,8 @@ async def create_validation_decision_snapshot(
         db, experiment_id, current_user.id, context
     )
     events = await _experiment_events(db, record.id)
-    summary = summarize_validation_evidence(record, events)
+    delivery = await summarize_validation_delivery(db, record)
+    summary = summarize_validation_evidence(record, events, delivery)
     decision_payload = build_validation_decision(record, summary)
     snapshot = ValidationDecisionSnapshot(
         workspace_id=context.workspace.id,

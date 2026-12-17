@@ -13,6 +13,7 @@ import {
   Bot,
   CheckCircle2,
   ChevronDown,
+  Clapperboard,
   ExternalLink,
   FileCheck2,
   FlaskConical,
@@ -42,6 +43,7 @@ import {
   type ValidationProductType,
 } from '@/lib/validation/validation'
 import { toErrorMessage } from '@/utils/errorMessage'
+import { adLaunchStatusLabel } from '@/lib/advertising/launch'
 import { cn } from '@/utils/cn'
 import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
 import {
@@ -171,9 +173,31 @@ interface ValidationDecisionSnapshot {
   created_at: string
 }
 
+interface ValidationDeliverySummary {
+  linked_draft_count: number
+  active_draft_count: number
+  paused_ready_count: number
+  committed_budget: number
+  provider_spend: number
+  impressions: number
+  clicks: number
+  remaining_budget: number
+  budget_currency: string
+  landing_page_published: boolean
+  drafts: Array<{
+    id: string
+    channel: string
+    status: string
+    provider_status: string | null
+    total_budget: number
+    currency: string
+  }>
+}
+
 interface MarketValidationDetail extends MarketValidationExperiment {
   product_image_url?: string | null
   landing_page?: ValidationLandingPageData | null
+  delivery?: ValidationDeliverySummary
   evidence_summary?: ValidationEvidenceSummary
   latest_decision?: ValidationDecisionSnapshot | null
 }
@@ -1094,6 +1118,7 @@ export default function MarketValidationPage() {
     !createMutation.isPending
   const landingPage = experimentDetail?.landing_page || null
   const latestDecision = experimentDetail?.latest_decision || null
+  const deliverySummary = experimentDetail?.delivery || null
   const publicUrl = landingPage
     ? `${typeof window !== 'undefined' ? window.location.origin : ''}${landingPage.public_path}`
     : ''
@@ -1182,6 +1207,15 @@ export default function MarketValidationPage() {
     const params = new URLSearchParams({ prompt })
     if (experiment.campaign_id) params.set('campaign_id', experiment.campaign_id)
     navigate(`/app/marketing-agent?${params.toString()}`)
+  }
+
+  const openValidationVideo = (experiment: MarketValidationExperiment) => {
+    const params = new URLSearchParams({
+      tab: 'marketing',
+      validation_experiment_id: experiment.id,
+    })
+    if (experiment.campaign_id) params.set('campaign_id', experiment.campaign_id)
+    navigate(`/app/videos?${params.toString()}`)
   }
 
   return (
@@ -1906,18 +1940,13 @@ export default function MarketValidationPage() {
             <div className="space-y-5 p-5 sm:p-6">
               {selectedExperiment.campaign_id ? (
                 <>
-                  <div className="border border-border bg-background p-4">
-                    <p className="text-[11px] text-muted-foreground">
-                      关联营销活动
-                    </p>
-                    <p className="mt-2 break-all font-mono text-xs text-foreground">
-                      {selectedExperiment.campaign_id}
-                    </p>
-                    <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                      后续营销 Agent 生成的素材和投放草稿会归入这个活动，营销决策页也会展示本次验证的证据结论。
-                    </p>
-                  </div>
-                  <div className="grid gap-2 border-y border-border py-4 text-xs sm:grid-cols-2">
+                  <div className="grid gap-3 border border-border bg-background p-4 text-xs sm:grid-cols-3">
+                    <div>
+                      <p className="text-muted-foreground">关联活动</p>
+                      <p className="mt-1 truncate font-mono">
+                        {selectedExperiment.campaign_id.slice(0, 8)}
+                      </p>
+                    </div>
                     <div>
                       <p className="text-muted-foreground">目标市场</p>
                       <p className="mt-1 font-medium">{selectedExperiment.market}</p>
@@ -1931,9 +1960,78 @@ export default function MarketValidationPage() {
                       </p>
                     </div>
                   </div>
+                  <div className="grid grid-cols-3 divide-x divide-border border-y border-border py-3 text-xs">
+                    <div className="pr-3">
+                      <p className="text-muted-foreground">投放草稿</p>
+                      <p className="metric-number mt-1 text-base">
+                        {deliverySummary?.linked_draft_count ?? 0}
+                      </p>
+                    </div>
+                    <div className="px-3">
+                      <p className="text-muted-foreground">平台消耗</p>
+                      <p className="metric-number mt-1 text-base">
+                        {formatMoney(
+                          deliverySummary?.provider_spend ?? 0,
+                          deliverySummary?.budget_currency ||
+                            selectedExperiment.test_budget_currency,
+                        )}
+                      </p>
+                    </div>
+                    <div className="pl-3">
+                      <p className="text-muted-foreground">剩余预算</p>
+                      <p className="metric-number mt-1 text-base">
+                        {formatMoney(
+                          deliverySummary?.remaining_budget ??
+                            selectedExperiment.test_budget,
+                          deliverySummary?.budget_currency ||
+                            selectedExperiment.test_budget_currency,
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  {!!deliverySummary?.drafts.length && (
+                    <div className="divide-y divide-border border-y border-border">
+                      {deliverySummary.drafts.slice(0, 3).map((draft) => (
+                        <div
+                          key={draft.id}
+                          className="flex items-center justify-between gap-3 py-2.5 text-xs"
+                        >
+                          <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground">
+                            {draft.id.slice(0, 8)}
+                          </span>
+                          <Badge variant="outline">
+                            {adLaunchStatusLabel(draft.status)}
+                          </Badge>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <Button
                       type="button"
+                      className="min-h-11"
+                      onClick={() => openValidationVideo(selectedExperiment)}
+                    >
+                      <Clapperboard className="mr-2 h-4 w-4" />
+                      生成验证视频
+                    </Button>
+                    {!!deliverySummary?.linked_draft_count && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="min-h-11"
+                        onClick={() =>
+                          navigate(
+                            `/app/advertising?validation_experiment_id=${selectedExperiment.id}`,
+                          )
+                        }
+                      >
+                        查看投放草稿
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
                       className="min-h-11"
                       onClick={() => openValidationAgent(selectedExperiment)}
                     >

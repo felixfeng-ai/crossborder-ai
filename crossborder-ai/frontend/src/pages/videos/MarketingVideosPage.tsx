@@ -55,6 +55,20 @@ interface SourceAsset {
   height: number
 }
 
+interface ValidationVideoContext {
+  id: string
+  campaign_id: string | null
+  product_name: string
+  market: string
+  language: string
+  hypothesis: string
+  status: string
+  delivery?: {
+    remaining_budget: number
+    budget_currency: string
+  }
+}
+
 const MARKET_OPTIONS = [
   { value: 'US', label: '美国' },
   { value: 'GB', label: '英国' },
@@ -77,6 +91,9 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const projectFromQuery = searchParams.get('project') || ''
+  const validationExperimentId =
+    searchParams.get('validation_experiment_id') || ''
+  const campaignFromQuery = searchParams.get('campaign_id') || ''
   const [selectedAssetId, setSelectedAssetId] = useState('')
   const [selectedReferenceIds, setSelectedReferenceIds] = useState<string[]>([])
   const [referenceRoles, setReferenceRoles] = useState<
@@ -140,6 +157,17 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
     },
   })
 
+  const validationContextQuery = useQuery<ValidationVideoContext>({
+    queryKey: ['validation-video-context', validationExperimentId],
+    queryFn: async () => {
+      const response = await apiClient.get(
+        `/market-validations/${validationExperimentId}`,
+      )
+      return response.data
+    },
+    enabled: Boolean(validationExperimentId),
+  })
+
   // 详情轮询到成功态后刷新列表，让项目状态和下载入口保持一致。
   useEffect(() => {
     if (projectQuery.data) {
@@ -154,6 +182,20 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
   const assets = assetsQuery.data || []
   const history = historyQuery.data || []
   const project = activeProject || projectQuery.data || null
+  const validationContext = validationContextQuery.data || null
+
+  useEffect(() => {
+    if (!validationContext) return
+    setProductName(validationContext.product_name)
+    setMarket(validationContext.market)
+    setLanguage(validationContext.language)
+    setPlatform('youtube')
+    setIdea((current) =>
+      current.trim()
+        ? current
+        : `围绕验证假设制作 YouTube 视频：${validationContext.hypothesis}`,
+    )
+  }, [validationContext?.id])
 
   // 后端能力可能调整档位、风格和时长，失效选择自动回退到首个可用值。
   useEffect(() => {
@@ -237,6 +279,9 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
           template_id: templateId,
           quality_tier: qualityTier,
           style_preset: stylePreset,
+          campaign_id:
+            validationContext?.campaign_id || campaignFromQuery || undefined,
+          validation_experiment_id: validationExperimentId || undefined,
         },
         { headers: { 'Idempotency-Key': crypto.randomUUID() } },
       )
@@ -315,6 +360,18 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
         </div>
       )}
 
+      {validationContext && (
+        <section className="flex flex-wrap items-center justify-between gap-3 border border-border bg-[var(--factory-panel)] px-4 py-3">
+          <div className="min-w-0">
+            <p className="text-[11px] text-muted-foreground">为出海验证生成视频</p>
+            <p className="mt-1 truncate text-sm font-medium">
+              {validationContext.product_name} · {validationContext.market} · {validationContext.language}
+            </p>
+          </div>
+          <Badge variant="outline">YouTube 验证素材</Badge>
+        </section>
+      )}
+
       {actionError && (
         <div className="border border-destructive/35 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {actionError}
@@ -365,6 +422,7 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
                 生成方案消耗 1 积分；正式渲染前会展示镜头和总积分
               </div>
               <Button
+                className="min-h-11 sm:min-h-8"
                 onClick={() => createMutation.mutate()}
                 disabled={!canGeneratePlan || createMutation.isPending}
               >
@@ -446,6 +504,7 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
               rendering={renderMutation.isPending}
               canceling={cancelMutation.isPending}
               voice={capabilities?.voice}
+              validationExperimentId={validationExperimentId}
             />
           ) : (
             <div className="flex min-h-[520px] flex-col items-center justify-center px-6 text-center">
@@ -517,7 +576,7 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
                       type="button"
                       variant={duration === value ? 'secondary' : 'ghost'}
                       size="sm"
-                      className="metric-number h-8 text-xs"
+                      className="metric-number min-h-11 text-xs sm:h-8"
                       onClick={() => setDuration(value)}
                     >
                       {value}s
@@ -533,7 +592,7 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
                       key={item.id}
                       type="button"
                       className={cn(
-                        'min-h-10 border px-2 text-left text-[11px] leading-4 transition-colors',
+                        'min-h-11 border px-2 text-left text-[11px] leading-4 transition-colors',
                         templateId === item.id
                           ? 'border-[color:var(--factory-accent)]/70 bg-[color:var(--factory-accent)]/7'
                           : 'border-border text-muted-foreground hover:bg-accent hover:text-foreground',
@@ -617,6 +676,7 @@ function ProjectWorkspace({
   rendering,
   canceling,
   voice,
+  validationExperimentId,
 }: {
   project: MarketingVideoProject
   onRender: () => void
@@ -625,6 +685,7 @@ function ProjectWorkspace({
   rendering: boolean
   canceling: boolean
   voice?: MarketingCapabilities['voice']
+  validationExperimentId?: string
 }) {
   const pipeline = buildMarketingPipeline(project)
   const plan = project.brief
@@ -760,7 +821,11 @@ function ProjectWorkspace({
         <div className="p-4">
           <p className="micro-label">成片预览</p>
           <div className="mt-3">
-            <MarketingVideoPreview project={project} voice={voice} />
+            <MarketingVideoPreview
+              project={project}
+              voice={voice}
+              validationExperimentId={validationExperimentId}
+            />
           </div>
           <div className="mt-4 grid grid-cols-2 gap-2">
             <div className="border border-border p-2.5">
@@ -788,9 +853,11 @@ function ProjectWorkspace({
 export function MarketingVideoPreview({
   project,
   voice,
+  validationExperimentId,
 }: {
   project: MarketingVideoProject
   voice?: MarketingCapabilities['voice']
+  validationExperimentId?: string
 }) {
   const [videoUrl, setVideoUrl] = useState('')
   const [error, setError] = useState('')
@@ -986,17 +1053,41 @@ export function MarketingVideoPreview({
       )}
       {project.status === 'succeeded' && (
         <div className="mt-2 space-y-2">
-          <Button variant="outline" size="sm" className="w-full" onClick={download}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-11 w-full sm:min-h-8"
+            onClick={download}
+          >
             <Download className="mr-2 h-4 w-4" />
             下载 MP4
           </Button>
+           {validationExperimentId && project.campaign_id && (
+             <Button variant="outline" size="sm" className="min-h-11 w-full" asChild>
+               <Link
+                 to={`/app/advertising?channel=youtube&project=${project.id}&validation_experiment_id=${validationExperimentId}`}
+               >
+                 用于出海验证
+               </Link>
+             </Button>
+           )}
            <div className="grid grid-cols-2 gap-2">
-             <Button variant="outline" size="sm" asChild>
+             <Button
+               variant="outline"
+               size="sm"
+               className="min-h-11 sm:min-h-8"
+               asChild
+             >
                <Link to={`/app/advertising?channel=meta&project=${project.id}`}>
                  投放 Meta
                </Link>
              </Button>
-             <Button variant="outline" size="sm" asChild>
+             <Button
+               variant="outline"
+               size="sm"
+               className="min-h-11 sm:min-h-8"
+               asChild
+             >
                <Link to={`/app/advertising?channel=youtube&project=${project.id}`}>
                  投放 YouTube
                </Link>
@@ -1006,7 +1097,7 @@ export function MarketingVideoPreview({
             <Button
               variant="outline"
               size="sm"
-              className="w-full"
+              className="min-h-11 w-full sm:min-h-8"
               onClick={downloadSubtitles}
             >
               <Captions className="mr-2 h-4 w-4" />
@@ -1017,7 +1108,7 @@ export function MarketingVideoPreview({
             <Button
               variant="outline"
               size="sm"
-              className="w-full"
+              className="min-h-11 w-full sm:min-h-8"
               onClick={generateVoiceover}
               disabled={!voice?.enabled || voicePending}
               title={voice?.reason || '生成并下载 AI 配音'}

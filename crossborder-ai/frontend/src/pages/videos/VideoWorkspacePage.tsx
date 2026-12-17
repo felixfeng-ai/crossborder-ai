@@ -1,7 +1,8 @@
 /** 视频工作台入口：在营销成片、专业分镜和商品图生视频之间切换。 */
 import { useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { Clapperboard } from 'lucide-react'
+import { Bot, Clapperboard } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   VIDEO_WORKSPACE_TABS,
@@ -9,6 +10,7 @@ import {
   type VideoWorkspaceTab,
 } from '@/lib/navigation'
 import { useAgentPageContext } from '@/lib/agent/useAgentPageContext'
+import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
 import MarketingVideosPage from './MarketingVideosPage'
 import ProfessionalStoryboardPage from './ProfessionalStoryboardPage'
 import VideosPage from './VideosPage'
@@ -16,6 +18,7 @@ import VideosPage from './VideosPage'
 
 export default function VideoWorkspacePage() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const openAgentSidecar = useAgentSidecarStore((state) => state.open)
   const tab = videoTabFromSearch(searchParams.toString())
   const tabLabel =
     VIDEO_WORKSPACE_TABS.find((item) => item.id === tab)?.label || '营销成片'
@@ -39,20 +42,35 @@ export default function VideoWorkspacePage() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-5"
     >
-      <div>
-        <h1 className="page-title flex items-center gap-2">
-          <Clapperboard className="h-6 w-6 text-primary" />
-          视频工作台
-        </h1>
-        <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-          在营销成片、专业分镜和商品图生视频之间切换，所有模式共用商品素材与服务状态。
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="page-title flex items-center gap-2">
+            <Clapperboard className="h-6 w-6 text-primary" />
+            视频工作台
+          </h1>
+          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+            在营销成片、专业分镜和商品图生视频之间切换，所有模式共用商品素材与服务状态。
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          className="min-h-11"
+          onClick={openAgentSidecar}
+        >
+          <Bot className="mr-2 h-4 w-4" />
+          问 AI
+        </Button>
       </div>
 
       <Tabs value={tab} onValueChange={switchTab}>
         <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
           {VIDEO_WORKSPACE_TABS.map((item) => (
-            <TabsTrigger key={item.id} value={item.id} className="min-w-28">
+            <TabsTrigger
+              key={item.id}
+              value={item.id}
+              className="min-h-11 min-w-28"
+            >
               {item.label}
             </TabsTrigger>
           ))}

@@ -130,6 +130,32 @@ def build_action_preview(
         )
 
     if run.action_id in {"ads.campaign.pause", "ads.campaign.resume"}:
+        fields = [
+            ActionPreviewField(
+                label="投放草稿",
+                value=run.target_id,
+                emphasis=True,
+            )
+        ]
+        if run.action_id == "ads.campaign.resume":
+            fields.extend(
+                [
+                    ActionPreviewField(
+                        label="日预算上限",
+                        value=_money(
+                            data.get("daily_budget_cap"),
+                            data.get("currency"),
+                        ),
+                    ),
+                    ActionPreviewField(
+                        label="总预算上限",
+                        value=_money(
+                            data.get("total_budget_cap"),
+                            data.get("currency"),
+                        ),
+                    ),
+                ]
+            )
         return _base_preview(
             run,
             title=(
@@ -138,13 +164,7 @@ def build_action_preview(
                 else "即将恢复广告"
             ),
             description="确认后写入 Google Ads，并回读 Campaign 最终状态。",
-            fields=[
-                ActionPreviewField(
-                    label="投放草稿",
-                    value=run.target_id,
-                    emphasis=True,
-                ),
-            ],
+            fields=fields,
             warning=high_risk_warning,
         )
 
@@ -165,7 +185,10 @@ def build_action_preview(
                 ),
                 ActionPreviewField(
                     label="预算上限",
-                    value=_string(data.get("max_daily_budget"), "未填写"),
+                    value=_money(
+                        data.get("max_daily_budget"),
+                        data.get("currency"),
+                    ),
                 ),
             ],
             warning=high_risk_warning,

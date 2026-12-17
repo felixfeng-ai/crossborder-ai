@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  adLaunchActionLabel,
   adLaunchStatusLabel,
   audienceSummary,
   missingRequirementLabels,
@@ -37,6 +38,14 @@ describe('ad launch helpers', () => {
     expect(adLaunchStatusLabel('submitting')).toBe('正在提交渠道')
     expect(adLaunchStatusLabel('failed')).toBe('提交失败')
     expect(adLaunchStatusLabel('paused_ready')).toBe('暂停草稿已创建')
+    expect(adLaunchStatusLabel('activation_pending')).toBe('启用确认中')
+    expect(adLaunchStatusLabel('activation_failed')).toBe('启用待核对')
+  })
+
+  it('启用、暂停和改预算的动作文案明确', () => {
+    expect(adLaunchActionLabel('activate')).toBe('确认并启用')
+    expect(adLaunchActionLabel('pause')).toBe('暂停投放')
+    expect(adLaunchActionLabel('update_budget')).toBe('修改日预算')
   })
 })
 

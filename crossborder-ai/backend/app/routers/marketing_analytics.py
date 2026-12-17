@@ -22,6 +22,7 @@ from app.services.market_validation_evidence import (
     serialize_decision_snapshot,
     summarize_validation_evidence,
 )
+from app.services.market_validation_delivery import summarize_validation_delivery
 from app.services.marketing_decision_service import (
     generate_marketing_decisions,
     serialize_decision,
@@ -109,9 +110,11 @@ async def _validation_contexts_by_campaign(
     for experiment in experiments:
         if experiment.campaign_id is None:
             continue
+        delivery = await summarize_validation_delivery(db, experiment)
         summary = summarize_validation_evidence(
             experiment,
             events_by_experiment.get(experiment.id, []),
+            delivery,
         )
         latest = latest_by_experiment.get(experiment.id)
         result[experiment.campaign_id] = {
@@ -119,6 +122,7 @@ async def _validation_contexts_by_campaign(
             "product_name": experiment.product_name,
             "market": experiment.market,
             "status": experiment.status,
+            "delivery": delivery,
             "evidence_summary": summary,
             "latest_decision": (
                 serialize_decision_snapshot(latest) if latest else None

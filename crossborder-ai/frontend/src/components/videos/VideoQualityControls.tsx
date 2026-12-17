@@ -116,7 +116,7 @@ export function VideoQualityControls({
                 title={disabled ? '管理员尚未配置该视频引擎' : undefined}
                 onClick={() => selectProvider(option.id)}
                 className={[
-                  'flex h-9 items-center justify-center gap-1.5 border-r border-input px-2 text-[11px] font-medium transition-colors last:border-r-0 sm:text-[11px]',
+                  'flex min-h-11 items-center justify-center gap-1.5 border-r border-input px-2 text-[11px] font-medium transition-colors last:border-r-0 sm:text-[11px]',
                   selected
                     ? 'bg-[color:var(--factory-accent)] text-[color:var(--factory-accent-foreground)]'
                     : 'bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -143,7 +143,7 @@ export function VideoQualityControls({
             id="video-quality-tier"
             value={qualityTier}
             onChange={(event) => selectQuality(event.target.value)}
-            className="h-9 w-full border border-input bg-background px-2 text-[11px] outline-none focus:ring-2 focus:ring-ring"
+            className="min-h-11 w-full border border-input bg-background px-2 text-[11px] outline-none focus:ring-2 focus:ring-ring"
           >
             {visibleTiers.map((item) => (
               <option key={item.id} value={item.id}>
@@ -158,7 +158,7 @@ export function VideoQualityControls({
             id="video-style-preset"
             value={stylePreset}
             onChange={(event) => onStylePresetChange(event.target.value)}
-            className="h-9 w-full border border-input bg-background px-2 text-[11px] outline-none focus:ring-2 focus:ring-ring"
+            className="min-h-11 w-full border border-input bg-background px-2 text-[11px] outline-none focus:ring-2 focus:ring-ring"
           >
             {styles.map((item) => (
               <option key={item.id} value={item.id}>

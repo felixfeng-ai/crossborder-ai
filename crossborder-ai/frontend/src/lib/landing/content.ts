@@ -38,6 +38,36 @@ export interface LandingAppModePoint {
   desc: string
 }
 
+export type LandingCorePillarId = 'selection' | 'marketing'
+
+export interface LandingCorePillarPoint {
+  title: string
+  desc: string
+}
+
+export interface LandingCorePillar {
+  id: LandingCorePillarId
+  icon: LandingCorePillarId
+  title: string
+  desc: string
+  points: LandingCorePillarPoint[]
+  cta: string
+  prompt: string
+}
+
+export type LandingSupportModuleIcon =
+  | 'trends'
+  | 'validation'
+  | 'launch'
+  | 'decision'
+  | 'media'
+
+export interface LandingSupportModule {
+  icon: LandingSupportModuleIcon
+  title: string
+  desc: string
+}
+
 export const SUPPORTED_COPY_PLATFORMS = [
   'Amazon',
   'Shopify',
@@ -55,15 +85,84 @@ export const SUPPORTED_COPY_PLATFORMS = [
 export const LANDING_APP_MODE_POINTS: LandingAppModePoint[] = [
   {
     title: '同一工作区',
-    desc: '账号、店铺、今日计划和 Agent 任务在 Web 与 App 间持续同步。',
+    desc: '选品结论、营销方案、草稿、订单、客服与今日任务在 Web 与 App 之间同步。',
   },
   {
     title: '语音或拍照开始',
-    desc: '离开电脑后，用一句话、订单截图或商品照片继续下发工作。',
+    desc: '离开电脑后，用一句话、订单截图或商品照片继续推进选品与营销。',
   },
   {
     title: '今天的工作随身',
-    desc: '订单、客服、通知和待办由 Agent 接住，结果回到同一任务链路。',
+    desc: '未完成的分析和下一条内容会在手机上继续，结果回到同一 Agent 工作区。',
+  },
+]
+
+/**
+ * 公开首页的两条业务主线。
+ * 选品决策负责回答“值不值得做”，营销增长负责回答“怎么把它卖出去”。
+ */
+export const LANDING_CORE_PILLARS: LandingCorePillar[] = [
+  {
+    id: 'selection',
+    icon: 'selection',
+    title: '先判断这个品是否值得做',
+    desc: '把市场机会、利润、买家反馈和风险放在同一张决策桌上，先得出是否继续、调整或停止。',
+    points: [
+      { title: '市场机会', desc: '品类、竞争、目标市场与价格带' },
+      { title: '利润与成本', desc: '售价、采购、物流与平台费用' },
+      { title: '买家反馈', desc: '评论里的真实痛点、卖点与成交异议' },
+      { title: '合规与风险', desc: '政策、违禁词、认证与 IP 初筛' },
+    ],
+    cta: '开始选品决策',
+    prompt:
+      '帮我判断这个商品在目标市场是否值得做，并分析市场机会、利润、买家反馈与合规风险。',
+  },
+  {
+    id: 'marketing',
+    icon: 'marketing',
+    title: '再把判断变成可执行的营销',
+    desc: '围绕已经确认的卖点和人群，完成创意分析、视频生产与投放准备，让营销动作接住选品结论。',
+    points: [
+      { title: '营销方案', desc: '人群、核心卖点、内容方向与节奏' },
+      { title: '创意趋势', desc: '检索 Facebook 公开内容，提炼表达与切入点' },
+      { title: '营销视频', desc: '营销成片、专业分镜与商品图生视频' },
+      { title: '投放与复盘', desc: 'YouTube 受控草稿、预算确认与数据回收' },
+    ],
+    cta: '生成营销方案',
+    prompt:
+      '基于这个商品的用户画像和核心卖点，帮我生成一套海外营销方案，并给出创意、视频和投放准备建议。',
+  },
+]
+
+/**
+ * 支撑两条主线的专门模块。
+ * 出海验证只是其中一个普通模块，不替代选品决策与营销增长。
+ */
+export const LANDING_SUPPORT_MODULES: LandingSupportModule[] = [
+  {
+    icon: 'trends',
+    title: '创意趋势',
+    desc: '检索 Facebook 公开帖子、视频与评论互动，提炼可借鉴的营销表达。',
+  },
+  {
+    icon: 'validation',
+    title: '出海验证',
+    desc: '把选品或营销假设变成可发布验证页，回收浏览、点击和留资证据。',
+  },
+  {
+    icon: 'launch',
+    title: '投放中心',
+    desc: '先准备暂停草稿并确认预算。YouTube 支持受控启用；Meta 待权限完成后开放。',
+  },
+  {
+    icon: 'decision',
+    title: '营销决策',
+    desc: '把预算、消耗、曝光、点击与验证证据放在一起，给出继续、调整或停止建议。',
+  },
+  {
+    icon: 'media',
+    title: '素材与合规',
+    desc: '沉淀商品图和成片，统一处理字幕、配音、Listing、违禁词与 IP 风险。',
   },
 ]
 
@@ -246,7 +345,9 @@ export const FALLBACK_PLANS: LandingPlan[] = [
 ]
 
 export function planDisplayName(planId: string): string {
-  return planId === 'free' ? '免费版' : planId
+  if (planId === 'free') return '免费版'
+  if (!planId) return ''
+  return `${planId.charAt(0).toUpperCase()}${planId.slice(1)}`
 }
 
 export function planValidityLabel(plan: LandingPlan): string {

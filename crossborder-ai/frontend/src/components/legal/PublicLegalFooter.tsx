@@ -17,23 +17,23 @@ export default function PublicLegalFooter() {
         <div>
           <p className="text-xs font-semibold text-foreground">VeyaShip</p>
           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            AI 跨境决策与运营工作台
+            AI 出海工作台
           </p>
         </div>
 
-        <nav aria-label="公网法务导航" className="flex max-w-2xl flex-wrap gap-x-5 gap-y-2">
+        <nav aria-label="公网法务导航" className="flex max-w-2xl flex-wrap gap-x-4 gap-y-0">
           {PUBLIC_LEGAL_LINKS.map((link) => (
             <Link
               key={link.path}
               to={link.path}
-              className="min-h-6 text-xs leading-6 text-muted-foreground hover:text-foreground"
+              className="inline-flex min-h-11 items-center text-xs text-muted-foreground hover:text-foreground"
             >
               {link.label}
             </Link>
           ))}
           <a
             href={LEGAL_CONTACT_HREF}
-            className="min-h-6 text-xs leading-6 text-muted-foreground hover:text-foreground"
+            className="inline-flex min-h-11 items-center text-xs text-muted-foreground hover:text-foreground"
             aria-label={`发送邮件至 ${LEGAL_CONTACT_EMAIL}`}
           >
             邮件联系

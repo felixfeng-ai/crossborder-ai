@@ -2,19 +2,19 @@
 
 ## North Star
 
-VeyaShip 是跨境卖家的石墨决策台：以中性近黑层级、纸白命令和低饱和琥珀信号，把商品证据、AI 判断、利润、合规、SKU 与渠道状态组织成一条可执行链路。
+VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱和琥珀信号，把选品决策与营销增长组织成一条可执行链路。出海验证、创意趋势、受控投放和营销决策作为支持模块，围绕两条主线提供证据和执行能力。
 
 ## Product Truth
 
-- Audience: 每天高频处理商品、Listing、图片、库存与多平台发布的跨境卖家和运营人员。
-- Primary job: 判断一个来源商品是否可上架，并把可上架商品推进到目标渠道。
+- Audience: 想把产品、硬件、软件或服务带向海外市场的商家、运营者和出海团队。
+- Primary job: 判断一个选品或市场机会是否值得做，并把结论转成营销方案、营销视频、受控投放和持续复盘。
 - Platform: React Web 应用，同时服务桌面与 390px 移动端。
 - Core surfaces: 仪表盘、出海验证、商品库、Listing 中心、AI 助手、图片工作台、视频工作台、投放中心、素材中心、运营监控、营销决策、渠道发布、账单与设置。
 - What must survive: 现有路由、鉴权、业务接口、导航入口、琥珀色品牌识别和全部数据能力。
 
 ## Principles
 
-1. 每个屏幕只允许一个主角和一个主操作。总览的主角是商品经营链路，不是欢迎语或快捷入口宫格。
+1. 每个屏幕只允许一个主角和一个主操作。公开首页以选品决策与营销增长为双主线；总览的主角是商品经营链路，不是欢迎语或快捷入口宫格。
 2. 用层级、留白和发丝线组织信息。卡片只用于真实对象、浮层和重复项，不用于每个页面区块。
 3. 状态色只表达状态。纸白表示执行，琥珀表示 AI/选中/运行，薄荷表示完成，珊瑚表示需要人处理。
 4. 中文优先系统字体栈，西文和数字使用 Inter，编号、金额、SKU、耗时使用 JetBrains Mono。
@@ -142,7 +142,7 @@ VeyaShip 是跨境卖家的石墨决策台：以中性近黑层级、纸白命�
 - Required screenshots: 总览桌面、总览移动端、商品列表、商品详情、设置页、视频工作台、素材中心桌面与移动端。
 - Automated checks: `npx tsc -p tsconfig.tscheck.json --noEmit`, `npm test`, `npm run build`.
 - Manual checks: keyboard focus, reduced motion, text overflow, long Chinese copy and contrast.
-- Last verified: 2026-11-11, production build verified at 1440, 768 and 390 widths.
+- Last verified: 2026-12-18, production build verified at 1440, 768 and 390 widths.
 
 ## Change Policy
 

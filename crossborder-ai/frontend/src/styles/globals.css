@@ -55,6 +55,17 @@
     --factory-scrollbar: #383a34;
     --factory-scrollbar-hover: #4a4c44;
 
+    /* 首页图片叠层始终使用深色背景与白色文字，避免主题切换破坏可读性。 */
+    --landing-media-panel: rgba(13, 14, 14, 0.68);
+    --landing-media-ink: #ffffff;
+    --landing-media-muted: rgba(255, 255, 255, 0.72);
+    --landing-media-shade: linear-gradient(
+      180deg,
+      rgba(13, 14, 14, 0.06) 0%,
+      rgba(13, 14, 14, 0.24) 42%,
+      rgba(13, 14, 14, 0.94) 100%
+    );
+
     --background: 120 4% 5%;
     --foreground: 50 20% 94%;
     --card: 120 2% 8%;
@@ -184,6 +195,7 @@
   html {
     color-scheme: dark;
     background: var(--factory-ground);
+    overflow-x: clip;
   }
 
   html[data-theme="paper"],
@@ -194,6 +206,7 @@
   body {
     min-height: 100dvh;
     margin: 0;
+    overflow-x: clip;
     background: var(--factory-ground);
     color: var(--factory-ink);
     font-family: var(--font-ui);

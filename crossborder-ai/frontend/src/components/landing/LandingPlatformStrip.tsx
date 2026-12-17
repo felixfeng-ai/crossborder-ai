@@ -7,20 +7,20 @@ export function LandingPlatformStrip() {
   return (
     <section
       data-landing-platforms
-      className="border-b border-border bg-[var(--factory-side)]"
+      className="border-b border-border bg-[var(--factory-ground)]"
       aria-label="支持的平台"
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
         <p className="shrink-0 text-xs font-medium text-foreground">
-          11 个平台的内容发布准备
+          11 个平台的内容准备
         </p>
-        <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
+        <div className="flex min-w-0 flex-wrap gap-x-4 gap-y-2 text-xs leading-5 text-muted-foreground xl:gap-x-5">
           {SUPPORTED_COPY_PLATFORMS.map((platform) => (
             <span key={platform}>{platform}</span>
           ))}
         </div>
-        <p className="text-[11px] leading-5 text-muted-foreground">
-          Shopify 草稿发布 · Amazon SP-API
+        <p className="shrink-0 text-xs leading-5 text-muted-foreground">
+          Shopify 草稿发布 / Amazon 授权发布
         </p>
       </div>
     </section>

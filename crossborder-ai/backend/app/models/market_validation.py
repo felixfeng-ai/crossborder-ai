@@ -54,6 +54,12 @@ class MarketValidationExperiment(Base):
         nullable=True,
         index=True,
     )
+    campaign_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("marketing_campaigns.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     product_name: Mapped[str] = mapped_column(String(500), nullable=False)
     product_type: Mapped[str] = mapped_column(
         String(40), nullable=False, index=True

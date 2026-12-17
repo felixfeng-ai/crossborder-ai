@@ -45,6 +45,7 @@ const MarketingDecisionPage = lazyWithRetry(() => import('@/pages/marketing/Mark
 const TutorialPage = lazyWithRetry(() => import('@/pages/tutorial/TutorialPage'))
 const TodayPage = lazyWithRetry(() => import('@/pages/agent-work/TodayPage'))
 const MarketValidationPage = lazyWithRetry(() => import('@/pages/validation/MarketValidationPage'))
+const PublicValidationPage = lazyWithRetry(() => import('@/pages/validation/PublicValidationPage'))
 const WorkItemPage = lazyWithRetry(
   () => import('@/pages/agent-work/WorkItemPage'),
 )
@@ -83,6 +84,7 @@ export default function App() {
       <Routes>
       {/* 公开页面 */}
       <Route path="/" element={<LandingPage />} />
+      <Route path="/v/:publicId" element={<PublicValidationPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
       {PUBLIC_LEGAL_PATHS.map((path) => (
@@ -124,7 +126,7 @@ export default function App() {
           </ProtectedRoute>
         }
       >
-        <Route index element={<Navigate to="/app/dashboard" replace />} />
+        <Route index element={<Navigate to="/app/today" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="today" element={<TodayPage />} />
          <Route path="validation" element={<MarketValidationPage />} />

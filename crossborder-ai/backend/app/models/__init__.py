@@ -45,6 +45,11 @@ from app.models.marketing_distribution import (
 )
 from app.models.ad_launch import AdLaunchDraft
 from app.models.market_validation import MarketValidationExperiment
+from app.models.validation_evidence import (
+    ValidationDecisionSnapshot,
+    ValidationEvidenceEvent,
+    ValidationLandingPage,
+)
 from app.models.marketing_analytics import (
     MarketingDecisionRecommendation,
     MarketingPerformanceDailyFact,
@@ -158,6 +163,9 @@ __all__ = [
     "MarketingCreativeTrendAnalysis",
     "AdLaunchDraft",
     "MarketValidationExperiment",
+    "ValidationLandingPage",
+    "ValidationEvidenceEvent",
+    "ValidationDecisionSnapshot",
     "MarketingPerformanceDailyFact",
     "MarketingAdMetricDailyFact",
     "MarketingAttributionTouch",

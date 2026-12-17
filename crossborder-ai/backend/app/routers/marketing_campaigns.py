@@ -21,6 +21,7 @@ from app.models.product import Product
 from app.models.user import User
 from app.models.image_generation_task import ImageGenerationTask
 from app.models.video_generation_task import VideoGenerationTask
+from app.services.marketing_campaigns import serialize_campaign
 from app.services.workspace_scope import workspace_access_filter
 from app.services.media_tokens import sign_media_path
 
@@ -77,28 +78,6 @@ class CampaignCreateRequest(BaseModel):
     product_id: Optional[str] = None
     budget_credits: int = Field(0, ge=0, le=10_000_000)
     brief: dict = Field(default_factory=dict)
-
-
-def _serialize_campaign(campaign: MarketingCampaign) -> dict:
-    try:
-        brief = json.loads(campaign.brief_json or "{}")
-    except (json.JSONDecodeError, TypeError):
-        brief = {}
-    return {
-        "id": str(campaign.id),
-        "product_id": str(campaign.product_id) if campaign.product_id else None,
-        "title": campaign.title,
-        "objective": campaign.objective,
-        "platform": campaign.platform,
-        "market": campaign.market,
-        "language": campaign.language,
-        "status": campaign.status,
-        "budget_credits": campaign.budget_credits,
-        "spent_credits": campaign.spent_credits,
-        "brief": brief if isinstance(brief, dict) else {},
-        "created_at": str(campaign.created_at),
-        "updated_at": str(campaign.updated_at),
-    }
 
 
 async def get_owned_campaign(
@@ -161,7 +140,7 @@ async def create_campaign(
     )
     db.add(campaign)
     await db.flush()
-    return _serialize_campaign(campaign)
+    return serialize_campaign(campaign)
 
 
 @router.get("")
@@ -184,7 +163,7 @@ async def list_campaigns(
             .limit(50)
         )
     ).scalars().all()
-    return {"items": [_serialize_campaign(item) for item in campaigns]}
+    return {"items": [serialize_campaign(item) for item in campaigns]}
 
 
 @router.get("/{campaign_id}")
@@ -202,7 +181,7 @@ async def get_campaign(
     )
     if campaign is None:
         raise HTTPException(status_code=404, detail="营销活动不存在")
-    return _serialize_campaign(campaign)
+    return serialize_campaign(campaign)
 
 
 @router.get("/{campaign_id}/assets")

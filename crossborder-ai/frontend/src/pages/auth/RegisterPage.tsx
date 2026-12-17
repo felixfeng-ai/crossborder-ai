@@ -54,7 +54,7 @@ export default function RegisterPage() {
         username: data.username,
         password: data.password,
       })
-      navigate('/app/dashboard')
+      navigate('/app/today')
     } catch {
       // 错误由 authStore 统一转换为用户可读中文。
     }

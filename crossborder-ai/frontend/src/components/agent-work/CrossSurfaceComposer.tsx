@@ -6,6 +6,7 @@ import {
   Camera,
   CheckCircle2,
   CircleAlert,
+  Coins,
   Link2,
   Loader2,
   MessageSquareText,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 
+import apiClient from '@/api/client'
 import { Button } from '@/components/ui/button'
 import {
   buildAgentTurnPayload,
@@ -28,6 +30,25 @@ import {
   useUploadAgentImageMutation,
 } from '@/features/agent-work/queries'
 import type { ImageAsset } from '@/features/agent-work/types'
+import {
+  clearPendingAgentPrompt,
+  readPendingAgentPrompt,
+  savePendingAgentPrompt,
+} from '@/features/agent-launch/pendingPrompt'
+import { toErrorMessage } from '@/utils/errorMessage'
+
+interface AgentQuote {
+  action: string
+  feature: string
+  estimated_credits: number
+  available_credits: number
+  plan: string
+  entitled: boolean
+  sufficient_credits: boolean
+  can_execute: boolean
+  blocking_code: string | null
+  blocking_reason: string | null
+}
 
 const MODES: Array<{
   id: AgentComposerMode
@@ -47,13 +68,20 @@ export function CrossSurfaceComposer({
   workspaceId,
 }: CrossSurfaceComposerProps) {
   const navigate = useNavigate()
+  const [pendingInitial] = useState(() => readPendingAgentPrompt())
   const [mode, setMode] = useState<AgentComposerMode>('text')
-  const [text, setText] = useState('')
+  const [text, setText] = useState(pendingInitial)
+  const [restoredFromLanding, setRestoredFromLanding] = useState(
+    Boolean(pendingInitial),
+  )
   const [images, setImages] = useState<ImageAsset[]>([])
   const [audioAssetId, setAudioAssetId] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
   const [recordedSeconds, setRecordedSeconds] = useState(0)
   const [error, setError] = useState('')
+  const [quote, setQuote] = useState<AgentQuote | null>(null)
+  const [quoteLoading, setQuoteLoading] = useState(false)
+  const [quoteError, setQuoteError] = useState('')
   const [turnId, setTurnId] = useState<string | null>(null)
   const imageInput = useRef<HTMLInputElement>(null)
   const mediaRecorder = useRef<MediaRecorder | null>(null)
@@ -79,6 +107,20 @@ export function CrossSurfaceComposer({
     !uploadImage.isPending &&
     !transcribeAudio.isPending &&
     !submitTurn.isPending
+  const originalInputSummary =
+    text.trim() ||
+    [
+      images.length ? `${images.length} 张图片` : '',
+      audioAssetId ? '语音转写内容' : '',
+    ]
+      .filter(Boolean)
+      .join('、')
+
+  useEffect(() => {
+    // 输入变化后必须重新核对积分和执行资格。
+    setQuote(null)
+    setQuoteError('')
+  }, [text, mode, images.length, audioAssetId])
 
   useEffect(() => {
     if (!recording) return
@@ -175,8 +217,32 @@ export function CrossSurfaceComposer({
     mediaRecorder.current?.stop()
   }
 
+  const requestQuote = async () => {
+    if (!canSubmit || quoteLoading) return
+    setError('')
+    setQuoteError('')
+    setQuoteLoading(true)
+    try {
+      const instruction =
+        originalInputSummary || '分析当前上传内容并给出下一步建议'
+      const response = await apiClient.post<AgentQuote>('/agent/quote', {
+        instruction,
+        workspace: 'general',
+      })
+      setQuote(response.data)
+    } catch (error) {
+      setQuoteError(toErrorMessage(error, '暂时无法核对积分，请稍后重试'))
+    } finally {
+      setQuoteLoading(false)
+    }
+  }
+
   const submit = async () => {
     if (!canSubmit || submitTurn.isPending) return
+    if (!quote?.can_execute) {
+      setQuoteError(quote?.blocking_reason || '请先核对积分和套餐权限')
+      return
+    }
     setError('')
     if (!submitKey.current) submitKey.current = createOperationIdempotencyKey()
     try {
@@ -187,11 +253,20 @@ export function CrossSurfaceComposer({
       submitKey.current = ''
       setTurnId(response.agent_turn_id)
       setText('')
+      clearPendingAgentPrompt()
+      setRestoredFromLanding(false)
       setImages([])
       setAudioAssetId(null)
       setMode('text')
-    } catch {
-      setError('Agent 没有接收这次工作，请刷新或检查网络后重试')
+      setQuote(null)
+    } catch (error) {
+      setError(
+        toErrorMessage(
+          error,
+          'Agent 没有接收这次工作，请刷新或检查网络后重试',
+        ),
+      )
+      setQuote(null)
     }
   }
 
@@ -235,9 +310,18 @@ export function CrossSurfaceComposer({
       </div>
 
       <div className="p-3 sm:p-4">
+        {restoredFromLanding && (
+          <div className="mb-3 border border-[color:rgba(216,181,109,0.32)] bg-[color:rgba(216,181,109,0.08)] px-3 py-2 text-xs leading-5 text-muted-foreground">
+            已恢复你从首页输入的内容，确认后将创建同一 Agent 任务。
+          </div>
+        )}
         <textarea
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            const next = event.target.value
+            setText(next)
+            if (restoredFromLanding) savePendingAgentPrompt(next)
+          }}
           rows={2}
           placeholder={
             mode === 'link'
@@ -296,6 +380,56 @@ export function CrossSurfaceComposer({
             {error}
           </p>
         )}
+        {quoteError && (
+          <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-[var(--factory-coral)]">
+            <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+            {quoteError}
+          </p>
+        )}
+        {quote && (
+          <div className="mt-3 border border-border bg-background p-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-[11px] text-muted-foreground">原始输入</p>
+                <p className="mt-1 line-clamp-3 whitespace-pre-wrap break-words text-sm leading-6">
+                  {originalInputSummary}
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="flex items-center justify-end gap-1.5 text-xs">
+                  <Coins className="h-3.5 w-3.5 text-[var(--factory-accent)]" />
+                  预计消耗
+                  <span className="metric-number font-semibold">
+                    {quote.estimated_credits}
+                  </span>
+                  积分
+                </p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  当前余额 {quote.available_credits} · {quote.plan}
+                </p>
+              </div>
+            </div>
+            {!quote.can_execute && quote.blocking_reason && (
+              <p
+                role="alert"
+                className="mt-3 border-t border-border pt-3 text-xs leading-5 text-[var(--factory-coral)]"
+              >
+                {quote.blocking_reason}
+              </p>
+            )}
+            <div className="mt-2 flex justify-end">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="min-h-11"
+                onClick={() => setQuote(null)}
+              >
+                修改内容
+              </Button>
+            </div>
+          </div>
+        )}
 
         <input
           ref={imageInput}
@@ -312,6 +446,7 @@ export function CrossSurfaceComposer({
               type="button"
               size="sm"
               variant="outline"
+              className="min-h-11"
               disabled={uploadImage.isPending || images.length >= 4}
               onClick={() => imageInput.current?.click()}
             >
@@ -326,6 +461,7 @@ export function CrossSurfaceComposer({
               type="button"
               size="sm"
               variant={recording ? 'destructive' : 'outline'}
+              className="min-h-11"
               disabled={transcribeAudio.isPending}
               onClick={() =>
                 recording ? stopRecording() : void startRecording()
@@ -344,18 +480,33 @@ export function CrossSurfaceComposer({
             </Button>
           </div>
 
-          <Button
-            onClick={() => void submit()}
-            disabled={!canSubmit}
-            className="min-w-32"
-          >
-            {submitTurn.isPending ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <ArrowUp className="mr-2 h-4 w-4" />
-            )}
-            开始处理
-          </Button>
+          {quote ? (
+            <Button
+              onClick={() => void submit()}
+              disabled={!canSubmit || !quote.can_execute}
+              className="min-h-11 min-w-32"
+            >
+              {submitTurn.isPending ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <CheckCircle2 className="mr-2 h-4 w-4" />
+              )}
+              确认开始分析
+            </Button>
+          ) : (
+            <Button
+              onClick={() => void requestQuote()}
+              disabled={!canSubmit || quoteLoading}
+              className="min-h-11 min-w-32"
+            >
+              {quoteLoading ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <ArrowUp className="mr-2 h-4 w-4" />
+              )}
+              {quoteLoading ? '正在核对' : '开始处理'}
+            </Button>
+          )}
         </div>
       </div>
 

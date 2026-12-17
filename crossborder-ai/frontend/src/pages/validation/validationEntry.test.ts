@@ -38,5 +38,18 @@ describe('market validation entry', () => {
       '<Route path="validation" element={<MarketValidationPage />} />',
     )
   })
+
+  it('验证工作台提供五步闭环、计划编辑和投放准备', () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/pages/validation/MarketValidationPage.tsx'),
+      'utf8',
+    )
+
+    expect(source).toContain('id="validation-delivery"')
+    expect(source).toContain('/campaign')
+    expect(source).toContain('apiClient.patch(')
+    expect(source).toContain('调整实验配置')
+    expect(source).toContain('目标证据和预算已锁定')
+  })
 })
 

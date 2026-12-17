@@ -31,7 +31,9 @@ export function AgentSidecar() {
     (state) => state.removeContextDetail,
   )
 
-  const hiddenOnFullPage = isAgentFullPage(location.pathname)
+  const validationPage = location.pathname.startsWith('/app/validation')
+  // 验证工作台在流程区提供行内 AI 入口，全端隐藏悬浮球以免遮挡计划与表单。
+  const hiddenOnFullPage = isAgentFullPage(location.pathname) || validationPage
   const effectiveContext =
     context.route === location.pathname
       ? context
@@ -115,8 +117,7 @@ export function AgentSidecar() {
         tabIndex={isOpen ? -1 : 0}
         title="AI 决策助手（Alt+A）"
         className={[
-          'fixed bottom-5 right-5 z-40 flex h-[72px] w-[72px] flex-col items-center justify-center gap-0.5',
-          'lg:h-[78px] lg:w-[78px]',
+          'fixed bottom-5 right-5 z-40 flex h-[72px] w-[72px] flex-col items-center justify-center gap-0.5 lg:h-[78px] lg:w-[78px]',
           'rounded-full border-[1.5px] border-[var(--factory-accent)] bg-[var(--factory-panel)] text-foreground',
           'shadow-[0_12px_32px_rgba(0,0,0,0.3)] transition-all duration-200',
           'hover:-translate-y-0.5 hover:bg-[var(--factory-raised)] hover:shadow-[0_15px_38px_rgba(0,0,0,0.34)]',
@@ -127,7 +128,9 @@ export function AgentSidecar() {
         ].join(' ')}
       >
         <AssistantMark className="h-[31px] w-[31px]" />
-        <span className="text-[12px] font-semibold leading-[15px]">问 AI</span>
+        <span className="text-[12px] font-semibold leading-[15px]">
+          问 AI
+        </span>
       </button>
 
       <button

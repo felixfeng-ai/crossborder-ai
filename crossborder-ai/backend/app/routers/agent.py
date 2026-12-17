@@ -24,6 +24,7 @@ from app.models.agent_task import AgentTask
 from app.models.marketing_campaign import MarketingCampaign
 from app.services.workspace_scope import workspace_access_filter
 from app.services.work_items import create_work_item
+from app.services.agent_quote import AGENT_RUN_COST, build_agent_quote
 from pydantic import BaseModel, Field, field_validator
 
 router = APIRouter(prefix="/agent", tags=["AI 智能助手"])
@@ -307,6 +308,33 @@ def _sse_event(
     return True, f"event: step\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n", len(steps)
 
 
+@router.post("/quote")
+async def quote_agent_run(
+    payload: AgentRequest,
+    current_user: User = Depends(get_current_user),
+    context: WorkspaceContext = Depends(get_web_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """返回 Agent 任务的套餐资格和积分预估，不创建对话或任务。"""
+
+    if payload.campaign_id:
+        try:
+            campaign_uuid = UUID(payload.campaign_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="营销活动不存在") from exc
+        campaign = (
+            await db.execute(
+                select(MarketingCampaign).where(
+                    MarketingCampaign.id == campaign_uuid,
+                    workspace_access_filter(MarketingCampaign, context),
+                )
+            )
+        ).scalar_one_or_none()
+        if campaign is None:
+            raise HTTPException(status_code=404, detail="营销活动不存在")
+    return build_agent_quote(current_user)
+
+
 @router.post("/run", status_code=status.HTTP_202_ACCEPTED)
 async def run_agent(
     payload: AgentRequest,
@@ -324,9 +352,10 @@ async def run_agent(
     """
     from uuid import UUID
 
-    cost = 1
-    if not check_feature_access(current_user, "agent"):
-        raise HTTPException(status_code=403, detail="AI 智能助手仅限 Standard 及以上套餐使用")
+    cost = AGENT_RUN_COST
+    quote = build_agent_quote(current_user)
+    if not quote["entitled"]:
+        raise HTTPException(status_code=403, detail=quote["blocking_reason"])
 
     campaign_id = ""
     campaign_uuid = None
@@ -348,7 +377,7 @@ async def run_agent(
             raise HTTPException(status_code=404, detail="营销活动不存在")
         campaign_id = str(campaign.id)
 
-    if current_user.credits < cost:
+    if not quote["sufficient_credits"]:
         raise HTTPException(status_code=402, detail="积分不足")
 
     # 幂等：同一 Idempotency-Key 重复提交 → 返回已有任务

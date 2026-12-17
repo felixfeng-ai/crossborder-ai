@@ -184,7 +184,7 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden"
+          className="min-h-11 min-w-11 lg:hidden"
           onClick={onOpenMenu}
           aria-label="打开导航"
         >
@@ -201,14 +201,14 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
       </div>
 
       {/* Right */}
-      <div className="flex items-center gap-2 lg:gap-4">
+      <div className="flex items-center gap-1 sm:gap-2 lg:gap-4">
         {workspaces.length > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
                 size="sm"
-                className="flex items-center gap-1.5 px-2 text-muted-foreground"
+                className="flex min-h-11 items-center gap-1.5 px-2 text-muted-foreground lg:min-h-0"
                 aria-label={`当前工作区：${activeWorkspace?.name ?? '选择工作区'}`}
               >
                 <Building2 className="h-4 w-4" />
@@ -251,7 +251,7 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
         <Button
           variant="ghost"
           size="icon"
-          className="relative"
+          className="relative min-h-11 min-w-11 lg:min-h-0 lg:min-w-0"
           aria-label={
             unreadNotifications
               ? `通知，${unreadNotifications} 条未读`
@@ -272,7 +272,7 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
         <DownloadAppDialog
           open={downloadOpen}
           onOpenChange={setDownloadOpen}
-          triggerClassName="gap-1.5 px-3 text-foreground"
+          triggerClassName="min-h-11 min-w-11 gap-1.5 px-3 text-foreground xl:min-h-0 xl:min-w-0"
         />
 
         <DropdownMenu>
@@ -280,6 +280,7 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
             <Button
               variant="ghost"
               size="icon"
+              className="min-h-11 min-w-11 lg:min-h-0 lg:min-w-0"
               aria-label="工具与偏好"
               title="工具与偏好"
             >
@@ -396,7 +397,10 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
         {/* User menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="flex items-center gap-2 px-2">
+            <Button
+              variant="ghost"
+              className="flex min-h-11 items-center gap-2 px-2 lg:min-h-0"
+            >
               <UserAvatar user={avatarUser} className="h-7 w-7 text-[11px]" />
               <span className="hidden text-sm font-medium md:inline-block max-w-[120px] truncate">
                 {displayName}

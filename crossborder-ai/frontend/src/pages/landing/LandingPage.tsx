@@ -55,6 +55,18 @@ const FLOW_ICONS: LucideIcon[] = [
 ]
 
 const APP_MODE_ICONS: LucideIcon[] = [Smartphone, Mic, RefreshCw]
+const PENDING_AGENT_PROMPT_KEY = 'veyaship.pending-agent-prompt'
+
+function savePendingAgentPrompt(value: string) {
+  try {
+    sessionStorage.setItem(
+      PENDING_AGENT_PROMPT_KEY,
+      value.trim().slice(0, 8000),
+    )
+  } catch {
+    // 浏览器禁用会话存储时仍允许进入登录流程。
+  }
+}
 
 export default function LandingPage() {
   const navigate = useNavigate()
@@ -91,10 +103,11 @@ export default function LandingPage() {
     }
   }, [])
 
-  /** 真实品类分析需要登录（后端接口要求鉴权），首页这里只做引流 */
+  /** 首页只负责保存输入并把用户送到今日 Agent，登录后恢复同一内容。 */
   const handleAnalyze = () => {
     if (!keyword.trim()) return
-    navigate(isLoggedIn ? '/app/dashboard' : '/register')
+    savePendingAgentPrompt(keyword)
+    navigate(isLoggedIn ? '/app/today' : '/register')
   }
 
   const openVideoWorkspace = () => {
@@ -132,7 +145,7 @@ export default function LandingPage() {
             </div>
             <ThemeSwitcher />
             {isLoggedIn ? (
-              <Button size="sm" onClick={() => navigate('/app/dashboard')}>
+              <Button size="sm" onClick={() => navigate('/app/today')}>
                 <span className="sm:hidden">工作台</span>
                 <span className="hidden sm:inline">进入 Web 工作台</span>
               </Button>
@@ -634,7 +647,7 @@ export default function LandingPage() {
                   size="sm"
                   onClick={() => navigate(
                     isLoggedIn
-                      ? plan.id === 'free' ? '/app/dashboard' : '/app/billing'
+                      ? plan.id === 'free' ? '/app/today' : '/app/billing'
                       : '/register',
                   )}
                   className="w-full mt-6"
@@ -688,7 +701,7 @@ export default function LandingPage() {
           <div className="space-y-4 rounded-lg border border-border bg-card p-8">
             <h2 className="text-lg font-semibold text-foreground">开始免费使用</h2>
             <p className="text-sm text-muted-foreground">无需信用卡，无需配置 API Key</p>
-            <Button size="lg" onClick={() => navigate(isLoggedIn ? '/app/dashboard' : '/register')} className="h-11 px-6 text-sm gap-1.5 shadow-sm">
+            <Button size="lg" onClick={() => navigate(isLoggedIn ? '/app/today' : '/register')} className="h-11 px-6 text-sm gap-1.5 shadow-sm">
               {isLoggedIn ? '进入 Web 工作台' : '创建免费账号'} <ArrowRight className="h-3.5 w-3.5" />
             </Button>
             <Button variant="outline" size="sm" onClick={openTutorial} className="gap-1.5">

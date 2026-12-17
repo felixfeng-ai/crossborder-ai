@@ -12,7 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.dependencies import WorkspaceContext, get_current_user, get_web_workspace
 from app.models.marketing_analytics import MarketingDecisionRecommendation
+from app.models.market_validation import MarketValidationExperiment
 from app.models.user import User
+from app.models.validation_evidence import (
+    ValidationDecisionSnapshot,
+    ValidationEvidenceEvent,
+)
+from app.services.market_validation_evidence import (
+    serialize_decision_snapshot,
+    summarize_validation_evidence,
+)
 from app.services.marketing_decision_service import (
     generate_marketing_decisions,
     serialize_decision,
@@ -45,6 +54,77 @@ class ReportingSettingsUpdate(BaseModel):
 
 class DecisionUpdate(BaseModel):
     status: Literal["accepted", "rejected"]
+
+
+async def _validation_contexts_by_campaign(
+    db: AsyncSession,
+    *,
+    current_user: User,
+    context: WorkspaceContext,
+    campaign_ids: set[uuid.UUID],
+) -> dict[uuid.UUID, dict]:
+    """批量读取活动关联的验证实验、证据摘要和最近决策。"""
+
+    if not campaign_ids:
+        return {}
+    experiments = (
+        await db.execute(
+            select(MarketValidationExperiment).where(
+                MarketValidationExperiment.user_id == current_user.id,
+                workspace_access_filter(MarketValidationExperiment, context),
+                MarketValidationExperiment.campaign_id.in_(campaign_ids),
+            )
+        )
+    ).scalars().all()
+    if not experiments:
+        return {}
+
+    experiment_ids = [item.id for item in experiments]
+    events = (
+        await db.execute(
+            select(ValidationEvidenceEvent).where(
+                ValidationEvidenceEvent.experiment_id.in_(experiment_ids)
+            )
+        )
+    ).scalars().all()
+    events_by_experiment: dict[uuid.UUID, list[ValidationEvidenceEvent]] = {}
+    for event in events:
+        events_by_experiment.setdefault(event.experiment_id, []).append(event)
+
+    snapshots = (
+        await db.execute(
+            select(ValidationDecisionSnapshot)
+            .where(ValidationDecisionSnapshot.experiment_id.in_(experiment_ids))
+            .order_by(
+                ValidationDecisionSnapshot.created_at.desc(),
+                ValidationDecisionSnapshot.id.desc(),
+            )
+        )
+    ).scalars().all()
+    latest_by_experiment: dict[uuid.UUID, ValidationDecisionSnapshot] = {}
+    for snapshot in snapshots:
+        latest_by_experiment.setdefault(snapshot.experiment_id, snapshot)
+
+    result: dict[uuid.UUID, dict] = {}
+    for experiment in experiments:
+        if experiment.campaign_id is None:
+            continue
+        summary = summarize_validation_evidence(
+            experiment,
+            events_by_experiment.get(experiment.id, []),
+        )
+        latest = latest_by_experiment.get(experiment.id)
+        result[experiment.campaign_id] = {
+            "experiment_id": str(experiment.id),
+            "product_name": experiment.product_name,
+            "market": experiment.market,
+            "status": experiment.status,
+            "evidence_summary": summary,
+            "latest_decision": (
+                serialize_decision_snapshot(latest) if latest else None
+            ),
+        }
+    return result
 
 
 @router.get("/overview")
@@ -101,9 +181,28 @@ async def list_marketing_decisions(
             .limit(100)
         )
     ).scalars().all()
+    validation_contexts = await _validation_contexts_by_campaign(
+        db,
+        current_user=current_user,
+        context=context,
+        campaign_ids={
+            record.marketing_campaign_id
+            for record in records
+            if record.marketing_campaign_id is not None
+        },
+    )
+    items = []
+    for record in records:
+        payload = serialize_decision(record)
+        payload["validation"] = (
+            validation_contexts.get(record.marketing_campaign_id)
+            if record.marketing_campaign_id is not None
+            else None
+        )
+        items.append(payload)
     return {
         "total": len(records),
-        "items": [serialize_decision(item) for item in records],
+        "items": items,
     }
 
 

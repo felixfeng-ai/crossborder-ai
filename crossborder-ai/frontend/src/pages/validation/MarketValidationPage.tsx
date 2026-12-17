@@ -1,16 +1,30 @@
 /** 出海机会验证：定义证据门槛、生成验证计划并查看历史实验。 */
-import { useEffect, useMemo, useState } from 'react'
+import {
+  useEffect,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
+  BarChart3,
+  Bot,
   CheckCircle2,
-  CircleDashed,
+  ChevronDown,
+  ExternalLink,
+  FileCheck2,
   FlaskConical,
+  Globe2,
   Loader2,
+  Lock,
+  Megaphone,
+  Pencil,
   Plus,
   Save,
   Target,
+  Upload,
   X,
 } from 'lucide-react'
 import apiClient from '@/api/client'
@@ -29,6 +43,18 @@ import {
 } from '@/lib/validation/validation'
 import { toErrorMessage } from '@/utils/errorMessage'
 import { cn } from '@/utils/cn'
+import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
+import {
+  buildDefaultLandingPagePayload,
+  buildValidationWorkflowSteps,
+  defaultManualEventType,
+  MANUAL_EVIDENCE_OPTIONS,
+  nextValidationWorkflowAction,
+  validationConfigLocked,
+  validationDecisionLabel,
+  validationEventLabel,
+  type ValidationWorkflowStep,
+} from '@/lib/validation/validationWorkspace'
 
 
 interface ProductOption {
@@ -66,6 +92,7 @@ interface ValidationPlan {
 interface MarketValidationExperiment {
   id: string
   product_id: string | null
+  campaign_id?: string | null
   product_name: string
   product_type: ValidationProductType
   market: string
@@ -81,6 +108,129 @@ interface MarketValidationExperiment {
   status: string
   plan: ValidationPlan
   created_at: string
+  updated_at?: string
+}
+
+interface ValidationLandingPageData {
+  id: string
+  public_id: string
+  public_path: string
+  title: string
+  headline: string
+  description: string
+  cta_label: string
+  cta_type: string
+  hero_image_url: string | null
+  privacy_note: string
+  status: 'draft' | 'published'
+  published_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+interface ValidationEvidenceEvent {
+  id: string
+  event_type: string
+  level: string
+  source: string
+  occurred_at: string
+  value_amount: number
+  currency: string | null
+  cost_amount: number
+  cost_currency: string | null
+  verification_status: string
+  proof_url: string | null
+  note: string | null
+  has_contact: boolean
+}
+
+interface ValidationEvidenceSummary {
+  total_events: number
+  qualified_events: number
+  unverified_events: number
+  by_type: Record<string, number>
+  by_level: Record<string, number>
+  highest_level: string
+  target_level: string
+  target_met: boolean
+  target_count: number
+  required_count: number
+  budget_limit: number
+  budget_spent: number
+  budget_remaining: number
+  budget_currency: string
+  exhausted: boolean
+}
+
+interface ValidationDecisionSnapshot {
+  id: string
+  decision: string
+  rationale: string
+  summary: ValidationEvidenceSummary
+  rules_version: string
+  created_at: string
+}
+
+interface MarketValidationDetail extends MarketValidationExperiment {
+  product_image_url?: string | null
+  landing_page?: ValidationLandingPageData | null
+  evidence_summary?: ValidationEvidenceSummary
+  latest_decision?: ValidationDecisionSnapshot | null
+}
+
+interface ValidationEvidenceList {
+  total: number
+  items: ValidationEvidenceEvent[]
+  summary: ValidationEvidenceSummary
+}
+
+interface LandingDraft {
+  title: string
+  headline: string
+  description: string
+  cta_label: string
+  privacy_note: string
+  hero_image_url: string
+}
+
+interface LandingPayload {
+  title: string
+  headline: string
+  description: string
+  cta_label: string
+  cta_type: string
+  privacy_note: string
+  hero_image_url: string | null
+  content: Record<string, string>
+}
+
+interface ExperimentEditDraft {
+  product_name: string
+  market: string
+  language: string
+  target_customer: string
+  hypothesis: string
+  evidence_target: ValidationEvidenceTarget
+  primary_channel: 'meta' | 'youtube' | 'both'
+  test_budget: string
+  test_budget_currency: string
+}
+
+function editDraftFromExperiment(
+  experiment: MarketValidationExperiment,
+): ExperimentEditDraft {
+  // 把服务端实验转为可编辑草稿，避免直接修改查询缓存。
+  return {
+    product_name: experiment.product_name,
+    market: experiment.market,
+    language: experiment.language,
+    target_customer: experiment.target_customer,
+    hypothesis: experiment.hypothesis,
+    evidence_target: experiment.evidence_target,
+    primary_channel: experiment.primary_channel,
+    test_budget: String(experiment.test_budget),
+    test_budget_currency: experiment.test_budget_currency,
+  }
 }
 
 const PRODUCT_TYPE_OPTIONS: Array<{
@@ -121,6 +271,280 @@ const MARKET_OPTIONS = [
   { value: 'AU', label: '澳大利亚' },
 ]
 
+const EVIDENCE_LEVEL_KEYS = ['E0', 'E1', 'E2', 'E3', 'E4'] as const
+const VERIFICATION_LABELS: Record<string, string> = {
+  recorded: '平台记录',
+  documented: '已附凭证',
+  unverified: '待核实',
+}
+
+function ExperimentEditDialog({
+  open,
+  onOpenChange,
+  draft,
+  onDraftChange,
+  onSave,
+  saving,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  draft: ExperimentEditDraft
+  onDraftChange: Dispatch<SetStateAction<ExperimentEditDraft>>
+  onSave: () => void
+  saving: boolean
+}) {
+  // 配置编辑使用独立弹窗，避免拉长右侧计划栏后留下大片空白。
+  useEffect(() => {
+    if (!open) return
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onOpenChange(false)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [onOpenChange, open])
+
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11 w-full justify-between"
+        onClick={() => onOpenChange(true)}
+      >
+        <span className="flex items-center gap-2">
+          <Pencil className="h-3.5 w-3.5 text-[var(--factory-accent)]" />
+          调整实验配置
+        </span>
+        <ChevronDown className="h-4 w-4 text-muted-foreground" />
+      </Button>
+      {open && (
+        <div
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) onOpenChange(false)
+          }}
+        >
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="validation-edit-title"
+            className="max-h-[calc(100dvh-32px)] w-full max-w-[720px] overflow-y-auto border border-[var(--factory-line-strong)] bg-[var(--factory-panel)] shadow-2xl outline-none"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+          <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-6">
+            <div>
+              <h2 id="validation-edit-title" className="text-base font-semibold">
+                调整实验配置
+              </h2>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                保存后会同步重算三组创意方向、停止条件和预算门槛。
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="min-h-11 min-w-11 shrink-0"
+              aria-label="关闭实验配置"
+              autoFocus
+              onClick={() => onOpenChange(false)}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+          <div className="grid gap-4 p-5 sm:p-6 md:grid-cols-2">
+            <div className="space-y-1.5 md:col-span-2">
+              <Label htmlFor="edit-validation-product-name">产品名称</Label>
+              <Input
+                id="edit-validation-product-name"
+                value={draft.product_name}
+                onChange={(event) =>
+                  onDraftChange((current) => ({
+                    ...current,
+                    product_name: event.target.value,
+                  }))
+                }
+                className="h-11"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-validation-market">目标市场</Label>
+              <select
+                id="edit-validation-market"
+                value={draft.market}
+                onChange={(event) =>
+                  onDraftChange((current) => ({
+                    ...current,
+                    market: event.target.value,
+                  }))
+                }
+                className="min-h-11 w-full border border-input bg-background px-3 text-sm"
+              >
+                {MARKET_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-validation-language">语言</Label>
+              <select
+                id="edit-validation-language"
+                value={draft.language}
+                onChange={(event) =>
+                  onDraftChange((current) => ({
+                    ...current,
+                    language: event.target.value,
+                  }))
+                }
+                className="min-h-11 w-full border border-input bg-background px-3 text-sm"
+              >
+                <option value="en">英语</option>
+                <option value="de">德语</option>
+                <option value="ja">日语</option>
+                <option value="fr">法语</option>
+                <option value="es">西班牙语</option>
+              </select>
+            </div>
+            <div className="space-y-1.5 md:col-span-2">
+              <Label htmlFor="edit-validation-customer">目标客户</Label>
+              <textarea
+                id="edit-validation-customer"
+                value={draft.target_customer}
+                onChange={(event) =>
+                  onDraftChange((current) => ({
+                    ...current,
+                    target_customer: event.target.value,
+                  }))
+                }
+                rows={2}
+                className="min-h-20 w-full resize-y border border-input bg-background px-3 py-2 text-sm leading-6"
+              />
+            </div>
+            <div className="space-y-1.5 md:col-span-2">
+              <Label htmlFor="edit-validation-hypothesis">验证假设</Label>
+              <textarea
+                id="edit-validation-hypothesis"
+                value={draft.hypothesis}
+                onChange={(event) =>
+                  onDraftChange((current) => ({
+                    ...current,
+                    hypothesis: event.target.value,
+                  }))
+                }
+                rows={3}
+                className="min-h-24 w-full resize-y border border-input bg-background px-3 py-2 text-sm leading-6"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-validation-evidence">目标证据</Label>
+              <select
+                id="edit-validation-evidence"
+                value={draft.evidence_target}
+                onChange={(event) =>
+                  onDraftChange((current) => ({
+                    ...current,
+                    evidence_target: event.target
+                      .value as ValidationEvidenceTarget,
+                  }))
+                }
+                className="min-h-11 w-full border border-input bg-background px-3 text-sm"
+              >
+                {EVIDENCE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-validation-channel">首选渠道</Label>
+              <select
+                id="edit-validation-channel"
+                value={draft.primary_channel}
+                onChange={(event) =>
+                  onDraftChange((current) => ({
+                    ...current,
+                    primary_channel: event.target.value as
+                      | 'meta'
+                      | 'youtube'
+                      | 'both',
+                  }))
+                }
+                className="min-h-11 w-full border border-input bg-background px-3 text-sm"
+              >
+                <option value="both">Meta + YouTube</option>
+                <option value="meta">Meta</option>
+                <option value="youtube">YouTube</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-validation-budget">测试预算</Label>
+              <Input
+                id="edit-validation-budget"
+                type="number"
+                min="1"
+                value={draft.test_budget}
+                onChange={(event) =>
+                  onDraftChange((current) => ({
+                    ...current,
+                    test_budget: event.target.value,
+                  }))
+                }
+                className="h-11"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-validation-currency">币种</Label>
+              <select
+                id="edit-validation-currency"
+                value={draft.test_budget_currency}
+                onChange={(event) =>
+                  onDraftChange((current) => ({
+                    ...current,
+                    test_budget_currency: event.target.value,
+                  }))
+                }
+                className="min-h-11 w-full border border-input bg-background px-3 text-sm"
+              >
+                <option value="USD">USD</option>
+                <option value="EUR">EUR</option>
+                <option value="GBP">GBP</option>
+                <option value="JPY">JPY</option>
+              </select>
+            </div>
+          </div>
+          <div className="flex flex-col-reverse gap-2 border-t border-border px-5 py-4 sm:flex-row sm:justify-end sm:px-6">
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11"
+              onClick={() => onOpenChange(false)}
+            >
+              取消
+            </Button>
+            <Button
+              type="button"
+              className="min-h-11"
+              disabled={saving}
+              onClick={onSave}
+            >
+              {saving ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Save className="mr-2 h-4 w-4" />
+              )}
+              {saving ? '正在更新' : '保存实验配置'}
+            </Button>
+          </div>
+          </section>
+        </div>
+      )}
+    </>
+  )
+}
+
 
 function formatMoney(amount: number, currency: string): string {
   return new Intl.NumberFormat('en-US', {
@@ -130,11 +554,140 @@ function formatMoney(amount: number, currency: string): string {
   }).format(amount)
 }
 
+function defaultLandingDraft(experiment: MarketValidationDetail): LandingDraft {
+  const defaults = buildDefaultLandingPagePayload(experiment)
+  return {
+    title: defaults.title,
+    headline: defaults.headline,
+    description: defaults.description,
+    cta_label: defaults.cta_label,
+    privacy_note: defaults.privacy_note,
+    hero_image_url: defaults.hero_image_url,
+  }
+}
+
+function landingDraftFromPage(
+  experiment: MarketValidationDetail,
+  page: ValidationLandingPageData,
+): LandingDraft {
+  const fallback = defaultLandingDraft(experiment)
+  return {
+    title: page.title || fallback.title,
+    headline: page.headline || fallback.headline,
+    description: page.description || fallback.description,
+    cta_label: page.cta_label || fallback.cta_label,
+    privacy_note: page.privacy_note || fallback.privacy_note,
+    hero_image_url: page.hero_image_url || '',
+  }
+}
+
+function landingPayloadFromDraft(
+  experiment: MarketValidationDetail,
+  draft: LandingDraft,
+): LandingPayload {
+  const heroImageUrl = draft.hero_image_url.trim()
+  return {
+    title: draft.title.trim(),
+    headline: draft.headline.trim(),
+    description: draft.description.trim(),
+    cta_label: draft.cta_label.trim(),
+    cta_type: experiment.evidence_target,
+    privacy_note: draft.privacy_note.trim(),
+    hero_image_url: heroImageUrl || null,
+    content: {
+      product_name: experiment.product_name,
+      market: experiment.market,
+      evidence_target: experiment.evidence_target,
+      language: experiment.language,
+      hero_image_url: heroImageUrl || '',
+    },
+  }
+}
+
+function ValidationWorkflowRail({
+  steps,
+  nextAction,
+  onOpenAgent,
+}: {
+  steps: ValidationWorkflowStep[]
+  nextAction: { label: string; target: string }
+  onOpenAgent: () => void
+}) {
+  const goTo = (target: string) => {
+    document
+      .getElementById(target)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  return (
+    <section className="scroll-mt-24 border border-border bg-[var(--factory-panel)] p-4 sm:p-5">
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold">验证工作流</h2>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            按顺序完成页面、证据和决策，每一步都保留可复核记录。
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            onClick={onOpenAgent}
+          >
+            <Bot className="mr-2 h-4 w-4" />
+            问 AI
+          </Button>
+          <Button
+            type="button"
+            className="min-h-11 shrink-0"
+            onClick={() => goTo(nextAction.target)}
+          >
+            下一步：{nextAction.label}
+            <ArrowRight className="ml-2 h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+      <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+        {steps.map((step, index) => (
+          <button
+            key={step.id}
+            type="button"
+            onClick={() => goTo(step.id)}
+            className={cn(
+              'flex min-h-11 items-start gap-3 border px-3 py-3 text-left transition-colors',
+              step.state === 'current'
+                ? 'border-[var(--factory-accent)] bg-[color:color-mix(in_srgb,var(--factory-accent)_7%,transparent)]'
+                : 'border-border bg-background hover:border-[var(--factory-line-strong)]',
+            )}
+          >
+            {step.state === 'done' ? (
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--factory-mint)]" />
+            ) : (
+              <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center font-mono text-[11px] text-muted-foreground">
+                {index + 1}
+              </span>
+            )}
+            <span className="min-w-0">
+              <span className="block text-xs font-medium">{step.label}</span>
+              <span className="mt-0.5 block text-[11px] leading-4 text-muted-foreground">
+                {step.detail}
+              </span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 
 export default function MarketValidationPage() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const openAgentSidecar = useAgentSidecarStore((state) => state.open)
   const [searchParams, setSearchParams] = useSearchParams()
   const productFromQuery = searchParams.get('product_id') || ''
+  const experimentFromQuery = searchParams.get('experiment_id') || ''
   const [showComposer, setShowComposer] = useState(false)
   const [selectedExperimentId, setSelectedExperimentId] = useState('')
   const [selectedProductId, setSelectedProductId] = useState(productFromQuery)
@@ -152,6 +705,32 @@ export default function MarketValidationPage() {
   const [testBudgetCurrency, setTestBudgetCurrency] = useState('USD')
   const [actionError, setActionError] = useState('')
   const [successMessage, setSuccessMessage] = useState('')
+  const [manualEventType, setManualEventType] = useState('refundable_reservation')
+  const [manualValueAmount, setManualValueAmount] = useState('')
+  const [manualCurrency, setManualCurrency] = useState('USD')
+  const [manualCostAmount, setManualCostAmount] = useState('')
+  const [manualProofUrl, setManualProofUrl] = useState('')
+  const [manualNote, setManualNote] = useState('')
+  const [landingDraft, setLandingDraft] = useState<LandingDraft>({
+    title: '',
+    headline: '',
+    description: '',
+    cta_label: '',
+    privacy_note: '',
+    hero_image_url: '',
+  })
+  const [editDraft, setEditDraft] = useState<ExperimentEditDraft>({
+    product_name: '',
+    market: 'US',
+    language: 'en',
+    target_customer: '',
+    hypothesis: '',
+    evidence_target: 'refundable_reservation',
+    primary_channel: 'both',
+    test_budget: '1200',
+    test_budget_currency: 'USD',
+  })
+  const [editOpen, setEditOpen] = useState(false)
 
   const productsQuery = useQuery<{ items: ProductOption[]; total: number }>({
     queryKey: ['validation-products'],
@@ -189,6 +768,30 @@ export default function MarketValidationPage() {
   const selectedExperiment = experiments.find(
     (experiment) => experiment.id === selectedExperimentId,
   ) || experiments[0] || null
+  const detailQuery = useQuery<MarketValidationDetail>({
+    queryKey: ['market-validation-detail', selectedExperiment?.id],
+    queryFn: async () => {
+      const response = await apiClient.get(
+        `/market-validations/${selectedExperimentId}`,
+      )
+      return response.data
+    },
+    enabled: Boolean(selectedExperimentId),
+  })
+  const evidenceQuery = useQuery<ValidationEvidenceList>({
+    queryKey: ['market-validation-evidence', selectedExperiment?.id],
+    queryFn: async () => {
+      const response = await apiClient.get(
+        `/market-validations/${selectedExperimentId}/evidence`,
+      )
+      return response.data
+    },
+    enabled: Boolean(selectedExperimentId),
+  })
+  const experimentDetail = detailQuery.data
+  const evidenceItems = evidenceQuery.data?.items || []
+  const evidenceSummary =
+    evidenceQuery.data?.summary || experimentDetail?.evidence_summary
   const activeCount = experiments.filter((experiment) =>
     experiment.status === 'planned' || experiment.status === 'running'
   ).length
@@ -207,10 +810,50 @@ export default function MarketValidationPage() {
   }, [productFromQuery, sourceProductQuery.data])
 
   useEffect(() => {
-    if (experiments.length && !selectedExperimentId) {
-      setSelectedExperimentId(experiments[0].id)
+    if (!experiments.length) return
+    if (
+      experimentFromQuery &&
+      experiments.some((experiment) => experiment.id === experimentFromQuery)
+    ) {
+      setSelectedExperimentId(experimentFromQuery)
+      return
     }
-  }, [experiments, selectedExperimentId])
+    if (!selectedExperimentId) setSelectedExperimentId(experiments[0].id)
+  }, [experimentFromQuery, experiments, selectedExperimentId])
+
+  useEffect(() => {
+    if (!selectedExperiment) return
+    setManualEventType(
+      defaultManualEventType(selectedExperiment.evidence_target),
+    )
+    setManualCurrency(selectedExperiment.test_budget_currency)
+  }, [selectedExperiment?.id])
+
+  useEffect(() => {
+    if (!experimentDetail) return
+    setLandingDraft(
+      experimentDetail.landing_page
+        ? landingDraftFromPage(experimentDetail, experimentDetail.landing_page)
+        : defaultLandingDraft(experimentDetail),
+    )
+  }, [experimentDetail?.id, experimentDetail?.landing_page?.updated_at])
+
+  useEffect(() => {
+    if (!experimentDetail) return
+    setEditDraft(editDraftFromExperiment(experimentDetail))
+  }, [experimentDetail?.id, experimentDetail?.updated_at])
+
+  const invalidateSelected = async (experimentId: string) => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['market-validations'] }),
+      queryClient.invalidateQueries({
+        queryKey: ['market-validation-detail', experimentId],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['market-validation-evidence', experimentId],
+      }),
+    ])
+  }
 
   const createMutation = useMutation({
     mutationFn: async () => {
@@ -244,8 +887,181 @@ export default function MarketValidationPage() {
       setShowComposer(false)
       setSuccessMessage('验证实验已保存，三个创意方向和停止条件已经生成')
       queryClient.invalidateQueries({ queryKey: ['market-validations'] })
+      queryClient.invalidateQueries({
+        queryKey: ['market-validation-detail', experiment.id],
+      })
     },
     onError: (error) => setActionError(toErrorMessage(error, '验证实验保存失败')),
+  })
+
+  const editMutation = useMutation({
+    mutationFn: async (input: {
+      experimentId: string
+      payload: Record<string, unknown>
+    }) => {
+      const response = await apiClient.patch(
+        `/market-validations/${input.experimentId}`,
+        input.payload,
+      )
+      return response.data as MarketValidationDetail
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: async (detail, input) => {
+      setSuccessMessage('实验配置已更新，验证计划已同步重新生成')
+      setEditOpen(false)
+      await invalidateSelected(input.experimentId)
+      return detail
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '实验配置更新失败')),
+  })
+
+  const campaignMutation = useMutation({
+    mutationFn: async (experimentId: string) => {
+      const response = await apiClient.post(
+        `/market-validations/${experimentId}/campaign`,
+      )
+      return response.data as {
+        id: string
+        title: string
+        status: string
+      }
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: async (campaign, experimentId) => {
+      setSuccessMessage(`已关联营销活动「${campaign.title}」`)
+      await invalidateSelected(experimentId)
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '营销活动关联失败')),
+  })
+
+  const landingMutation = useMutation({
+    mutationFn: async (input: {
+      experimentId: string
+      payload: LandingPayload
+    }) => {
+      const response = await apiClient.put(
+        `/market-validations/${input.experimentId}/landing-page`,
+        input.payload,
+      )
+      return response.data as ValidationLandingPageData
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: async (page, input) => {
+      setSuccessMessage(
+        page.status === 'published'
+          ? '验证页内容已更新，公开链接保持可用'
+          : '验证页已生成，可以继续发布并开始回收证据',
+      )
+      await invalidateSelected(input.experimentId)
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '验证页生成失败')),
+  })
+
+  const publishMutation = useMutation({
+    mutationFn: async ({
+      experimentId,
+      action,
+    }: {
+      experimentId: string
+      action: 'publish' | 'unpublish'
+    }) => {
+      const response =
+        action === 'publish'
+          ? await apiClient.post(
+              `/market-validations/${experimentId}/landing-page/publish`,
+            )
+          : await apiClient.post(
+              `/market-validations/${experimentId}/landing-page/unpublish`,
+            )
+      return response.data as ValidationLandingPageData
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: async (page, input) => {
+      setSuccessMessage(
+        input.action === 'publish'
+          ? '验证页已发布，可以发送公开链接开始验证'
+          : '验证页已下架，已有证据和计划都保留',
+      )
+      await invalidateSelected(input.experimentId)
+      return page
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '验证页发布状态更新失败')),
+  })
+
+  const evidenceMutation = useMutation({
+    mutationFn: async (experimentId: string) => {
+      const response = await apiClient.post(
+        `/market-validations/${experimentId}/evidence`,
+        {
+          event_type: manualEventType,
+          value_amount: manualValueAmount
+            ? Number(manualValueAmount)
+            : null,
+          currency: manualValueAmount ? manualCurrency : null,
+          cost_amount: manualCostAmount ? Number(manualCostAmount) : null,
+          cost_currency: manualCostAmount ? manualCurrency : null,
+          proof_url: manualProofUrl.trim() || null,
+          note: manualNote.trim() || null,
+        },
+        { headers: { 'Idempotency-Key': crypto.randomUUID() } },
+      )
+      return response.data as ValidationEvidenceEvent
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: async (event, experimentId) => {
+      setSuccessMessage(
+        event.verification_status === 'documented'
+          ? '证据已补录并附有凭证，会计入合格证据'
+          : '证据已补录，但缺少凭证，暂不计入合格证据',
+      )
+      setManualValueAmount('')
+      setManualCostAmount('')
+      setManualProofUrl('')
+      setManualNote('')
+      await invalidateSelected(experimentId)
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '证据补录失败')),
+  })
+
+  const decisionMutation = useMutation({
+    mutationFn: async (experimentId: string) => {
+      const response = await apiClient.post(
+        `/market-validations/${experimentId}/decisions`,
+      )
+      return response.data as ValidationDecisionSnapshot
+    },
+    onMutate: () => {
+      setActionError('')
+      setSuccessMessage('')
+    },
+    onSuccess: async (decision, experimentId) => {
+      setSuccessMessage(
+        `已生成决策快照：${validationDecisionLabel(decision.decision)}`,
+      )
+      await invalidateSelected(experimentId)
+    },
+    onError: (error) =>
+      setActionError(toErrorMessage(error, '决策快照生成失败')),
   })
 
   const chooseProduct = (productId: string) => {
@@ -276,6 +1092,97 @@ export default function MarketValidationPage() {
     hypothesis.trim().length >= 5 &&
     Number(testBudget) > 0 &&
     !createMutation.isPending
+  const landingPage = experimentDetail?.landing_page || null
+  const latestDecision = experimentDetail?.latest_decision || null
+  const publicUrl = landingPage
+    ? `${typeof window !== 'undefined' ? window.location.origin : ''}${landingPage.public_path}`
+    : ''
+  const workflowInput = selectedExperiment
+    ? {
+        experiment_id: selectedExperiment.id,
+        product_name: selectedExperiment.product_name,
+        status: selectedExperiment.status,
+        landing_page: landingPage,
+        campaign_id: selectedExperiment.campaign_id,
+        evidence_summary: evidenceSummary,
+        latest_decision: latestDecision,
+      }
+    : null
+  const workflowSteps = workflowInput
+    ? buildValidationWorkflowSteps(workflowInput)
+    : []
+  const nextWorkflowAction = workflowInput
+    ? nextValidationWorkflowAction(workflowInput)
+    : { label: '定义实验', target: 'validation-overview' }
+
+  const generateLandingPage = (experiment: MarketValidationDetail) => {
+    const payload = buildDefaultLandingPagePayload(experiment)
+    setLandingDraft(defaultLandingDraft(experiment))
+    landingMutation.mutate({
+      experimentId: experiment.id,
+      payload,
+    })
+  }
+
+  const applySuggestedLandingDraft = (experiment: MarketValidationDetail) => {
+    setLandingDraft(defaultLandingDraft(experiment))
+    setSuccessMessage('已恢复建议文案，点击“保存页面内容”后才会生效')
+  }
+
+  const saveLandingDraft = (experiment: MarketValidationDetail) => {
+    if (
+      !landingDraft.title.trim() ||
+      !landingDraft.headline.trim() ||
+      landingDraft.description.trim().length < 5 ||
+      !landingDraft.cta_label.trim()
+    ) {
+      setActionError('请补全页面标题、主标题、说明和 CTA 后再保存')
+      return
+    }
+    setActionError('')
+    landingMutation.mutate({
+      experimentId: experiment.id,
+      payload: landingPayloadFromDraft(experiment, landingDraft),
+    })
+  }
+
+  const saveExperimentDraft = (experiment: MarketValidationExperiment) => {
+    if (
+      !editDraft.product_name.trim() ||
+      editDraft.hypothesis.trim().length < 5 ||
+      editDraft.target_customer.trim().length < 2 ||
+      Number(editDraft.test_budget) <= 0
+    ) {
+      setActionError('请补全产品名称、目标客户、验证假设和有效预算后再保存')
+      return
+    }
+    setActionError('')
+    editMutation.mutate({
+      experimentId: experiment.id,
+      payload: {
+        product_name: editDraft.product_name.trim(),
+        market: editDraft.market,
+        language: editDraft.language,
+        target_customer: editDraft.target_customer.trim(),
+        hypothesis: editDraft.hypothesis.trim(),
+        evidence_target: editDraft.evidence_target,
+        primary_channel: editDraft.primary_channel,
+        test_budget: Number(editDraft.test_budget),
+        test_budget_currency: editDraft.test_budget_currency,
+      },
+    })
+  }
+
+  const openValidationAgent = (experiment: MarketValidationExperiment) => {
+    const prompt = [
+      `请为出海验证“${experiment.product_name}”准备营销创意。`,
+      `核心假设：${experiment.hypothesis}`,
+      `目标市场：${experiment.market}；首选渠道：${experiment.primary_channel}。`,
+    ].join('')
+    const params = new URLSearchParams({ prompt })
+    if (experiment.campaign_id) params.set('campaign_id', experiment.campaign_id)
+    navigate(`/app/marketing-agent?${params.toString()}`)
+  }
 
   return (
     <div className="space-y-5">
@@ -324,6 +1231,14 @@ export default function MarketValidationPage() {
           <p className="metric-number mt-1 text-xl">{completedCount}</p>
         </div>
       </section>
+
+      {selectedExperiment && workflowSteps.length > 0 && (
+        <ValidationWorkflowRail
+          steps={workflowSteps}
+          nextAction={nextWorkflowAction}
+          onOpenAgent={openAgentSidecar}
+        />
+      )}
 
       {showComposer && (
         <section className="border border-border bg-[var(--factory-panel)]">
@@ -567,7 +1482,10 @@ export default function MarketValidationPage() {
         </section>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div
+        id="validation-overview"
+        className="scroll-mt-24 grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]"
+      >
         <section className="min-w-0 border border-border bg-[var(--factory-panel)]">
           <div className="flex min-h-[52px] flex-wrap items-center justify-between gap-3 border-b border-border px-4">
             <div>
@@ -655,6 +1573,22 @@ export default function MarketValidationPage() {
                 </p>
               </div>
 
+              {validationConfigLocked(selectedExperiment.status) ? (
+                <div className="flex items-start gap-2 border border-border bg-background px-3 py-2.5 text-[11px] leading-5 text-muted-foreground">
+                  <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--factory-accent)]" />
+                  实验已启动，目标证据和预算已锁定，避免回收过程中改变判断标准。
+                </div>
+              ) : (
+                <ExperimentEditDialog
+                  open={editOpen}
+                  onOpenChange={setEditOpen}
+                  draft={editDraft}
+                  onDraftChange={setEditDraft}
+                  onSave={() => saveExperimentDraft(selectedExperiment)}
+                  saving={editMutation.isPending}
+                />
+              )}
+
               <div className="border-y border-border py-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs text-muted-foreground">最低证据</span>
@@ -692,11 +1626,6 @@ export default function MarketValidationPage() {
                 </p>
               </div>
 
-              <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <CircleDashed className="h-4 w-4 shrink-0" />
-                投放与验证页将在后续步骤执行
-                <ArrowRight className="ml-auto h-4 w-4" />
-              </div>
             </div>
           ) : (
             <div className="flex min-h-40 items-center px-4 text-xs leading-5 text-muted-foreground">
@@ -705,6 +1634,630 @@ export default function MarketValidationPage() {
           )}
         </aside>
       </div>
+
+      {selectedExperiment && (
+        <section className="grid items-start gap-5 xl:grid-cols-2">
+          <article
+            id="validation-landing"
+            className="scroll-mt-24 min-w-0 border border-border bg-[var(--factory-panel)]"
+          >
+            <header className="flex min-h-[56px] items-start justify-between gap-3 border-b border-border px-5 py-4">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <Globe2 className="h-4 w-4 text-[color:var(--factory-accent)]" />
+                <div>
+                  <h2 className="text-sm font-semibold">公开验证页</h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    按目标语言展示客户文案与主图
+                  </p>
+                </div>
+              </div>
+              {landingPage && (
+                <Badge
+                  variant={landingPage.status === 'published' ? 'success' : 'outline'}
+                  className="shrink-0"
+                >
+                  {landingPage.status === 'published' ? '已发布' : '草稿'}
+                </Badge>
+              )}
+            </header>
+            <div className="space-y-5 p-5 sm:p-6">
+              {detailQuery.isLoading ? (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  正在读取验证页状态
+                </div>
+              ) : landingPage ? (
+                <>
+                  <div lang={selectedExperiment.language} className="space-y-3">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      {landingPage.title}
+                    </p>
+                    <p className="font-latin text-xl font-semibold leading-7">
+                      {landingPage.headline}
+                    </p>
+                    <p className="font-latin text-sm leading-6 text-muted-foreground">
+                      {landingPage.description}
+                    </p>
+                  </div>
+                  <div className="space-y-2 border-y border-border py-3 text-xs">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-muted-foreground">主 CTA</span>
+                      <span className="font-medium">{landingPage.cta_label}</span>
+                    </div>
+                    <div className="flex items-start justify-between gap-3">
+                      <span className="shrink-0 text-muted-foreground">公开链接</span>
+                      <a
+                        href={landingPage.public_path}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-w-0 items-center gap-1 text-right font-medium text-[var(--factory-accent)] hover:underline"
+                      >
+                        <span className="truncate">{publicUrl}</span>
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                      </a>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {landingPage.status === 'published' ? (
+                      <Button
+                        variant="outline"
+                        className="min-h-11"
+                        disabled={publishMutation.isPending}
+                        onClick={() =>
+                          publishMutation.mutate({
+                            experimentId: selectedExperiment.id,
+                            action: 'unpublish',
+                          })
+                        }
+                      >
+                        {publishMutation.isPending ? '处理中' : '下架验证页'}
+                      </Button>
+                    ) : (
+                      <Button
+                        className="min-h-11"
+                        disabled={publishMutation.isPending}
+                        onClick={() =>
+                          publishMutation.mutate({
+                            experimentId: selectedExperiment.id,
+                            action: 'publish',
+                          })
+                        }
+                      >
+                        {publishMutation.isPending ? '发布中' : '发布验证页'}
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      className="min-h-11"
+                      disabled={!experimentDetail || landingMutation.isPending}
+                      onClick={() => {
+                        if (experimentDetail) {
+                          applySuggestedLandingDraft(experimentDetail)
+                        }
+                      }}
+                    >
+                      恢复建议文案
+                    </Button>
+                  </div>
+                  {experimentDetail && (
+                    <details className="border-t border-border pt-4">
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 text-xs font-medium">
+                        编辑客户可见内容
+                        <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                      </summary>
+                      <div className="mt-4 space-y-4 border-t border-border pt-4">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="landing-title">页面名称</Label>
+                          <Input
+                            id="landing-title"
+                            value={landingDraft.title}
+                            onChange={(event) =>
+                              setLandingDraft((current) => ({
+                                ...current,
+                                title: event.target.value,
+                              }))
+                            }
+                            className="h-11 rounded-md bg-background"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="landing-headline">客户主标题</Label>
+                          <textarea
+                            id="landing-headline"
+                            value={landingDraft.headline}
+                            onChange={(event) =>
+                              setLandingDraft((current) => ({
+                                ...current,
+                                headline: event.target.value,
+                              }))
+                            }
+                            rows={2}
+                            className="min-h-20 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 outline-none focus-visible:border-[var(--factory-accent)] focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="landing-description">客户说明</Label>
+                          <textarea
+                            id="landing-description"
+                            value={landingDraft.description}
+                            onChange={(event) =>
+                              setLandingDraft((current) => ({
+                                ...current,
+                                description: event.target.value,
+                              }))
+                            }
+                            rows={3}
+                            className="min-h-24 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 outline-none focus-visible:border-[var(--factory-accent)] focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                        </div>
+                        <div className="grid gap-4 md:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <Label htmlFor="landing-cta">CTA 文案</Label>
+                            <Input
+                              id="landing-cta"
+                              value={landingDraft.cta_label}
+                              onChange={(event) =>
+                                setLandingDraft((current) => ({
+                                  ...current,
+                                  cta_label: event.target.value,
+                                }))
+                              }
+                              className="h-11 rounded-md bg-background"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="landing-hero">产品主图地址</Label>
+                            <Input
+                              id="landing-hero"
+                              value={landingDraft.hero_image_url}
+                              onChange={(event) =>
+                                setLandingDraft((current) => ({
+                                  ...current,
+                                  hero_image_url: event.target.value,
+                                }))
+                              }
+                              placeholder="https://..."
+                              className="h-11 rounded-md bg-background"
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="landing-privacy">隐私提示</Label>
+                          <textarea
+                            id="landing-privacy"
+                            value={landingDraft.privacy_note}
+                            onChange={(event) =>
+                              setLandingDraft((current) => ({
+                                ...current,
+                                privacy_note: event.target.value,
+                              }))
+                            }
+                            rows={2}
+                            className="min-h-20 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm leading-6 outline-none focus-visible:border-[var(--factory-accent)] focus-visible:ring-2 focus-visible:ring-ring"
+                          />
+                        </div>
+                        <Button
+                          size="sm"
+                          className="min-h-11"
+                          disabled={landingMutation.isPending}
+                          onClick={() =>
+                            saveLandingDraft(experimentDetail)
+                          }
+                        >
+                          {landingMutation.isPending ? (
+                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          ) : (
+                            <Save className="mr-2 h-4 w-4" />
+                          )}
+                          {landingMutation.isPending ? '正在保存' : '保存页面内容'}
+                        </Button>
+                        <p className="text-[11px] leading-5 text-muted-foreground">
+                          工作区内部假设和证据门槛不会默认展示给外部访客。
+                        </p>
+                      </div>
+                    </details>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    系统会按目标语言生成面向访客的页面，不直接展示内部假设。发布后会获得独立公开链接。
+                  </p>
+                  <Button
+                    className="min-h-11"
+                    disabled={!experimentDetail || landingMutation.isPending}
+                    onClick={() =>
+                      experimentDetail && generateLandingPage(experimentDetail)
+                    }
+                  >
+                    {landingMutation.isPending ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Globe2 className="mr-2 h-4 w-4" />
+                    )}
+                    {landingMutation.isPending ? '正在生成' : '生成验证页'}
+                  </Button>
+                </>
+              )}
+            </div>
+          </article>
+
+          <article
+            id="validation-delivery"
+            className="scroll-mt-24 min-w-0 border border-border bg-[var(--factory-panel)]"
+          >
+            <header className="flex min-h-[56px] items-start justify-between gap-3 border-b border-border px-5 py-4">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <Megaphone className="h-4 w-4 text-[color:var(--factory-accent)]" />
+                <div>
+                  <h2 className="text-sm font-semibold">投放准备</h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    沿用同一活动事实，连接创意、视频与广告草稿
+                  </p>
+                </div>
+              </div>
+              <Badge
+                variant={selectedExperiment.campaign_id ? 'success' : 'outline'}
+                className="shrink-0"
+              >
+                {selectedExperiment.campaign_id ? '已关联' : '待准备'}
+              </Badge>
+            </header>
+            <div className="space-y-5 p-5 sm:p-6">
+              {selectedExperiment.campaign_id ? (
+                <>
+                  <div className="border border-border bg-background p-4">
+                    <p className="text-[11px] text-muted-foreground">
+                      关联营销活动
+                    </p>
+                    <p className="mt-2 break-all font-mono text-xs text-foreground">
+                      {selectedExperiment.campaign_id}
+                    </p>
+                    <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                      后续营销 Agent 生成的素材和投放草稿会归入这个活动，营销决策页也会展示本次验证的证据结论。
+                    </p>
+                  </div>
+                  <div className="grid gap-2 border-y border-border py-4 text-xs sm:grid-cols-2">
+                    <div>
+                      <p className="text-muted-foreground">目标市场</p>
+                      <p className="mt-1 font-medium">{selectedExperiment.market}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">首选渠道</p>
+                      <p className="mt-1 font-medium">
+                        {selectedExperiment.primary_channel === 'both'
+                          ? 'Meta + YouTube'
+                          : selectedExperiment.primary_channel}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      type="button"
+                      className="min-h-11"
+                      onClick={() => openValidationAgent(selectedExperiment)}
+                    >
+                      进入营销 Agent
+                      <ArrowRight className="ml-2 h-4 w-4" />
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm leading-6 text-muted-foreground">
+                    为当前验证实验建立唯一营销活动。重复操作会返回同一个活动，不会生成重复草稿。
+                  </p>
+                  <div className="grid gap-3 border-y border-border py-4 text-xs sm:grid-cols-2">
+                    <div>
+                      <p className="text-muted-foreground">验证页状态</p>
+                      <p className="mt-1 font-medium">
+                        {landingPage?.status === 'published'
+                          ? '已发布'
+                          : landingPage
+                            ? '草稿'
+                            : '未生成'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-muted-foreground">预算承诺</p>
+                      <p className="mt-1 font-medium">
+                        {formatMoney(
+                          selectedExperiment.test_budget,
+                          selectedExperiment.test_budget_currency,
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    className="min-h-11"
+                    disabled={campaignMutation.isPending}
+                    onClick={() =>
+                      campaignMutation.mutate(selectedExperiment.id)
+                    }
+                  >
+                    {campaignMutation.isPending ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Megaphone className="mr-2 h-4 w-4" />
+                    )}
+                    {campaignMutation.isPending
+                      ? '正在准备活动'
+                      : '准备营销活动'}
+                  </Button>
+                </>
+              )}
+            </div>
+          </article>
+
+          <article
+            id="validation-evidence"
+            className="scroll-mt-24 min-w-0 border border-border bg-[var(--factory-panel)]"
+          >
+            <header className="flex min-h-[56px] items-start justify-between gap-3 border-b border-border px-5 py-4">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <BarChart3 className="h-4 w-4 text-[color:var(--factory-accent)]" />
+                <div>
+                  <h2 className="text-sm font-semibold">证据回收</h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    自动记录 E0-E2，支持人工补录
+                  </p>
+                </div>
+              </div>
+              <Badge
+                variant={evidenceSummary?.target_met ? 'success' : 'outline'}
+                className="shrink-0"
+              >
+                {evidenceSummary?.target_met ? '目标证据已达成' : '证据待补全'}
+              </Badge>
+            </header>
+            <div className="space-y-5 p-5 sm:p-6">
+              <div className="grid grid-cols-5 divide-x divide-border border border-border">
+                {EVIDENCE_LEVEL_KEYS.map((level) => (
+                  <div key={level} className="px-2 py-3 text-center">
+                    <p className="font-latin text-xs text-muted-foreground">{level}</p>
+                    <p className="metric-number mt-1 text-base">
+                      {evidenceSummary?.by_level?.[level] ?? 0}
+                    </p>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-muted-foreground">
+                <span>总事件 {evidenceSummary?.total_events ?? 0}</span>
+                <span>合格 {evidenceSummary?.qualified_events ?? 0}</span>
+                <span>待核实 {evidenceSummary?.unverified_events ?? 0}</span>
+                <span>
+                  已用预算{" "}
+                  {formatMoney(
+                    evidenceSummary?.budget_spent ?? 0,
+                    evidenceSummary?.budget_currency ||
+                      selectedExperiment.test_budget_currency,
+                  )}
+                </span>
+              </div>
+
+              <div className="space-y-2 border-t border-border pt-4">
+                <h3 className="text-xs font-medium">补录外部证据</h3>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-1.5 md:col-span-2">
+                    <Label htmlFor="manual-evidence-type">证据类型</Label>
+                    <select
+                      id="manual-evidence-type"
+                      value={manualEventType}
+                      onChange={(event) => setManualEventType(event.target.value)}
+                      className="min-h-11 w-full border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                    >
+                      {MANUAL_EVIDENCE_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="manual-evidence-value">证据金额，可选</Label>
+                    <Input
+                      id="manual-evidence-value"
+                      type="number"
+                      min="0"
+                      value={manualValueAmount}
+                      onChange={(event) => setManualValueAmount(event.target.value)}
+                      placeholder="例如：129"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="manual-evidence-cost">已用预算，可选</Label>
+                    <Input
+                      id="manual-evidence-cost"
+                      type="number"
+                      min="0"
+                      value={manualCostAmount}
+                      onChange={(event) => setManualCostAmount(event.target.value)}
+                      placeholder="例如：180"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="manual-evidence-currency">币种</Label>
+                    <select
+                      id="manual-evidence-currency"
+                      value={manualCurrency}
+                      onChange={(event) => setManualCurrency(event.target.value)}
+                      className="min-h-11 w-full border border-input bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                    >
+                      <option value="USD">USD</option>
+                      <option value="EUR">EUR</option>
+                      <option value="GBP">GBP</option>
+                      <option value="JPY">JPY</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="manual-evidence-proof">凭证链接</Label>
+                    <Input
+                      id="manual-evidence-proof"
+                      value={manualProofUrl}
+                      onChange={(event) => setManualProofUrl(event.target.value)}
+                      placeholder="https://..."
+                    />
+                  </div>
+                  <div className="space-y-1.5 md:col-span-2">
+                    <Label htmlFor="manual-evidence-note">补充说明</Label>
+                    <textarea
+                      id="manual-evidence-note"
+                      value={manualNote}
+                      onChange={(event) => setManualNote(event.target.value)}
+                      rows={2}
+                      placeholder="说明证据来源和当前状态"
+                      className="min-h-20 w-full resize-y border border-input bg-background px-3 py-2 text-sm leading-6 outline-none focus:ring-2 focus:ring-ring"
+                    />
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  className="min-h-11"
+                  disabled={evidenceMutation.isPending}
+                  onClick={() => evidenceMutation.mutate(selectedExperiment.id)}
+                >
+                  {evidenceMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <Upload className="mr-2 h-4 w-4" />
+                  )}
+                  {evidenceMutation.isPending ? '正在保存' : '补录为证据事件'}
+                </Button>
+                <p className="text-[11px] leading-5 text-muted-foreground">
+                  没有凭证的事件会保留为“待核实”，不会计入目标证据。
+                </p>
+              </div>
+
+              <div className="border-t border-border pt-4">
+                <h3 className="text-xs font-medium">最近证据</h3>
+                {evidenceItems.length ? (
+                  <div className="mt-2 divide-y divide-border">
+                    {evidenceItems.slice(0, 8).map((event) => (
+                      <div
+                        key={event.id}
+                        className="grid gap-1.5 py-2.5 text-xs sm:grid-cols-[minmax(0,1fr)_auto]"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium">{validationEventLabel(event.event_type)}</p>
+                          <p className="mt-0.5 text-[11px] text-muted-foreground">
+                            {event.source === 'landing_page'
+                              ? '公开验证页'
+                              : '人工补录'}
+                            {event.note ? ` · ${event.note}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 sm:flex-col sm:items-end">
+                          <Badge variant={event.verification_status === 'unverified' ? 'warning' : 'outline'}>
+                            {VERIFICATION_LABELS[event.verification_status] ||
+                              event.verification_status}
+                          </Badge>
+                          {event.proof_url && (
+                            <a
+                              href={event.proof_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[11px] text-[var(--factory-accent)] hover:underline"
+                            >
+                              查看凭证
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                    暂无证据事件。发布验证页后，访客的浏览和点击会自动进入这里。
+                  </p>
+                )}
+              </div>
+            </div>
+          </article>
+
+          <article
+            id="validation-decision"
+            className="scroll-mt-24 min-w-0 border border-border bg-[var(--factory-panel)] xl:col-span-2"
+          >
+            <header className="flex min-h-[56px] flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-4">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <FileCheck2 className="h-4 w-4 text-[color:var(--factory-accent)]" />
+                <div>
+                  <h2 className="text-sm font-semibold">决策快照</h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    根据证据与预算生成可审计结论
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                className="min-h-11"
+                disabled={decisionMutation.isPending}
+                onClick={() => decisionMutation.mutate(selectedExperiment.id)}
+              >
+                {decisionMutation.isPending ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <Save className="mr-2 h-4 w-4" />
+                )}
+                {decisionMutation.isPending
+                  ? '计算中'
+                  : latestDecision
+                    ? '重新生成决策快照'
+                    : '生成决策快照'}
+              </Button>
+            </header>
+            <div className="p-5 sm:p-6">
+              {latestDecision ? (
+                <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
+                  <div className="border border-border bg-background p-4">
+                    <p className="text-[11px] text-muted-foreground">当前建议</p>
+                    <p className="mt-2 text-2xl font-semibold">
+                      {validationDecisionLabel(latestDecision.decision)}
+                    </p>
+                    <p className="mt-2 text-[11px] text-muted-foreground">
+                      规则版本 {latestDecision.rules_version}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-sm leading-6">{latestDecision.rationale}</p>
+                    <div className="mt-4 grid gap-2 border-t border-border pt-3 text-xs sm:grid-cols-3">
+                      <div>
+                        <p className="text-muted-foreground">最高合格证据</p>
+                        <p className="mt-1 font-medium">
+                          {latestDecision.summary.highest_level}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground">目标证据</p>
+                        <p className="mt-1 font-medium">
+                          {latestDecision.summary.target_level} ·{" "}
+                          {latestDecision.summary.target_count}/
+                          {latestDecision.summary.required_count}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-muted-foreground">剩余测试预算</p>
+                        <p className="mt-1 font-medium">
+                          {formatMoney(
+                            latestDecision.summary.budget_remaining,
+                            latestDecision.summary.budget_currency,
+                          )}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs leading-5 text-muted-foreground">
+                  尚未生成决策快照。已有证据不会自动变成“继续投入”，需要点击生成并保存一次可复核结论。
+                </p>
+              )}
+            </div>
+          </article>
+        </section>
+      )}
     </div>
   )
 }

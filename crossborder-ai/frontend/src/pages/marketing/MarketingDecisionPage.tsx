@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  ArrowRight,
   AlertTriangle,
   BarChart3,
   CalendarRange,
@@ -14,6 +15,7 @@ import {
   TrendingUp,
   XCircle,
 } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
 import apiClient from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,6 +31,7 @@ import {
   formatProfitMetric,
   profitQualityLabel,
 } from '@/lib/marketing/profit'
+import { validationDecisionLabel } from '@/lib/validation/validationWorkspace'
 import { toErrorMessage } from '@/utils/errorMessage'
 import { cn } from '@/utils/cn'
 
@@ -84,8 +87,30 @@ interface MarketingDecision {
   reason: string
   recommended_action: string
   evidence: DecisionEvidence
+  validation?: LinkedValidation | null
   confirmed_at: string | null
   created_at: string
+}
+
+interface LinkedValidation {
+  experiment_id: string
+  product_name: string
+  market: string
+  status: string
+  evidence_summary: {
+    target_met: boolean
+    total_events: number
+    qualified_events: number
+    target_level: string
+    target_count: number
+    required_count: number
+    highest_level: string
+  }
+  latest_decision: {
+    decision: string
+    rationale: string
+    rules_version: string
+  } | null
 }
 
 interface ReportingSettings {
@@ -163,6 +188,15 @@ function severityVariant(
   return 'outline'
 }
 
+function validationDecisionVariant(
+  decision: string | undefined,
+): 'destructive' | 'warning' | 'success' | 'outline' {
+  if (decision === 'stop') return 'destructive'
+  if (decision === 'adjust') return 'warning'
+  if (decision === 'continue') return 'success'
+  return 'outline'
+}
+
 function decisionIcon(decisionType: string) {
   if (decisionType === 'scale') return TrendingUp
   if (decisionType === 'pause') return TrendingDown
@@ -179,6 +213,7 @@ function healthIcon(status: string) {
 
 export default function MarketingDecisionPage() {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
   const [actionError, setActionError] = useState('')
   const [actionMessage, setActionMessage] = useState('')
   const [profitRange, setProfitRange] = useState(defaultProfitDateRange)
@@ -606,6 +641,74 @@ export default function MarketingDecisionPage() {
                               <span>收入 {formatMarketingMetric(metrics.revenue, 'money')}</span>
                               <span>ROAS {formatMarketingMetric(metrics.roas, 'ratio')}</span>
                               <span>CVR {formatMarketingMetric(metrics.cvr, 'percent')}</span>
+                            </div>
+                          )}
+                          {decision.validation && (
+                            <div className="mt-3 border-t border-border pt-3">
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <p className="text-[11px] text-muted-foreground">
+                                    关联验证 · {decision.validation.market}
+                                  </p>
+                                  <p className="mt-1 text-xs font-medium">
+                                    {decision.validation.product_name}
+                                  </p>
+                                </div>
+                                <Badge
+                                  variant={validationDecisionVariant(
+                                    decision.validation.latest_decision?.decision,
+                                  )}
+                                >
+                                  {decision.validation.latest_decision
+                                    ? validationDecisionLabel(
+                                        decision.validation.latest_decision
+                                          .decision,
+                                      )
+                                    : '待生成结论'}
+                                </Badge>
+                              </div>
+                              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                                <span>
+                                  最高证据{' '}
+                                  {decision.validation.evidence_summary
+                                    .highest_level || '暂无'}
+                                </span>
+                                <span>
+                                  目标{' '}
+                                  {decision.validation.evidence_summary
+                                    .target_level || '—'}{' '}
+                                  ·{' '}
+                                  {decision.validation.evidence_summary
+                                    .target_count || 0}
+                                  /
+                                  {decision.validation.evidence_summary
+                                    .required_count || 1}
+                                </span>
+                                <span>
+                                  事件{' '}
+                                  {decision.validation.evidence_summary
+                                    .total_events || 0}
+                                </span>
+                              </div>
+                              {decision.validation.latest_decision?.rationale && (
+                                <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+                                  {decision.validation.latest_decision.rationale}
+                                </p>
+                              )}
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                className="mt-2 min-h-11 px-0 text-[var(--factory-accent)]"
+                                onClick={() =>
+                                  navigate(
+                                    `/app/validation?experiment_id=${decision.validation?.experiment_id}`,
+                                  )
+                                }
+                              >
+                                查看验证依据
+                                <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                              </Button>
                             </div>
                           )}
                           <div className="mt-3 flex flex-wrap gap-2">

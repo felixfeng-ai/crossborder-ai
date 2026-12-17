@@ -198,6 +198,7 @@ export default function AgentPage({
   const promptFromQuery = searchParams.get('prompt') || ''
   const autosendFromQuery = searchParams.get('autosend') === '1'
   const forceNewFromQuery = searchParams.get('new') === '1'
+  const campaignFromQuery = searchParams.get('campaign_id') || ''
   const [historyUnlocked, setHistoryUnlocked] = useState(
     !forceNewFromQuery,
   )
@@ -214,7 +215,7 @@ export default function AgentPage({
   const [input, setInput] = useState(promptFromQuery)
   const [conversationSelection, setConversationSelection] =
     useState<AgentConversationSelection>({ scope: '', id: '' })
-  const [campaignId, setCampaignId] = useState('')
+  const [campaignId, setCampaignId] = useState(campaignFromQuery)
   const [liveSteps, setLiveSteps] = useState<AgentStep[]>([]) // SSE 实时推进度
   const [activeTaskId, setActiveTaskId] = useState('')
   const [taskActionError, setTaskActionError] = useState('')
@@ -291,6 +292,10 @@ export default function AgentPage({
   useEffect(() => {
     if (promptFromQuery) setInput(promptFromQuery)
   }, [promptFromQuery])
+
+  useEffect(() => {
+    if (campaignFromQuery) setCampaignId(campaignFromQuery)
+  }, [campaignFromQuery])
 
   // 用户主动切换营销活动时才重置消息；页面重新挂载不能再清空已恢复的会话。
   const handleCampaignChange = (nextCampaignId: string) => {

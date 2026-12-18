@@ -2,6 +2,44 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.8.9 - 2026-12-19
+
+### 交付主题
+
+完成 App 批次三和 P1 修复后的 Android 内测构建，更新官网二维码与稳定 APK 下载地址。
+
+### 业务变化
+
+- Android 内测安装包升级为 `1.0.0 (19)`，包含批次三移动验证/投放入口、离线读取、推送注销和 P1 安全修复。
+- Web 下载弹窗、二维码和直接下载按钮统一指向 `https://veyaship.com/downloads/veyaship-1.0.0-19.apk`。
+- 安装包继续使用官网稳定目录分发，不依赖会过期的 EAS 临时产物链接。
+
+### 构建与产物
+
+- EAS Build：`75872d27-f548-45c2-9968-176458aa6419`，状态成功。
+- 构建档位：`preview`，Android internal distribution，版本 `1.0.0 (19)`。
+- 构建提交：`40359d1`，Git ref `main`。
+- 构建时长：总计 `25m 27s`；结果 Success。
+- EAS 原始产物：`https://expo.dev/artifacts/eas/CWAREse9Cg8_Y6ePsAS0mgRgnCKVPykOuB2hAsXosGQ.apk`。
+- 官网稳定产物：`https://veyaship.com/downloads/veyaship-1.0.0-19.apk`。
+- 文件大小：`150,917,065` 字节。
+- SHA-256：`3b17217e74d7e3c61d8ab3f66078bf0f05b8f253151a6b671694bc6d0f631685`。
+- APK ZIP 结构校验：`1531` 个条目，`AndroidManifest.xml` 存在，包含 native `arm64-v8a` 库。
+- 上传后服务端文件大小和 SHA-256 与本地一致，公网 HTTPS 返回 `application/octet-stream`。
+
+### 验证
+
+- GitHub Deploy run `50341862902`：成功。
+- GitHub CI run `50341862987`：成功；包含移动端 TypeScript、Vitest、ESLint 新任务。
+- 生产健康检查：`healthy`，数据库已连接。
+- 新移动 API 已部署：未登录访问返回 401，不是 404。
+- Web 下载地址测试、TypeScript、生产构建与二维码更新后回归通过。
+
+### 当前边界
+
+- 真机系统推送、权限弹窗、后台恢复和系统安全区仍需要安装 `1.0.0 (19)` 后验收。
+- iOS 构建和 App Store 提交不在本次 Android 内测包范围内。
+
 ## v1.8.8 - 2026-12-18
 
 ### 交付主题

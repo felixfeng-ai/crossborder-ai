@@ -1,5 +1,5 @@
 const MOBILE_APP_VERSION = '1.0.0'
-const MOBILE_APP_BUILD_NUMBER = '18'
+const MOBILE_APP_BUILD_NUMBER = '19'
 
 /**
  * 当前可用的 Android 内测包。

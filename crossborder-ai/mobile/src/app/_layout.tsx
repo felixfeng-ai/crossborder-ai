@@ -102,6 +102,8 @@ export default function RootLayout() {
               <Stack.Screen name="validations" />
               <Stack.Screen name="validation/[experimentId]" />
               <Stack.Screen name="advertising" />
+              <Stack.Screen name="compliance" />
+              <Stack.Screen name="compliance/[reportId]" />
               <Stack.Screen
                 name="activity"
                 options={{

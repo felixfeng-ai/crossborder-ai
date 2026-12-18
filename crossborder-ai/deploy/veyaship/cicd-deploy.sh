@@ -128,7 +128,7 @@ echo "当前数据库 revision："
 ./venv/bin/alembic current || true
 # 生产历史目录可能存在未跟踪迁移文件，显式升级当前正式 head，
 # 避免残留分支让 `upgrade head` 因多 head 中止。
-./venv/bin/alembic upgrade 089_validation_click_link
+./venv/bin/alembic upgrade 091_creem_billing_event_loop
 # 历史服务器可能存在多条 version 记录；迁移已成功后用事务收敛为唯一正式版本。
 ./venv/bin/python - <<'PY'
 import asyncio
@@ -146,7 +146,7 @@ async def normalize_version() -> None:
             await connection.execute("DELETE FROM alembic_version")
             await connection.execute(
                 "INSERT INTO alembic_version(version_num) VALUES($1)",
-                "089_validation_click_link",
+                "091_creem_billing_event_loop",
             )
     finally:
         await connection.close()

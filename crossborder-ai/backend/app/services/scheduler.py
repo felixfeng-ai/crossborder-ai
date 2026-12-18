@@ -162,6 +162,14 @@ class SchedulerService:
             replace_existing=True,
         )
 
+        # 每 6 小时自动复检到期合规报告；输入未变化时只刷新检查时间。
+        self.scheduler.add_job(
+            self._recheck_due_compliance_reports_locked,
+            IntervalTrigger(hours=6),
+            id="compliance_recheck",
+            replace_existing=True,
+        )
+
         # 每 5 分钟增量同步订单信号，Webhook 丢失时由轮询补齐。
         self.scheduler.add_job(
             self._sync_shopify_order_signals,
@@ -417,6 +425,21 @@ class SchedulerService:
                 await db.commit()
 
         await self._run_with_lock("sync_release_notifications", job)
+
+    async def _recheck_due_compliance_reports_locked(self):
+        """在跨进程锁内复检到期统一合规报告。"""
+
+        async def job():
+            from app.services.compliance_service import (
+                recheck_due_compliance_reports,
+            )
+
+            async with async_session_factory() as db:
+                result = await recheck_due_compliance_reports(db, limit=20)
+                await db.commit()
+                return result
+
+        return await self._run_with_lock("compliance_recheck", job)
 
     async def _sync_shopify_order_signals(self):
         """在跨进程锁内增量同步订单信号。"""

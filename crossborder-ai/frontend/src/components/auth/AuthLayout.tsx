@@ -34,7 +34,7 @@ const decisionStages = [
 const brandPillars = ['对话即操作', '合规即闭环', '卖家零配置']
 
 /**
- * 登录与注册共用的 AI 跨境决策分屏。
+ * 登录与注册共用的 AI 出海工作台分屏。
  *
  * 左侧只承担品牌理解和产品证据，右侧由具体页面承载登录或注册任务。
  * 移动端移除执行链，保留品牌主张和完整表单，避免氛围压过登录操作。
@@ -46,7 +46,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
       className="grid min-h-[100dvh] bg-background text-foreground lg:grid-cols-[minmax(0,1.16fr)_minmax(420px,0.84fr)]"
     >
       <section
-        aria-label="VeyaShip AI 跨境决策能力"
+        aria-label="VeyaShip AI 出海工作台能力"
         className="relative flex min-w-0 flex-col overflow-hidden border-b border-border bg-[var(--factory-side)] px-5 py-6 sm:px-8 lg:border-b-0 lg:border-r lg:px-[clamp(32px,5vw,78px)] lg:py-9"
       >
         <div
@@ -67,7 +67,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
               VeyaShip
             </span>
             <span className="mt-1 block text-[11px] leading-4 text-muted-foreground">
-              AI 跨境决策引擎
+               AI 出海工作台
             </span>
           </span>
         </Link>
@@ -75,7 +75,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         <div className="relative z-10 mt-10 w-full max-w-[660px] lg:mt-[clamp(82px,12vh,142px)]">
           <div className="flex items-center gap-2.5 text-xs leading-[18px] text-muted-foreground">
             <span className="h-px w-6 bg-[var(--factory-accent)]" aria-hidden="true" />
-            AI Agent · 跨境决策与执行
+             AI Agent · 出海决策与执行
           </div>
 
           <h2 className="mt-4 max-w-[620px] text-[30px] font-semibold leading-[1.3] sm:text-[38px] lg:text-[clamp(36px,3.6vw,56px)] lg:leading-[1.2]">

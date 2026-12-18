@@ -1629,6 +1629,31 @@ class AgentOrchestrator:
         {
             "type": "function",
             "function": {
+                "name": "build_compliance_report",
+                "description": (
+                    "对当前工作区的 Listing 或营销文案生成统一合规报告，"
+                    "聚合禁用词、IP 风险和平台政策来源，不绕过硬阻断。"
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "subject_type": {
+                            "type": "string",
+                            "enum": ["listing", "marketing_copy"],
+                            "description": "要检查的对象类型",
+                        },
+                        "subject_id": {
+                            "type": "string",
+                            "description": "ListingDraft ID 或 MarketingCopyAsset ID",
+                        },
+                    },
+                    "required": ["subject_type", "subject_id"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "search_platform_policies",
                 "description": (
                     "检索 Amazon、TikTok Shop、Shopify 等平台政策原文。"
@@ -2256,6 +2281,7 @@ class AgentOrchestrator:
 - 用户明确要求取消未履约订单 → 用 cancel_shopify_order
 - 用户要求把已生成图片采用到 Shopify 商品 → 用 attach_shopify_listing_images
 - 用户提到商标、品牌授权、认证声称、Logo、水印或 IP 风险 → 用 screen_ip_risk
+- 用户要求完整合规体检、合规报告或统一检查 Listing/营销文案 → 用 build_compliance_report
 - 用户询问平台政策、认证要求或 Listing 合规依据 → 用 search_platform_policies
 - 用户提到利润/成本/计算 → 用 calculate_profit
 - 用户提到检查/审核 → 用 compliance_check
@@ -2478,6 +2504,8 @@ class AgentOrchestrator:
                 return await self._do_compliance(params)
             elif action == "screen_ip_risk":
                 return await self._do_screen_ip_risk(params)
+            elif action == "build_compliance_report":
+                return await self._do_build_compliance_report(params)
             elif action == "search_platform_policies":
                 return await self._do_search_platform_policies(params)
             elif action == "compliance_fix":
@@ -3910,6 +3938,97 @@ class AgentOrchestrator:
                         if listing
                         else f"/app/products/{product.id}"
                     ),
+                }
+            ],
+        }
+
+    async def _do_build_compliance_report(self, params: dict) -> dict:
+        """复用统一合规服务生成报告，Agent 不自行判断合规结论。"""
+
+        from app.dependencies import WorkspaceContext
+        from app.models.workspace import Workspace, WorkspaceMember
+        from app.services.compliance_service import (
+            ComplianceTargetNotFound,
+            build_compliance_report,
+        )
+
+        if self.workspace_id is None:
+            return {
+                "action": "build_compliance_report",
+                "status": "failed",
+                "error": "当前会话缺少工作区上下文",
+            }
+        subject_type = str(params.get("subject_type") or "").strip()
+        if subject_type not in {"listing", "marketing_copy"}:
+            return {
+                "action": "build_compliance_report",
+                "status": "failed",
+                "error": "合规检查对象无效",
+            }
+        try:
+            subject_id = UUID(str(params.get("subject_id") or ""))
+        except (TypeError, ValueError):
+            return {
+                "action": "build_compliance_report",
+                "status": "failed",
+                "error": "合规检查对象编号无效",
+            }
+        workspace = await self.db.get(Workspace, self.workspace_id)
+        membership = (
+            await self.db.execute(
+                select(WorkspaceMember).where(
+                    WorkspaceMember.workspace_id == self.workspace_id,
+                    WorkspaceMember.user_id == self.user.id,
+                    WorkspaceMember.status == "active",
+                )
+            )
+        ).scalar_one_or_none()
+        if (
+            workspace is None
+            or membership is None
+            or membership.role not in {"owner", "admin", "operator"}
+        ):
+            return {
+                "action": "build_compliance_report",
+                "status": "failed",
+                "error": "当前用户没有合规检查权限",
+            }
+        try:
+            result = await build_compliance_report(
+                self.db,
+                subject_type=subject_type,
+                subject_id=subject_id,
+                context=WorkspaceContext(
+                    workspace=workspace,
+                    membership=membership,
+                    explicit=True,
+                ),
+                current_user=self.user,
+            )
+        except ComplianceTargetNotFound as exc:
+            return {
+                "action": "build_compliance_report",
+                "status": "failed",
+                "error": str(exc),
+            }
+        report = result["report"]
+        labels = {
+            "pass": "已通过",
+            "needs_review": "待复核",
+            "blocked": "已阻断",
+        }
+        return {
+            "action": "build_compliance_report",
+            "status": "success",
+            "data": report,
+            "summary": (
+                f"统一合规检查完成：{labels.get(report['status'], report['status'])}，"
+                f"{report['finding_count']} 条发现项"
+            ),
+            "links": [
+                {
+                    "label": "打开合规工作台",
+                    "href": f"/app/compliance?report={report['id']}",
                 }
             ],
         }

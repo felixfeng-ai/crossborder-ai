@@ -176,6 +176,18 @@ def test_repair_migration_restores_stamped_schema_drift(
     assert "notification_outbox" in sa.inspect(engine).get_table_names()
     assert "agent_signals" in sa.inspect(engine).get_table_names()
     assert "integration_events" in sa.inspect(engine).get_table_names()
+    assert {
+        "compliance_reports",
+        "compliance_findings",
+        "compliance_reviews",
+        "billing_webhook_events",
+    } <= set(sa.inspect(engine).get_table_names())
+    assert {
+        "external_subscription_id",
+        "payment_state",
+        "cancel_at_period_end",
+        "last_provider_event_at",
+    } <= _column_names(engine, "workspace_subscriptions")
     assert "workspace_id" in _column_names(engine, "image_assets")
     assert {
         "traffic_events",
@@ -332,6 +344,13 @@ def test_full_sqlite_upgrade_from_empty_database(
     assert "notification_outbox" in inspector.get_table_names()
     assert "agent_signals" in inspector.get_table_names()
     assert "integration_events" in inspector.get_table_names()
+    assert {
+        "compliance_reports",
+        "compliance_findings",
+        "compliance_reviews",
+        "billing_webhook_events",
+    } <= set(inspector.get_table_names())
+    assert "workspace_id" in _column_names(engine, "payment_invoices")
     assert "workspace_id" in _column_names(engine, "image_assets")
     assert {
         "traffic_events",

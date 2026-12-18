@@ -12,7 +12,8 @@ export type FunctionShortcutTarget =
         | "/stores"
         | "/campaigns"
         | "/validations"
-        | "/advertising";
+        | "/advertising"
+        | "/compliance";
     }
   | { type: "draft"; text: string };
 
@@ -41,6 +42,7 @@ type BuildFunctionHubInput = {
   decisionCount: number;
   validationCount?: number;
   pendingAdCount?: number;
+  complianceCount?: number;
 };
 
 const priorityRank: Record<string, number> = {
@@ -193,6 +195,13 @@ export function buildFunctionHub(
     count: input.pendingAdCount ?? 0,
     target: { type: "route", href: "/advertising" },
   };
+  const compliance: FunctionShortcut = {
+    id: "compliance",
+    title: "合规报告",
+    detail: "查看风险、阻断和复检安排",
+    count: input.complianceCount ?? 0,
+    target: { type: "route", href: "/compliance" },
+  };
 
   const plan: FunctionShortcut = {
     id: "plan",
@@ -252,6 +261,11 @@ export function buildFunctionHub(
         id: "outbound",
         title: "出海验证与投放",
         shortcuts: [validations, adLaunchPending],
+      },
+      {
+        id: "risk",
+        title: "合规与风险",
+        shortcuts: [compliance],
       },
       {
         id: "system",

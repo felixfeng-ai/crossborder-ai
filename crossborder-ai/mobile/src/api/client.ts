@@ -18,6 +18,8 @@ import type {
   MarketingCampaign,
   NotificationItem,
   NotificationPreferences,
+  ComplianceReportDetail,
+  ComplianceReportListResponse,
   ReplyDraft,
   TimelineResponse,
   VoiceTranscriptionResponse,
@@ -485,6 +487,31 @@ export async function getAdLaunchDrafts(
   return request<AdLaunchDraftListResponse>(
     `/api/mobile/v1/workspaces/${workspaceId}/ad-launch-drafts`,
     {},
+    token,
+  );
+}
+
+/** 读取当前工作区最新统一合规报告，使用主 Web API 和显式工作区头。 */
+export async function getComplianceReports(
+  token: string,
+  workspaceId: string,
+) {
+  return request<ComplianceReportListResponse>(
+    "/api/v1/compliance/reports",
+    { headers: { "X-Workspace-Id": workspaceId } },
+    token,
+  );
+}
+
+/** 读取单份合规报告详情，包含发现项和人工复核记录。 */
+export async function getComplianceReportDetail(
+  token: string,
+  workspaceId: string,
+  reportId: string,
+) {
+  return request<ComplianceReportDetail>(
+    `/api/v1/compliance/reports/${reportId}`,
+    { headers: { "X-Workspace-Id": workspaceId } },
     token,
   );
 }

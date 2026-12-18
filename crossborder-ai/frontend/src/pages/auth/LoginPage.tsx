@@ -53,7 +53,7 @@ export default function LoginPage() {
         登录 VeyaShip
       </h1>
       <p className="mt-2 text-[13px] leading-7 text-muted-foreground">
-        继续你的 AI 跨境决策、内容生成与商品上架任务。
+        继续你的 AI 出海工作台任务：选品、营销、合规与商品上架。
       </p>
 
       <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-[18px]">

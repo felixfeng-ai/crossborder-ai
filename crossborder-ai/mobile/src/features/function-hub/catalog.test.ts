@@ -218,6 +218,23 @@ describe("buildFunctionHub", () => {
     });
   });
 
+  it("合规与风险入口只在存在未通过报告时显示待处理数量", () => {
+    const model = buildFunctionHub({
+      items: [],
+      notifications: [],
+      decisionCount: 0,
+      complianceCount: 2,
+    });
+    const compliance = model.sections
+      .find((section) => section.id === "risk")
+      ?.shortcuts.find((shortcut) => shortcut.id === "compliance");
+
+    expect(compliance).toMatchObject({
+      count: 2,
+      target: { type: "route", href: "/compliance" },
+    });
+  });
+
   it("只把素材类 agent_action 归入素材入口", () => {
     const model = buildFunctionHub({
       items: [

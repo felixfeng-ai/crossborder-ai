@@ -55,6 +55,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     label: '运营',
     items: [
       { label: '运营监控', path: '/app/operations' },
+      { label: '合规工作台', path: '/app/compliance' },
       { label: '营销决策', path: '/app/marketing' },
       { label: '店铺与渠道', path: '/app/stores' },
     ],
@@ -142,6 +143,11 @@ const HEADER_CONTEXTS: Record<string, HeaderContext> = {
     group: '运营',
     title: '营销决策',
     description: '跨渠道营销效果、数据健康与下一步决策',
+  },
+  '/app/compliance': {
+    group: '运营',
+    title: '合规工作台',
+    description: '统一查看风险依据、人工复核与整改复检',
   },
   '/app/activity': {
     group: '运营',

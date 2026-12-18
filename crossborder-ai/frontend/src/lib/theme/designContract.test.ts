@@ -92,7 +92,7 @@ describe('石墨决策台设计契约', () => {
     expect(card).toContain('rounded-lg')
   })
 
-  it('登录与注册页共享 AI 跨境决策分屏', () => {
+  it('登录与注册页共享 AI 出海工作台分屏', () => {
     const login = readSource('src/pages/auth/LoginPage.tsx')
     const register = readSource('src/pages/auth/RegisterPage.tsx')
     const authLayoutPath = path.resolve(
@@ -108,6 +108,8 @@ describe('石墨决策台设计契约', () => {
     expect(authLayout).toContain('data-auth-layout="graphite-ai-decision"')
     expect(authLayout).toContain('从选品判断到真正上架')
     expect(authLayout).toContain('让 AI 把整条链路跑完')
+    expect(authLayout).toContain('AI 出海工作台')
+    expect(authLayout).not.toContain('AI 跨境决策')
     expect(authLayout).toContain('AI Agent 执行链')
     expect(authLayout).toContain('对话即操作')
     expect(authLayout).toContain('合规即闭环')

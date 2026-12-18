@@ -54,6 +54,9 @@ class WorkspaceSubscriptionResponse(BaseModel):
     expires_at: datetime
     payer_user_id: UUID | None = None
     source: str
+    payment_state: str = "current"
+    cancel_at_period_end: bool = False
+    canceled_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
 

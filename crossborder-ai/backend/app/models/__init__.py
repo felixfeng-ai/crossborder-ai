@@ -21,7 +21,12 @@ from app.models.image_generation_task import ImageGenerationTask
 from app.models.content import ContentGeneration, ContentTemplate
 from app.models.listing import Listing, ListingVariant
 from app.models.listing_draft import ListingDraft, ListingComplianceReport
-from app.models.payment import PaymentInvoice, Subscription
+from app.models.compliance import (
+    ComplianceFinding,
+    ComplianceReport,
+    ComplianceReview,
+)
+from app.models.payment import BillingWebhookEvent, PaymentInvoice, Subscription
 from app.models.publication import Publication
 from app.models.platform_connection import PlatformConnection
 from app.models.product_variant import ProductVariant
@@ -143,7 +148,11 @@ __all__ = [
     "ListingVariant",
     "ListingDraft",
     "ListingComplianceReport",
+    "ComplianceReport",
+    "ComplianceFinding",
+    "ComplianceReview",
     "PaymentInvoice",
+    "BillingWebhookEvent",
     "Subscription",
     "Publication",
     "PlatformConnection",

@@ -42,6 +42,9 @@ const MaterialsPage = lazyWithRetry(() => import('@/pages/assets/MaterialsPage')
 const CatalogPage = lazyWithRetry(() => import('@/pages/catalog/CatalogPage'))
 const OperationsPage = lazyWithRetry(() => import('@/pages/operations/OperationsPage'))
 const MarketingDecisionPage = lazyWithRetry(() => import('@/pages/marketing/MarketingDecisionPage'))
+const ComplianceWorkbenchPage = lazyWithRetry(
+  () => import('@/pages/compliance/ComplianceWorkbenchPage'),
+)
 const TutorialPage = lazyWithRetry(() => import('@/pages/tutorial/TutorialPage'))
 const TodayPage = lazyWithRetry(() => import('@/pages/agent-work/TodayPage'))
 const MarketValidationPage = lazyWithRetry(() => import('@/pages/validation/MarketValidationPage'))
@@ -154,6 +157,7 @@ export default function App() {
         <Route path="catalog" element={<CatalogPage />} />
         <Route path="operations" element={<OperationsPage />} />
          <Route path="marketing" element={<MarketingDecisionPage />} />
+        <Route path="compliance" element={<ComplianceWorkbenchPage />} />
         <Route path="shopify" element={<ShopifyPage />} />
         <Route path="batch" element={<BatchPage />} />
         <Route path="radar" element={<RadarPage />} />

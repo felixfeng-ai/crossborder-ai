@@ -43,7 +43,12 @@ describe('navigation architecture', () => {
       NAVIGATION_GROUPS.find((group) => group.id === 'operations')?.items.map(
         (item) => item.path,
       ),
-    ).toEqual(['/app/operations', '/app/marketing', '/app/stores'])
+    ).toEqual([
+      '/app/operations',
+      '/app/compliance',
+      '/app/marketing',
+      '/app/stores',
+    ])
     expect(paths).toEqual(
       expect.arrayContaining([
         '/app/today',
@@ -102,6 +107,10 @@ describe('navigation architecture', () => {
     expect(getHeaderContext('/app/marketing')).toMatchObject({
       group: '运营',
       title: '营销决策',
+    })
+    expect(getHeaderContext('/app/compliance')).toMatchObject({
+      group: '运营',
+      title: '合规工作台',
     })
   })
 

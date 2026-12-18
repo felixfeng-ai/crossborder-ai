@@ -203,49 +203,51 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
       {/* Right */}
       <div className="flex items-center gap-1 sm:gap-2 lg:gap-4">
         {workspaces.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="flex min-h-11 items-center gap-1.5 px-2 text-muted-foreground lg:min-h-0"
-                aria-label={`当前工作区：${activeWorkspace?.name ?? '选择工作区'}`}
-              >
-                <Building2 className="h-4 w-4" />
-                <span className="hidden max-w-[150px] truncate text-xs lg:inline">
-                  {activeWorkspace?.name ?? '选择工作区'}
-                </span>
-                <ChevronDown className="hidden h-3 w-3 lg:block" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64">
-              <DropdownMenuLabel className="text-xs text-muted-foreground">
-                当前工作区
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {workspaces.map((workspace) => (
-                <DropdownMenuItem
-                  key={workspace.id}
-                  className="items-start gap-2"
-                  onClick={() => switchWorkspace(workspace.id)}
+          <div className="hidden sm:block">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="flex min-h-11 items-center gap-1.5 px-2 text-muted-foreground lg:min-h-0"
+                  aria-label={`当前工作区：${activeWorkspace?.name ?? '选择工作区'}`}
                 >
-                  <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-                    {workspace.id === activeWorkspaceId && (
-                      <Check className="h-3.5 w-3.5 text-[var(--factory-accent)]" />
-                    )}
+                  <Building2 className="h-4 w-4" />
+                  <span className="hidden max-w-[150px] truncate text-xs lg:inline">
+                    {activeWorkspace?.name ?? '选择工作区'}
                   </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm">
-                      {workspace.name}
+                  <ChevronDown className="hidden h-3 w-3 lg:block" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuLabel className="text-xs text-muted-foreground">
+                  当前工作区
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {workspaces.map((workspace) => (
+                  <DropdownMenuItem
+                    key={workspace.id}
+                    className="items-start gap-2"
+                    onClick={() => switchWorkspace(workspace.id)}
+                  >
+                    <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
+                      {workspace.id === activeWorkspaceId && (
+                        <Check className="h-3.5 w-3.5 text-[var(--factory-accent)]" />
+                      )}
                     </span>
-                    <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                      {workspaceTypeLabel(workspace.type)}
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm">
+                        {workspace.name}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                        {workspaceTypeLabel(workspace.type)}
+                      </span>
                     </span>
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         )}
 
         <Button
@@ -306,6 +308,42 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
                   {displayedCredits.toLocaleString('zh-CN')}
                 </span>
               </DropdownMenuItem>
+            )}
+            {workspaces.length > 0 && (
+              <div className="sm:hidden">
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger className="gap-2">
+                    <Building2 className="h-4 w-4 text-muted-foreground" />
+                    <span className="flex-1">切换工作区</span>
+                    <span className="max-w-[90px] truncate text-xs text-muted-foreground">
+                      {activeWorkspace?.name}
+                    </span>
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="w-64">
+                    {workspaces.map((workspace) => (
+                      <DropdownMenuItem
+                        key={workspace.id}
+                        className="items-start gap-2"
+                        onClick={() => switchWorkspace(workspace.id)}
+                      >
+                        <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
+                          {workspace.id === activeWorkspaceId && (
+                            <Check className="h-3.5 w-3.5 text-[var(--factory-accent)]" />
+                          )}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm">
+                            {workspace.name}
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                            {workspaceTypeLabel(workspace.type)}
+                          </span>
+                        </span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              </div>
             )}
             <DropdownMenuSub>
               <DropdownMenuSubTrigger className="gap-2">

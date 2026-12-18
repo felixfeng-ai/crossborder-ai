@@ -8,6 +8,8 @@ import {
   getDailyPlan,
   getImageAssets,
   getCommerceStores,
+  getComplianceReportDetail,
+  getComplianceReports,
   getMarketingCampaigns,
   getValidationDetail,
   getValidations,
@@ -42,6 +44,8 @@ import type {
   CommerceStore,
   NotificationItem,
   NotificationPreferences,
+  ComplianceReportDetail,
+  ComplianceReportListResponse,
   ValidationDetail,
   ValidationListResponse,
 } from "./types";
@@ -55,6 +59,7 @@ import {
 
 const PREVIEW_VALIDATION_ID = "33333333-3333-4333-8333-333333333333";
 const PREVIEW_VALIDATION_TASK_ID = "44444444-4444-4444-8444-444444444444";
+const PREVIEW_COMPLIANCE_ID = "67676767-6767-4767-8767-676767676767";
 
 function previewOfflineCached() {
   const search = (
@@ -112,6 +117,99 @@ const previewValidationList: ValidationListResponse = {
       updated_at: "2026-12-17T12:00:00.000Z",
     },
   ],
+};
+
+// 合规预览覆盖待复核与已阻断两种真实状态，避免 Expo 预览只剩空页面。
+const previewComplianceReports: ComplianceReportListResponse = {
+  total: 2,
+  items: [
+    {
+      id: PREVIEW_COMPLIANCE_ID,
+      subject_type: "listing",
+      subject_id: "77777777-7777-4777-8777-777777777777",
+      subject_version: 3,
+      title: "AMAZON · 便携式咖啡萃取器",
+      status: "needs_review",
+      risk_level: "medium",
+      ruleset_version: "compliance-v1|ip-2026-11-13.1|policy-2026-11-13",
+      policy_manifest_version: "2026-11-13",
+      policy_sources: [
+        {
+          id: "policy-amazon-claims",
+          title: "Amazon 商品宣称与认证要求",
+          platform: "amazon",
+          market: "US",
+          version: "2026-11-13",
+          source_url: "https://sellercentral.amazon.com/help/hub/reference/",
+        },
+      ],
+      coverage: {
+        listing_text: "checked",
+        ip_text: "checked",
+        ip_image: "not_checked",
+        policy_reference: "matched",
+      },
+      finding_count: 1,
+      blocking_count: 0,
+      manual_review_status: "pending",
+      manual_review_note: null,
+      reviewed_at: null,
+      is_current: true,
+      is_stale: false,
+      checked_at: "2026-12-19T02:10:00.000Z",
+      recheck_due_at: "2026-12-26T02:10:00.000Z",
+      created_at: "2026-12-19T02:10:00.000Z",
+      updated_at: "2026-12-19T02:10:00.000Z",
+    },
+    {
+      id: "88888888-8888-4888-8888-888888888888",
+      subject_type: "marketing_copy",
+      subject_id: "99999999-9999-4999-8999-999999999999",
+      subject_version: 2,
+      title: "TIKTOK A · 营销文案",
+      status: "blocked",
+      risk_level: "high",
+      ruleset_version: "compliance-v1|marketing_copy|policy-2026-11-13",
+      policy_manifest_version: "2026-11-13",
+      policy_sources: [],
+      coverage: {
+        marketing_copy_text: "checked",
+        policy_reference: "not_found",
+      },
+      finding_count: 1,
+      blocking_count: 1,
+      manual_review_status: "not_required",
+      manual_review_note: null,
+      reviewed_at: null,
+      is_current: true,
+      is_stale: false,
+      checked_at: "2026-12-18T13:20:00.000Z",
+      recheck_due_at: "2026-12-25T13:20:00.000Z",
+      created_at: "2026-12-18T13:20:00.000Z",
+      updated_at: "2026-12-18T13:20:00.000Z",
+    },
+  ],
+};
+
+const previewComplianceDetail: ComplianceReportDetail = {
+  ...previewComplianceReports.items[0],
+  findings: [
+    {
+      id: "finding-certification",
+      code: "CERTIFICATION_CLAIM_WITHOUT_EVIDENCE",
+      category: "certification",
+      severity: "medium",
+      status: "open",
+      title: "认证声明缺少证据",
+      detail: "Listing 中出现了 CE 认证宣称，但还没有登记对应凭证。",
+      remediation: "补充证书编号、发证机构和有效期，或移除认证表达后复检。",
+      source: "ip_risk",
+      source_ref_id: null,
+      evidence: { claim: "CE certified" },
+      created_at: "2026-12-19T02:10:00.000Z",
+    },
+  ],
+  reviews: [],
 };
 
 const previewValidationDetail: ValidationDetail = {
@@ -546,6 +644,52 @@ export function useGenerateValidationDecisionMutation(
           queryKey: ["mobile", "validations", workspaceId],
         }),
       ]);
+    },
+  });
+}
+
+/** 合规报告列表支持当前离线回看；401/403/404 不返回旧缓存。 */
+export function useComplianceReportsQuery(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  return useQuery<OfflineQueryResult<ComplianceReportListResponse>>({
+    queryKey: ["mobile", "compliance-reports", workspaceId],
+    enabled: Boolean(token && workspaceId),
+    staleTime: 20_000,
+    queryFn: async () => {
+      if (PREVIEW_MODE) {
+        return previewOfflineResult(previewComplianceReports);
+      }
+      const cacheKey = buildOfflineCacheKey(workspaceId!, "compliance-reports");
+      return fetchWithOfflineCache(cacheKey, () =>
+        getComplianceReports(token!, workspaceId!),
+      );
+    },
+  });
+}
+
+/** 合规详情只缓存已经脱敏的报告、发现项和复核说明。 */
+export function useComplianceReportDetailQuery(
+  token: string | null,
+  workspaceId: string | null,
+  reportId: string | null,
+) {
+  return useQuery<OfflineQueryResult<ComplianceReportDetail>>({
+    queryKey: ["mobile", "compliance-report", workspaceId, reportId],
+    enabled: Boolean(token && workspaceId && reportId),
+    staleTime: 15_000,
+    queryFn: async () => {
+      if (PREVIEW_MODE) {
+        return previewOfflineResult(previewComplianceDetail);
+      }
+      const cacheKey = buildOfflineCacheKey(
+        workspaceId!,
+        `compliance-${reportId}`,
+      );
+      return fetchWithOfflineCache(cacheKey, () =>
+        getComplianceReportDetail(token!, workspaceId!, reportId!),
+      );
     },
   });
 }

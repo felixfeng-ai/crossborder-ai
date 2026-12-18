@@ -594,3 +594,70 @@ export type AdLaunchDraftListResponse = {
   total: number;
   items: MobileAdLaunchDraft[];
 };
+
+export type ComplianceFinding = {
+  id: string;
+  code: string;
+  category: string;
+  severity: string;
+  status: string;
+  title: string;
+  detail: string;
+  remediation: string;
+  source: string;
+  source_ref_id: string | null;
+  evidence: Record<string, unknown>;
+  created_at: string | null;
+};
+
+export type CompliancePolicySource = {
+  id: string;
+  title: string;
+  platform: string;
+  market: string;
+  version: string;
+  source_url: string;
+};
+
+export type ComplianceReview = {
+  id: string;
+  decision: "approve" | "request_changes" | string;
+  note: string;
+  reviewer_user_id: string | null;
+  created_at: string | null;
+};
+
+export type ComplianceReportSummary = {
+  id: string;
+  subject_type: "listing" | "marketing_copy" | string;
+  subject_id: string;
+  subject_version: number;
+  title: string;
+  status: string;
+  risk_level: string;
+  ruleset_version: string;
+  policy_manifest_version: string | null;
+  policy_sources: CompliancePolicySource[];
+  coverage: Record<string, string>;
+  finding_count: number;
+  blocking_count: number;
+  manual_review_status: string;
+  manual_review_note: string | null;
+  reviewed_at: string | null;
+  is_current: boolean;
+  is_stale: boolean;
+  checked_at: string | null;
+  recheck_due_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type ComplianceReportDetail = ComplianceReportSummary & {
+  findings: ComplianceFinding[];
+  reviews: ComplianceReview[];
+};
+
+export type ComplianceReportListResponse = {
+  total: number;
+  items: ComplianceReportSummary[];
+};

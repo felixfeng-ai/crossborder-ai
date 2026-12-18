@@ -9,7 +9,7 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 - Audience: 想把产品、硬件、软件或服务带向海外市场的商家、运营者和出海团队。
 - Primary job: 判断一个选品或市场机会是否值得做，并把结论转成营销方案、营销视频、受控投放和持续复盘。
 - Platform: React Web 应用，同时服务桌面与 390px 移动端。
-- Core surfaces: 仪表盘、出海验证、商品库、Listing 中心、AI 助手、图片工作台、视频工作台、投放中心、素材中心、运营监控、营销决策、渠道发布、账单与设置。
+- Core surfaces: 仪表盘、出海验证、商品库、Listing 中心、AI 助手、图片工作台、视频工作台、投放中心、素材中心、运营监控、合规工作台、营销决策、渠道发布、账单与设置。
 - What must survive: 现有路由、鉴权、业务接口、导航入口、琥珀色品牌识别和全部数据能力。
 
 ## Principles
@@ -84,12 +84,13 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 
 - Mobile model: 58px top bar, drawer navigation, single-column content, no horizontal page scroll.
 - Desktop model: 232px labelled sidebar, 58px top bar, continuous graphite work surface.
-- Primary navigation groups: 经营（今日 Agent、出海验证、商品库、Listing 中心、仪表盘）、AI 创作（AI 助手、图片工作台、视频工作台、投放中心、素材中心）、运营（运营监控、营销决策、店铺与渠道）、账户（账单、设置）。
+- Primary navigation groups: 经营（今日 Agent、出海验证、商品库、Listing 中心、仪表盘）、AI 创作（AI 助手、图片工作台、视频工作台、投放中心、素材中心）、运营（运营监控、合规工作台、营销决策、店铺与渠道）、账户（账单、设置）。
 - Notification center opens from the top-bar bell; channel publishing opens from 店铺与渠道 instead of occupying a second peer navigation item.
 - Today Agent uses the daily greeting, the most important task, a compact Agent composer and the work timeline as its hierarchy. All-zero KPI strips are hidden.
 - Batch import is an action inside 商品库; AI Listing generation is an action inside Listing 中心; upgrade approval is an admin action in the account menu.
 - 出海验证负责定义证据门槛和停止条件，创意生成与投放执行分别下放到营销 Agent 和投放中心。
-- Mobile companion boundary: App 可查看出海验证列表/详情、生成最新结论、查看投放状态、处理待确认动作和紧急暂停；实验编辑、验证页编辑、广告账户与受众配置保留在 Web。
+- Mobile companion boundary: App 可查看出海验证列表/详情、生成最新结论、查看投放状态、处理待确认动作和紧急暂停，也可离线查看合规结论、风险发现和政策来源；实验编辑、验证页编辑、广告账户配置、人工合规复核与立即复检保留在 Web。
+- 合规工作台以当前报告和风险发现为主角，系统结论与人工复核分开记录；硬阻断不能由人工直接放行，页面上的悬浮入口不得遮挡复检信息。
 - 营销决策以待处理决策为主角，跨活动和渠道展示统一事实、数据健康与证据，不复制单活动效果面板。
 - What is intentionally not navigation: onboarding hints, recent products, billing upgrades and provider configuration stay inside their owning surface.
 - Safe areas and keyboard behaviour: `min-h-[100dvh]`, safe-area insets, visible focus rings and keyboard reachable controls.
@@ -143,7 +144,7 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 - Required screenshots: 总览桌面、总览移动端、商品列表、商品详情、设置页、视频工作台、素材中心桌面与移动端。
 - Automated checks: `npx tsc -p tsconfig.tscheck.json --noEmit`, `npm test`, `npm run build`.
 - Manual checks: keyboard focus, reduced motion, text overflow, long Chinese copy and contrast.
-- Last verified: 2026-12-18, production build verified at 1440, 768 and 390 widths.
+- Last verified: 2026-12-19, production build verified at 1440, 768, 390 and 375 widths.
 
 ## Change Policy
 

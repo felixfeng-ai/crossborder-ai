@@ -12,6 +12,7 @@ import {
   Megaphone,
   PackagePlus,
   RotateCcw,
+  ShieldCheck,
   ShoppingBag,
   Star,
   Store,
@@ -31,6 +32,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { PREVIEW_MODE } from "@/api/client";
 import {
   useBootstrapQuery,
+  useComplianceReportsQuery,
   useDailyPlanQuery,
   useNotificationsQuery,
   useTimelineQuery,
@@ -76,6 +78,8 @@ function ShortcutIcon({ id, size = 18 }: { id: string; size?: number }) {
       return <FlaskConical {...common} />;
     case "ad-launch-pending":
       return <CircleAlert {...common} />;
+    case "compliance":
+      return <ShieldCheck {...common} />;
     case "plan":
       return <CalendarDays {...common} />;
     case "activity":
@@ -116,6 +120,7 @@ export default function FunctionsScreen() {
     activeChannel,
   );
   const validations = useValidationsQuery(effectiveToken, workspaceId);
+  const compliance = useComplianceReportsQuery(effectiveToken, workspaceId);
 
   const loading =
     bootstrap.isLoading ||
@@ -123,7 +128,10 @@ export default function FunctionsScreen() {
     dailyPlan.isLoading ||
     notifications.isLoading;
   const hasError =
-    timeline.isError || dailyPlan.isError || notifications.isError;
+    timeline.isError ||
+    dailyPlan.isError ||
+    notifications.isError ||
+    compliance.isError;
   const pendingAdCount = (timeline.data?.items ?? []).filter(
     (item) =>
       item.kind === "ad_launch_action" &&
@@ -137,6 +145,9 @@ export default function FunctionsScreen() {
     decisionCount: dailyPlan.data?.decision_count ?? 0,
     validationCount: validations.data?.value.total ?? 0,
     pendingAdCount,
+    complianceCount: (compliance.data?.value.items ?? []).filter(
+      (item) => item.status !== "pass",
+    ).length,
   });
 
   const closeHub = () => {

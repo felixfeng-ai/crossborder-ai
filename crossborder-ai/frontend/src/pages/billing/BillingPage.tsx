@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import ConfirmDialog from '@/components/common/ConfirmDialog'
 import apiClient from '@/api/client'
 import { creditBreakdownLabel, formatCreditTotal } from '@/lib/billing/balance'
 import { planAccessState } from '@/lib/billing/plans'
@@ -89,6 +90,17 @@ interface UpgradeRecord {
   note: string
   created_at: string | null
   handled_at: string | null
+}
+
+interface PaymentSubscription {
+  id: string
+  plan: string
+  status: string
+  source: string
+  expires_at: string
+  payment_state: string
+  cancel_at_period_end: boolean
+  canceled_at: string | null
 }
 
 const STATUS_META: Record<
@@ -204,6 +216,7 @@ export default function BillingPage() {
   const [outputMode, setOutputMode] = useState<OutputMode>('video')
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null)
   const [selectedPack, setSelectedPack] = useState<string | null>(null)
+  const [showCancelDialog, setShowCancelDialog] = useState(false)
   const [contact, setContact] = useState('')
   const upgradeSectionRef = useRef<HTMLDivElement>(null)
 
@@ -243,6 +256,15 @@ export default function BillingPage() {
   })
   const upgrades = upgradesQuery.data || []
 
+  const subscriptionQuery = useQuery<PaymentSubscription | null>({
+    queryKey: ['payment-subscription'],
+    queryFn: async () => {
+      const response = await apiClient.get('/payments/subscription')
+      return response.data
+    },
+  })
+  const paymentSubscription = subscriptionQuery.data
+
   const upgradeMutation = useMutation({
     mutationFn: async (planId: string) => {
       const response = await apiClient.post('/billing/upgrade', {
@@ -273,6 +295,19 @@ export default function BillingPage() {
     },
     onSuccess: (data) => {
       window.location.assign(data.checkout_url)
+    },
+  })
+
+  const cancelSubscriptionMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiClient.post('/payments/subscription/cancel')
+      return response.data as PaymentSubscription
+    },
+    onSuccess: (subscription) => {
+      queryClient.setQueryData(['payment-subscription'], subscription)
+      queryClient.invalidateQueries({ queryKey: ['billing-wallet'] })
+      queryClient.invalidateQueries({ queryKey: ['billing-campaign'] })
+      setShowCancelDialog(false)
     },
   })
 
@@ -363,6 +398,59 @@ export default function BillingPage() {
           </div>
         ))}
       </section>
+
+      {paymentSubscription &&
+        paymentSubscription.source === 'creem' &&
+        currentPlan?.id !== 'free' && (
+          <section
+            className="flex flex-wrap items-center justify-between gap-4 border border-border bg-[var(--factory-surface)] px-4 py-3"
+            aria-label="在线订阅管理"
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-medium">在线订阅</p>
+                {paymentSubscription.cancel_at_period_end ? (
+                  <Badge variant="warning">到期后取消</Badge>
+                ) : (
+                  <Badge variant="success">自动续费中</Badge>
+                )}
+              </div>
+              <p className="mt-1 text-xs leading-6 text-muted-foreground">
+                {paymentSubscription.cancel_at_period_end
+                  ? `当前周期权益保留至 ${new Date(
+                      paymentSubscription.expires_at,
+                    ).toLocaleDateString('zh-CN')}，之后不会继续扣款。`
+                  : `下一次续费前仍可使用当前套餐，周期结束时间为 ${new Date(
+                      paymentSubscription.expires_at,
+                    ).toLocaleDateString('zh-CN')}。`}
+              </p>
+            </div>
+            {!paymentSubscription.cancel_at_period_end && (
+              <Button
+                variant="outline"
+                className="min-h-11"
+                onClick={() => setShowCancelDialog(true)}
+                disabled={cancelSubscriptionMutation.isPending}
+              >
+                {cancelSubscriptionMutation.isPending
+                  ? '正在处理'
+                  : '取消自动续费'}
+              </Button>
+            )}
+          </section>
+        )}
+
+      {cancelSubscriptionMutation.isError && (
+        <div
+          role="alert"
+          className="border border-[color:rgba(217,139,112,0.35)] bg-[rgba(217,139,112,0.08)] px-4 py-3 text-sm text-[color:var(--factory-coral)]"
+        >
+          {toErrorMessage(
+            cancelSubscriptionMutation.error,
+            '取消自动续费失败，请稍后重试',
+          )}
+        </div>
+      )}
 
       <section className="overflow-hidden rounded-lg border border-[color:var(--factory-accent)]/35 bg-[var(--factory-surface-raised)] lg:grid lg:grid-cols-[minmax(0,1.08fr)_minmax(360px,0.92fr)]">
         <div className="min-w-0 p-5 md:p-7">
@@ -976,6 +1064,19 @@ export default function BillingPage() {
           </div>
         </section>
       )}
+
+      <ConfirmDialog
+        open={showCancelDialog}
+        title="取消自动续费？"
+        description={`取消后不会继续扣款，当前套餐权益保留至 ${paymentSubscription ? new Date(
+          paymentSubscription.expires_at,
+        ).toLocaleDateString('zh-CN') : '本周期结束'}。`}
+        confirmLabel="确认取消续费"
+        pending={cancelSubscriptionMutation.isPending}
+        destructive={false}
+        onCancel={() => setShowCancelDialog(false)}
+        onConfirm={() => cancelSubscriptionMutation.mutate()}
+      />
     </motion.div>
   )
 }

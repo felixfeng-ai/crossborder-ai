@@ -3,7 +3,8 @@ const UUID_PATTERN =
 
 export type AppDeepLink =
   | { kind: "task"; workItemId: string; workspaceId?: string }
-  | { kind: "plan" | "activity"; workspaceId?: string };
+  | { kind: "plan" | "activity" | "validations" | "advertising"; workspaceId?: string }
+  | { kind: "validation"; experimentId: string; workspaceId?: string };
 
 function validUuid(value: string | null | undefined) {
   const normalized = String(value || "").trim();
@@ -36,6 +37,23 @@ export function parseAppDeepLink(value: string): AppDeepLink | null {
     return workspaceId
       ? { kind: "activity", workspaceId }
       : { kind: "activity" };
+  }
+  if (parts[0] === "validations" && parts.length === 1) {
+    return workspaceId
+      ? { kind: "validations", workspaceId }
+      : { kind: "validations" };
+  }
+  if (parts[0] === "advertising" && parts.length === 1) {
+    return workspaceId
+      ? { kind: "advertising", workspaceId }
+      : { kind: "advertising" };
+  }
+  if (parts[0] === "validation" && parts[1]) {
+    const experimentId = validUuid(decodeURIComponent(parts[1]));
+    if (!experimentId) return null;
+    return workspaceId
+      ? { kind: "validation", experimentId, workspaceId }
+      : { kind: "validation", experimentId };
   }
   return null;
 }

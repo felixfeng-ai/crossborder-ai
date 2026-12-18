@@ -69,7 +69,7 @@ def test_user_release_manifest_only_contains_user_facing_groups():
     release = load_latest_release()
 
     assert release is not None
-    assert release["version"] == "v1.4.19"
+    assert release["version"] == "v1.4.21"
     assert {section["title"] for section in release["sections"]} <= {
         "新增",
         "改进",

@@ -103,6 +103,55 @@ async def register_mobile_device(
     return device
 
 
+async def revoke_mobile_device(
+    db: AsyncSession,
+    *,
+    user_id: UUID,
+    device_id: UUID,
+) -> MobileDevice:
+    """停用当前用户自己的推送设备，避免退出后继续接收旧账号通知。"""
+
+    device = (
+        await db.execute(
+            select(MobileDevice).where(
+                MobileDevice.id == device_id,
+                MobileDevice.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if device is None:
+        raise ValueError("推送设备不存在")
+    device.status = "revoked"
+    device.last_seen_at = datetime.now(timezone.utc)
+    await db.flush()
+    return device
+
+
+async def revoke_all_mobile_devices(
+    db: AsyncSession,
+    *,
+    user_id: UUID,
+) -> int:
+    """注销全部会话时同步停用该用户所有推送设备。"""
+
+    devices = list(
+        (
+            await db.execute(
+                select(MobileDevice).where(
+                    MobileDevice.user_id == user_id,
+                    MobileDevice.status == "active",
+                )
+            )
+        ).scalars().all()
+    )
+    now = datetime.now(timezone.utc)
+    for device in devices:
+        device.status = "revoked"
+        device.last_seen_at = now
+    await db.flush()
+    return len(devices)
+
+
 async def get_notification_preference(
     db: AsyncSession,
     *,

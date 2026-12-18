@@ -1,3 +1,5 @@
+import { isValidTimeZone } from "../time/timezones";
+
 type EditableRole = "owner" | "admin" | "operator" | "viewer" | undefined;
 
 type PreferenceDraftInput = {
@@ -16,12 +18,8 @@ export function formatHour(value: number | null | undefined) {
 }
 
 export function validatePreferenceDraft(input: PreferenceDraftInput) {
-  try {
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: input.timezone.trim(),
-    }).format();
-  } catch {
-    return "请输入有效的 IANA 时区";
+  if (!isValidTimeZone(input.timezone)) {
+    return "请选择一个有效时区";
   }
   const hours = [input.quietStartHour, input.quietEndHour];
   if (

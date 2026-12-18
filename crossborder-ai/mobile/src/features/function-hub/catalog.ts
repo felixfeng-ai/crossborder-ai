@@ -10,7 +10,9 @@ export type FunctionShortcutTarget =
         | "/activity"
         | "/account"
         | "/stores"
-        | "/campaigns";
+        | "/campaigns"
+        | "/validations"
+        | "/advertising";
     }
   | { type: "draft"; text: string };
 
@@ -37,6 +39,8 @@ type BuildFunctionHubInput = {
   items: TimelineItem[];
   notifications: NotificationItem[];
   decisionCount: number;
+  validationCount?: number;
+  pendingAdCount?: number;
 };
 
 const priorityRank: Record<string, number> = {
@@ -175,6 +179,20 @@ export function buildFunctionHub(
     count: 0,
     target: { type: "route", href: "/campaigns" },
   };
+  const validations: FunctionShortcut = {
+    id: "validations",
+    title: "出海验证",
+    detail: "查看证据、预算和决策结论",
+    count: input.validationCount ?? 0,
+    target: { type: "route", href: "/validations" },
+  };
+  const adLaunchPending: FunctionShortcut = {
+    id: "ad-launch-pending",
+    title: "投放待确认",
+    detail: "启用、暂停和投放状态",
+    count: input.pendingAdCount ?? 0,
+    target: { type: "route", href: "/advertising" },
+  };
 
   const plan: FunctionShortcut = {
     id: "plan",
@@ -229,6 +247,11 @@ export function buildFunctionHub(
         id: "order",
         title: "订单与履约",
         shortcuts: [orders, refund],
+      },
+      {
+        id: "outbound",
+        title: "出海验证与投放",
+        shortcuts: [validations, adLaunchPending],
       },
       {
         id: "system",

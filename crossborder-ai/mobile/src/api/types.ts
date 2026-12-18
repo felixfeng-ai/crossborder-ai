@@ -447,3 +447,150 @@ export type NotificationPreferences = {
   quiet_end_hour: number | null;
   timezone: string;
 };
+
+export type ValidationSummary = {
+  id: string;
+  product_name: string;
+  product_type: string;
+  market: string;
+  language: string;
+  status: string;
+  hypothesis: string;
+  evidence_target: string;
+  test_budget: number;
+  test_budget_currency: string;
+  landing_page_status: string | null;
+  latest_decision: string | null;
+  latest_decision_rationale: string | null;
+  updated_at: string;
+};
+
+export type ValidationListResponse = {
+  total: number;
+  items: ValidationSummary[];
+};
+
+export type ValidationEvidenceSummary = {
+  total_events: number;
+  qualified_events: number;
+  unverified_events: number;
+  by_type: Record<string, number>;
+  by_level: Record<string, number>;
+  highest_level: string;
+  target_level: string;
+  target_met: boolean;
+  target_count: number;
+  required_count: number;
+  budget_limit: number;
+  budget_spent: number;
+  committed_budget: number;
+  available_budget: number;
+  budget_remaining: number;
+  budget_currency: string;
+  exhausted: boolean;
+  rules_version: string;
+};
+
+export type ValidationDeliverySummary = {
+  experiment_id: string;
+  campaign_id: string | null;
+  budget_currency: string;
+  test_budget: number;
+  linked_draft_count: number;
+  active_draft_count: number;
+  paused_ready_count: number;
+  committed_budget: number;
+  provider_spend: number;
+  impressions: number;
+  clicks: number;
+  remaining_budget: number;
+  landing_page_published: boolean;
+  public_path: string | null;
+  drafts: {
+    id: string;
+    channel: string;
+    status: string;
+    provider_status: string | null;
+    daily_budget: number;
+    duration_days: number;
+    total_budget: number;
+    currency: string;
+    error: string | null;
+  }[];
+};
+
+export type ValidationDecision = {
+  id: string;
+  experiment_id: string;
+  decision: string;
+  rationale: string;
+  summary: Record<string, unknown>;
+  rules_version: string;
+  created_at: string;
+};
+
+export type ValidationEvidenceItem = {
+  id: string;
+  event_type: string;
+  level: string;
+  source: string;
+  occurred_at: string;
+  value_amount: number;
+  currency: string | null;
+  cost_amount: number;
+  cost_currency: string | null;
+  verification_status: string;
+  created_at: string;
+};
+
+export type ValidationDetail = Omit<
+  ValidationSummary,
+  "latest_decision" | "latest_decision_rationale"
+> & {
+  latest_decision_rationale: string | null;
+  price_amount: number;
+  price_currency: string;
+  target_customer: string;
+  primary_channel: string;
+  plan: Record<string, unknown>;
+  result: Record<string, unknown>;
+  product_image_url: string | null;
+  landing_page: {
+    id: string;
+    status: string;
+    public_path: string;
+    published_at: string | null;
+  } | null;
+  delivery: ValidationDeliverySummary;
+  evidence_summary: ValidationEvidenceSummary;
+  latest_decision: ValidationDecision | null;
+  recent_evidence: ValidationEvidenceItem[];
+};
+
+export type MobileAdLaunchDraft = {
+  id: string;
+  title: string;
+  channel: string;
+  status: string;
+  provider_status: string | null;
+  market: string;
+  language: string;
+  daily_budget: number;
+  total_budget: number;
+  currency: string;
+  duration_days: number;
+  validation_experiment_id: string | null;
+  validation_product_name: string | null;
+  validation_status: string | null;
+  latest_action_status: string | null;
+  pending_work_item_id: string | null;
+  can_pause: boolean;
+  status_synced_at: string | null;
+  error: string | null;
+  updated_at: string;
+};
+
+export type AdLaunchDraftListResponse = {
+  total: number;
+  items: MobileAdLaunchDraft[];
+};

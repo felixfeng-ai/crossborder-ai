@@ -12,8 +12,15 @@ const authApi = vi.hoisted(() => ({
   refreshAuthSession: vi.fn(),
 }));
 
+const device = vi.hoisted(() => ({
+  unregisterRememberedDevice: vi.fn(),
+  clearRememberedDevice: vi.fn(),
+  getRememberedDeviceId: vi.fn(),
+}));
+
 vi.mock("@/security/storage", () => secure);
 vi.mock("@/api/client", () => authApi);
+vi.mock("@/features/notifications/device", () => device);
 
 // Mock 必须先注册，才能在模块初始化时替换安全存储和认证 API。
 // eslint-disable-next-line import/first
@@ -45,6 +52,9 @@ describe("mobile auth session store", () => {
     });
     authApi.logoutSession.mockResolvedValue(undefined);
     authApi.logoutAllSessions.mockResolvedValue(undefined);
+    device.unregisterRememberedDevice.mockResolvedValue(undefined);
+    device.clearRememberedDevice.mockResolvedValue(undefined);
+    device.getRememberedDeviceId.mockResolvedValue("device-1");
   });
 
   it("stores access and refresh tokens in secure storage", async () => {
@@ -102,7 +112,11 @@ describe("mobile auth session store", () => {
 
     await useAuthStore.getState().logout();
 
-    expect(authApi.logoutSession).toHaveBeenCalledWith("access-1");
+    expect(device.unregisterRememberedDevice).toHaveBeenCalledWith("access-1");
+    expect(authApi.logoutSession).toHaveBeenCalledWith(
+      "access-1",
+      "device-1",
+    );
     expect(secure.deleteSecureItem).toHaveBeenCalledWith(
       "veyaship.mobile.access_token",
     );

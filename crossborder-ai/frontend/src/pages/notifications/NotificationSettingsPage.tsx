@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   AlertCircle,
   BellRing,
+  ChevronDown,
   Loader2,
   Moon,
   RefreshCw,
@@ -15,6 +16,7 @@ import {
   canEditNotificationPreferences,
   validateNotificationPreferenceDraft,
 } from '@/features/notifications/notifications'
+import { getTimeZoneGroups } from '@/features/time/timezones'
 import {
   useNotificationPreferencesQuery,
   useUpdateNotificationPreferencesMutation,
@@ -137,6 +139,7 @@ export default function NotificationSettingsPage() {
   }
 
   const hourOptions = Array.from({ length: 24 }, (_, i) => i)
+  const timeZoneGroups = getTimeZoneGroups(draft.timezone)
 
   return (
     <div className="mx-auto max-w-3xl space-y-6" data-notification-settings="true">
@@ -231,7 +234,7 @@ export default function NotificationSettingsPage() {
                       : null,
                   })
                 }
-                className="h-10 w-full border border-border bg-background px-3 text-sm text-foreground"
+                className="h-11 w-full border border-border bg-background px-3 text-sm text-foreground"
               >
                 <option value="">未设置</option>
                 {hourOptions.map((hour) => (
@@ -253,7 +256,7 @@ export default function NotificationSettingsPage() {
                       : null,
                   })
                 }
-                className="h-10 w-full border border-border bg-background px-3 text-sm text-foreground"
+                className="h-11 w-full border border-border bg-background px-3 text-sm text-foreground"
               >
                 <option value="">未设置</option>
                 {hourOptions.map((hour) => (
@@ -275,15 +278,35 @@ export default function NotificationSettingsPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 pt-0">
-          <input
-            value={draft.timezone}
-            disabled={!editable}
-            onChange={(event) => updateDraft({ timezone: event.target.value })}
-            placeholder="Asia/Shanghai"
-            className="h-10 w-full border border-border bg-background px-3 text-sm"
-          />
+          <div className="relative">
+            <select
+              aria-label="通知时区"
+              value={draft.timezone}
+              disabled={!editable}
+              onChange={(event) =>
+                updateDraft({ timezone: event.target.value })
+              }
+              className="h-11 w-full appearance-none rounded-md border border-border bg-background px-3 pr-10 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {timeZoneGroups.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.options.map((option) => (
+                    <option key={option.value || 'empty'} value={option.value}>
+                      {option.offset
+                        ? `${option.label} (${option.offset})`
+                        : option.label}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+            <ChevronDown
+              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden="true"
+            />
+          </div>
           <p className="text-xs text-muted-foreground">
-            使用 IANA 时区名称，例如 Asia/Shanghai。
+            用于计算晨间计划、日结和免打扰时段。
           </p>
         </CardContent>
       </Card>

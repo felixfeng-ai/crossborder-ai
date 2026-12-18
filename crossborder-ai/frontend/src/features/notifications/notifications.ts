@@ -1,4 +1,5 @@
 import type { NotificationItem } from './types'
+import { isValidTimeZone } from '@/features/time/timezones'
 
 export interface NotificationGroup {
   key: string
@@ -91,8 +92,8 @@ export function validateNotificationPreferenceDraft(input: {
   quiet_start_hour: number | null
   quiet_end_hour: number | null
 }): string | null {
-  if (!input.timezone.trim()) {
-    return '请填写 IANA 时区，例如 Asia/Shanghai'
+  if (!isValidTimeZone(input.timezone)) {
+    return '请选择一个有效时区'
   }
   const start = input.quiet_start_hour
   const end = input.quiet_end_hour

@@ -30,6 +30,8 @@ const config: ExpoConfig = {
   slug: "veyaship-agent",
   owner: "felix-ai",
   version: "1.0.0",
+  // 原生包大版本变化时同步升级 app version，避免 OTA 跨原生运行时下发。
+  runtimeVersion: { policy: "appVersion" },
   orientation: "portrait",
   scheme: "veyaship",
   userInterfaceStyle: "light",

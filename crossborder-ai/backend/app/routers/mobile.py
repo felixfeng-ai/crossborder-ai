@@ -134,6 +134,13 @@ from app.services.agent_turns import (
     get_agent_turn_detail,
 )
 from app.services.mobile_events import stream_workspace_events
+from app.services.mobile_outbound import (
+    MobileOutboundNotFound,
+    generate_workspace_validation_decision,
+    get_workspace_validation,
+    list_workspace_ad_launch_drafts,
+    list_workspace_validations,
+)
 from app.services.image_processing import normalize_uploaded_image
 from app.services.image_derivatives import generate_image_derivatives
 from app.services.generated_image_assets import materialize_image_task_assets
@@ -164,6 +171,7 @@ from app.services.notifications import (
     create_notification,
     get_notification_preference,
     register_mobile_device,
+    revoke_mobile_device,
     update_notification_preference,
 )
 from app.services.work_items import (
@@ -687,6 +695,93 @@ async def register_device(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {"id": str(device.id), "status": device.status}
+
+
+@router.delete("/devices/{device_id}")
+async def unregister_device(
+    device_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """停用当前用户自己的推送设备，退出后不再接收旧账号通知。"""
+
+    try:
+        device = await revoke_mobile_device(
+            db,
+            user_id=current_user.id,
+            device_id=device_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await db.commit()
+    return {"id": str(device.id), "status": device.status}
+
+
+@router.get("/workspaces/{workspace_id}/validations")
+async def list_mobile_validations(
+    context: WorkspaceContext = Depends(get_current_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """返回当前工作区出海验证摘要，供 App 查看证据与结论。"""
+
+    return await list_workspace_validations(db, context.workspace.id)
+
+
+@router.get("/workspaces/{workspace_id}/validations/{experiment_id}")
+async def get_mobile_validation(
+    experiment_id: str,
+    context: WorkspaceContext = Depends(get_current_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """返回验证详情、证据摘要和关联投放状态。"""
+
+    try:
+        return await get_workspace_validation(
+            db,
+            context.workspace.id,
+            experiment_id,
+        )
+    except MobileOutboundNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post(
+    "/workspaces/{workspace_id}/validations/{experiment_id}/decisions",
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_mobile_validation_decision(
+    experiment_id: str,
+    response: Response,
+    context: WorkspaceContext = Depends(
+        require_workspace_role("owner", "admin", "operator")
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """按当前证据生成最新结论；证据未变化时复用最近快照。"""
+
+    try:
+        decision, created = await generate_workspace_validation_decision(
+            db,
+            context.workspace.id,
+            experiment_id,
+            actor_user_id=context.membership.user_id,
+        )
+    except MobileOutboundNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    await db.commit()
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return decision
+
+
+@router.get("/workspaces/{workspace_id}/ad-launch-drafts")
+async def list_mobile_ad_launch_drafts(
+    context: WorkspaceContext = Depends(get_current_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """返回 App 只读投放状态和待确认工作项入口。"""
+
+    return await list_workspace_ad_launch_drafts(db, context.workspace.id)
 
 
 @router.get(

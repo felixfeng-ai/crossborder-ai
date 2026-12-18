@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 
 import { deleteSecureItem, getSecureItem, setSecureItem } from "@/security/storage";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -31,6 +31,26 @@ export function navigateDeepLink(deepLink: string) {
   }
   if (target.kind === "activity") {
     router.push("/activity");
+    return true;
+  }
+  if (target.kind === "validations") {
+    router.push("/validations" as Href);
+    return true;
+  }
+  if (target.kind === "validation") {
+    router.push(
+      {
+        pathname: "/validation/[experimentId]",
+        params: {
+          experimentId: target.experimentId,
+          workspaceId: target.workspaceId ?? "",
+        },
+      } as unknown as Href,
+    );
+    return true;
+  }
+  if (target.kind === "advertising") {
+    router.push("/advertising" as Href);
     return true;
   }
   return false;

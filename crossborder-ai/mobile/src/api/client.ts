@@ -23,6 +23,10 @@ import type {
   VoiceTranscriptionResponse,
   WorkItemDetail,
   UserProfile,
+  AdLaunchDraftListResponse,
+  ValidationDecision,
+  ValidationDetail,
+  ValidationListResponse,
 } from "./types";
 
 const configuredUrl = String(
@@ -259,9 +263,12 @@ export async function changePassword(
   );
 }
 
-export async function logoutSession(token: string) {
+export async function logoutSession(token: string, deviceId?: string) {
+  const query = deviceId
+    ? `?device_id=${encodeURIComponent(deviceId)}`
+    : "";
   return request<void>(
-    "/api/v1/auth/logout",
+    `/api/v1/auth/logout${query}`,
     { method: "POST" },
     token,
     false,
@@ -389,6 +396,14 @@ export async function registerDevice(
   );
 }
 
+export async function unregisterDevice(token: string, deviceId: string) {
+  return request<{ id: string; status: string }>(
+    `/api/mobile/v1/devices/${deviceId}`,
+    { method: "DELETE" },
+    token,
+  );
+}
+
 export async function getNotifications(
   token: string,
   workspaceId: string,
@@ -424,6 +439,82 @@ export async function getMarketingCampaigns(
   return request<MarketingCampaign[]>(
     `/api/mobile/v1/workspaces/${workspaceId}/campaigns`,
     {},
+    token,
+  );
+}
+
+export async function getValidations(
+  token: string,
+  workspaceId: string,
+) {
+  return request<ValidationListResponse>(
+    `/api/mobile/v1/workspaces/${workspaceId}/validations`,
+    {},
+    token,
+  );
+}
+
+export async function getValidationDetail(
+  token: string,
+  workspaceId: string,
+  experimentId: string,
+) {
+  return request<ValidationDetail>(
+    `/api/mobile/v1/workspaces/${workspaceId}/validations/${experimentId}`,
+    {},
+    token,
+  );
+}
+
+export async function generateValidationDecision(
+  token: string,
+  workspaceId: string,
+  experimentId: string,
+) {
+  return request<ValidationDecision>(
+    `/api/mobile/v1/workspaces/${workspaceId}/validations/${experimentId}/decisions`,
+    { method: "POST" },
+    token,
+  );
+}
+
+export async function getAdLaunchDrafts(
+  token: string,
+  workspaceId: string,
+) {
+  return request<AdLaunchDraftListResponse>(
+    `/api/mobile/v1/workspaces/${workspaceId}/ad-launch-drafts`,
+    {},
+    token,
+  );
+}
+
+export async function pauseAdLaunchDraft(
+  token: string,
+  workspaceId: string,
+  draftId: string,
+  idempotencyKey: string,
+) {
+  return request<{
+    action_run_id: string;
+    work_item_id: string;
+    status: string;
+    action_id: string;
+  }>(
+    `/api/v1/ad-launches/${draftId}/actions`,
+    {
+      method: "POST",
+      headers: {
+        "X-Workspace-Id": workspaceId,
+        "Idempotency-Key": idempotencyKey,
+      },
+      body: JSON.stringify({
+        action: "pause",
+        budget_confirmed: true,
+        audience_confirmed: true,
+        confirm: true,
+      }),
+    },
     token,
   );
 }

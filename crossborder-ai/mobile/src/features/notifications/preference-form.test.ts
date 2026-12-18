@@ -19,7 +19,7 @@ describe("通知偏好表单", () => {
     expect(formatHour(null)).toBe("不启用");
   });
 
-  it("非法时区会被拒绝，起止小时必须合法", () => {
+  it("空或非法时区会被拒绝，起止小时必须合法", () => {
     expect(
       validatePreferenceDraft({
         timezone: "Asia/Shanghai",
@@ -33,7 +33,14 @@ describe("通知偏好表单", () => {
         quietStartHour: 22,
         quietEndHour: 8,
       }),
-    ).toBe("请输入有效的 IANA 时区");
+    ).toBe("请选择一个有效时区");
+    expect(
+      validatePreferenceDraft({
+        timezone: "",
+        quietStartHour: 22,
+        quietEndHour: 8,
+      }),
+    ).toBe("请选择一个有效时区");
     expect(
       validatePreferenceDraft({
         timezone: "Asia/Shanghai",

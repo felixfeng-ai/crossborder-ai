@@ -17,6 +17,8 @@ async function main() {
   const requiredRoutes = [
     "/api/mobile/v1/bootstrap",
     "/api/mobile/v1/workspaces/00000000-0000-0000-0000-000000000000/commerce-stores",
+    "/api/mobile/v1/workspaces/00000000-0000-0000-0000-000000000000/validations",
+    "/api/mobile/v1/workspaces/00000000-0000-0000-0000-000000000000/ad-launch-drafts",
   ];
 
   const missing = [];

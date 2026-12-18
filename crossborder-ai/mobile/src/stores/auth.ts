@@ -11,6 +11,11 @@ import {
   logoutSession,
   refreshAuthSession,
 } from "@/api/client";
+import {
+  clearRememberedDevice,
+  getRememberedDeviceId,
+  unregisterRememberedDevice,
+} from "@/features/notifications/device";
 
 const ACCESS_TOKEN_KEY = "veyaship.mobile.access_token";
 const REFRESH_TOKEN_KEY = "veyaship.mobile.refresh_token";
@@ -77,6 +82,12 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
   logout: async () => {
     const token = useAuthStore.getState().token;
+    const deviceId = await getRememberedDeviceId().catch(() => null);
+    if (token) {
+      await unregisterRememberedDevice(token).catch(() => undefined);
+    } else {
+      await clearRememberedDevice().catch(() => undefined);
+    }
     // 先清本地凭据，避免服务端登出请求超时后继续展示旧账号数据。
     await Promise.all([
       deleteSecureItem(ACCESS_TOKEN_KEY),
@@ -84,11 +95,16 @@ export const useAuthStore = create<AuthState>((set) => ({
     ]);
     set({ token: null, refreshToken: null, hydrated: true });
     if (token) {
-      await logoutSession(token).catch(() => undefined);
+      await logoutSession(token, deviceId ?? undefined).catch(() => undefined);
     }
   },
   logoutAll: async () => {
     const token = useAuthStore.getState().token;
+    if (token) {
+      await unregisterRememberedDevice(token).catch(() => undefined);
+    } else {
+      await clearRememberedDevice().catch(() => undefined);
+    }
     await Promise.all([
       deleteSecureItem(ACCESS_TOKEN_KEY),
       deleteSecureItem(REFRESH_TOKEN_KEY),

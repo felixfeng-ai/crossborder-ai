@@ -112,3 +112,26 @@ jobs:
         run: |
           node --check miniprogram/utils/api.js
           node --check miniprogram/pages/agent/agent.js
+
+  mobile:
+    name: Mobile Typecheck Tests And Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: crossborder-ai/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: crossborder-ai/mobile/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+      - name: Lint
+        run: npm run lint

@@ -1,0 +1,99 @@
+name: Mobile Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "发布类型：构建安装包或下发 OTA"
+        type: choice
+        required: true
+        default: build
+        options:
+          - build
+          - update
+      profile:
+        description: "EAS 渠道档位"
+        type: choice
+        required: true
+        default: preview
+        options:
+          - preview
+          - production
+          - ui-preview
+      platform:
+        description: "构建平台（仅 build 生效）"
+        type: choice
+        required: true
+        default: android
+        options:
+          - android
+          - ios
+          - all
+      message:
+        description: "OTA 更新说明"
+        type: string
+        required: false
+        default: "VeyaShip mobile update"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-release-${{ inputs.profile }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Mobile Verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: crossborder-ai/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: crossborder-ai/mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run lint
+
+  release:
+    name: EAS ${{ inputs.target }} ${{ inputs.profile }}
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: crossborder-ai/mobile
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Validate Expo token
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::缺少 EXPO_TOKEN Secret"
+            exit 1
+          fi
+      - name: Build installable app
+        if: ${{ inputs.target == 'build' }}
+        run: |
+          npx --yes eas-cli@latest build \
+            --platform "${{ inputs.platform }}" \
+            --profile "${{ inputs.profile }}" \
+            --non-interactive
+      - name: Publish EAS Update
+        if: ${{ inputs.target == 'update' }}
+        run: |
+          npx --yes eas-cli@latest update \
+            --channel "${{ inputs.profile }}" \
+            --message "${{ inputs.message }}" \
+            --non-interactive

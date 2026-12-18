@@ -77,14 +77,21 @@ describe('notification behavior', () => {
     )
   })
 
-  it('拒绝空时区和只设置一半的免打扰时段', () => {
+  it('拒绝空或非法时区，并校验成对的免打扰时段', () => {
     expect(
       validateNotificationPreferenceDraft({
         timezone: '',
         quiet_start_hour: null,
         quiet_end_hour: null,
       }),
-    ).toBe('请填写 IANA 时区，例如 Asia/Shanghai')
+    ).toBe('请选择一个有效时区')
+    expect(
+      validateNotificationPreferenceDraft({
+        timezone: 'not/a-zone',
+        quiet_start_hour: null,
+        quiet_end_hour: null,
+      }),
+    ).toBe('请选择一个有效时区')
     expect(
       validateNotificationPreferenceDraft({
         timezone: 'Asia/Shanghai',

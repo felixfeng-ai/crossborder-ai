@@ -54,6 +54,7 @@ import {
   validateRegistrationConsent,
 } from "@/features/legal/documents";
 import { clearUserRuntimeState } from "@/features/auth/session-scope";
+import { clearOfflineCache } from "@/storage/offlineCache";
 import { useAgentComposerStore } from "@/stores/agentComposer";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -218,6 +219,7 @@ export default function SignInScreen() {
         clearQueries: () => queryClient.clear(),
         clearWorkspace,
         resetComposer,
+        clearOfflineCache,
       });
     } catch {
       setError("无法清理上一个账号的本地数据，请重启应用后重试");

@@ -270,4 +270,30 @@ describe("buildFunctionHub", () => {
       target: { type: "route", href: "/campaigns" },
     });
   });
+
+  it("出海验证与投放待确认使用真实数量并进入移动查看页", () => {
+    const model = buildFunctionHub({
+      items: [],
+      notifications: [],
+      decisionCount: 0,
+      validationCount: 3,
+      pendingAdCount: 2,
+    });
+    const shortcuts = model.sections.flatMap((section) => section.shortcuts);
+
+    expect(shortcuts).toContainEqual(
+      expect.objectContaining({
+        id: "validations",
+        count: 3,
+        target: { type: "route", href: "/validations" },
+      }),
+    );
+    expect(shortcuts).toContainEqual(
+      expect.objectContaining({
+        id: "ad-launch-pending",
+        count: 2,
+        target: { type: "route", href: "/advertising" },
+      }),
+    );
+  });
 });

@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { Platform } from "react-native";
 
 import { PREVIEW_MODE, registerDevice } from "@/api/client";
+import { rememberPushDevice } from "@/features/notifications/device";
 import { useAuthStore } from "@/stores/auth";
 import {
   consumePendingDeepLink,
@@ -33,7 +34,7 @@ async function registerPushDevice(token: string) {
   // 没有 EAS projectId 时仍可接收站内通知，避免注册虚假的推送令牌。
   if (!projectId) return;
   const pushToken = await Notifications.getExpoPushTokenAsync({ projectId });
-  await registerDevice(token, {
+  const registered = await registerDevice(token, {
     expo_push_token: pushToken.data,
     platform:
       Platform.OS === "ios"
@@ -43,6 +44,7 @@ async function registerPushDevice(token: string) {
           : "web",
     device_name: undefined,
   });
+  await rememberPushDevice(registered.id);
 }
 
 export function NotificationBridge() {

@@ -18,6 +18,9 @@ describe("user runtime state reset", () => {
       resetComposer: vi.fn(() => {
         calls.push("resetComposer");
       }),
+      clearOfflineCache: vi.fn(async () => {
+        calls.push("clearOfflineCache");
+      }),
     };
 
     await clearUserRuntimeState(dependencies);
@@ -27,6 +30,7 @@ describe("user runtime state reset", () => {
       "clearQueries",
       "resetComposer",
       "clearWorkspace",
+      "clearOfflineCache",
     ]);
   });
 
@@ -36,6 +40,7 @@ describe("user runtime state reset", () => {
       clearQueries: vi.fn(),
       clearWorkspace: vi.fn().mockRejectedValue(new Error("storage offline")),
       resetComposer: vi.fn(),
+      clearOfflineCache: vi.fn().mockResolvedValue(undefined),
     };
 
     await expect(clearUserRuntimeState(dependencies)).rejects.toThrow(

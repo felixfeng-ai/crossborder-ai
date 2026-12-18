@@ -21,6 +21,7 @@
 from datetime import datetime, timezone
 import re
 from typing import Literal, Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
@@ -52,6 +53,10 @@ from app.services.auth_sessions import (
     rotate_refresh_token,
 )
 from app.services.credit_service import apply_monthly_allowance
+from app.services.notifications import (
+    revoke_all_mobile_devices,
+    revoke_mobile_device,
+)
 from app.services.user_lifecycle import delete_user_account
 from app.services.user_profiles import build_user_response
 from app.services.workspaces import ensure_personal_workspace
@@ -280,11 +285,22 @@ async def refresh_access_token(
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
 async def logout_current_session(
     request: Request,
+    device_id: UUID | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """只撤销当前设备会话。"""
 
+    if device_id is not None:
+        try:
+            await revoke_mobile_device(
+                db,
+                user_id=current_user.id,
+                device_id=device_id,
+            )
+        except ValueError:
+            # 注销会话始终成功；无效或不属于当前用户的设备标识静默忽略。
+            pass
     await revoke_session(
         db,
         session_id=request.state.auth_session_id,
@@ -307,6 +323,7 @@ async def logout_all_sessions(
         user_id=current_user.id,
         reason="user_logout_all",
     )
+    await revoke_all_mobile_devices(db, user_id=current_user.id)
     await db.commit()
     return None
 

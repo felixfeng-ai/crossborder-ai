@@ -42,6 +42,7 @@ import {
   workspaceTypeLabel,
 } from "@/features/account/account-labels";
 import { clearUserRuntimeState } from "@/features/auth/session-scope";
+import { clearOfflineCache } from "@/storage/offlineCache";
 import { LEGAL_CENTER_PATH } from "@/features/legal/documents";
 import { useAgentComposerStore } from "@/stores/agentComposer";
 import { useAuthStore } from "@/stores/auth";
@@ -95,6 +96,7 @@ export default function AccountScreen() {
       clearQueries: () => queryClient.clear(),
       clearWorkspace,
       resetComposer,
+      clearOfflineCache,
     });
 
   const signOut = async () => {

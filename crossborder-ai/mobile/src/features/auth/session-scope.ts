@@ -3,6 +3,7 @@ export type UserRuntimeStateDependencies = {
   clearQueries: () => void;
   clearWorkspace: () => Promise<void>;
   resetComposer: () => void;
+  clearOfflineCache: () => Promise<void>;
 };
 
 export async function clearUserRuntimeState(
@@ -12,5 +13,16 @@ export async function clearUserRuntimeState(
   await dependencies.cancelQueries();
   dependencies.clearQueries();
   dependencies.resetComposer();
-  await dependencies.clearWorkspace();
+  let firstError: unknown;
+  try {
+    await dependencies.clearWorkspace();
+  } catch (error) {
+    firstError = error;
+  }
+  try {
+    await dependencies.clearOfflineCache();
+  } catch (error) {
+    if (!firstError) firstError = error;
+  }
+  if (firstError) throw firstError;
 }

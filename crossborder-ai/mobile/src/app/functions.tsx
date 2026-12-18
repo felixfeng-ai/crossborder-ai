@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChevronRight,
   CircleAlert,
+  FlaskConical,
   ImagePlus,
   Images,
   MessageCircle,
@@ -33,6 +34,7 @@ import {
   useDailyPlanQuery,
   useNotificationsQuery,
   useTimelineQuery,
+  useValidationsQuery,
 } from "@/api/queries";
 import { IconWell } from "@/components/IconWell";
 import { ModalScreenHeader } from "@/components/ModalScreenHeader";
@@ -70,6 +72,10 @@ function ShortcutIcon({ id, size = 18 }: { id: string; size?: number }) {
       return <Images {...common} />;
     case "campaigns":
       return <Megaphone {...common} />;
+    case "validations":
+      return <FlaskConical {...common} />;
+    case "ad-launch-pending":
+      return <CircleAlert {...common} />;
     case "plan":
       return <CalendarDays {...common} />;
     case "activity":
@@ -109,6 +115,7 @@ export default function FunctionsScreen() {
     workspaceId,
     activeChannel,
   );
+  const validations = useValidationsQuery(effectiveToken, workspaceId);
 
   const loading =
     bootstrap.isLoading ||
@@ -117,10 +124,19 @@ export default function FunctionsScreen() {
     notifications.isLoading;
   const hasError =
     timeline.isError || dailyPlan.isError || notifications.isError;
+  const pendingAdCount = (timeline.data?.items ?? []).filter(
+    (item) =>
+      item.kind === "ad_launch_action" &&
+      item.requires_action !== "none" &&
+      item.status !== "succeeded" &&
+      item.status !== "cancelled",
+  ).length;
   const model = buildFunctionHub({
     items: timeline.data?.items ?? [],
     notifications: notifications.data ?? [],
     decisionCount: dailyPlan.data?.decision_count ?? 0,
+    validationCount: validations.data?.value.total ?? 0,
+    pendingAdCount,
   });
 
   const closeHub = () => {

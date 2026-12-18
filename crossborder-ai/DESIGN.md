@@ -89,6 +89,7 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 - Today Agent uses the daily greeting, the most important task, a compact Agent composer and the work timeline as its hierarchy. All-zero KPI strips are hidden.
 - Batch import is an action inside 商品库; AI Listing generation is an action inside Listing 中心; upgrade approval is an admin action in the account menu.
 - 出海验证负责定义证据门槛和停止条件，创意生成与投放执行分别下放到营销 Agent 和投放中心。
+- Mobile companion boundary: App 可查看出海验证列表/详情、生成最新结论、查看投放状态、处理待确认动作和紧急暂停；实验编辑、验证页编辑、广告账户与受众配置保留在 Web。
 - 营销决策以待处理决策为主角，跨活动和渠道展示统一事实、数据健康与证据，不复制单活动效果面板。
 - What is intentionally not navigation: onboarding hints, recent products, billing upgrades and provider configuration stay inside their owning surface.
 - Safe areas and keyboard behaviour: `min-h-[100dvh]`, safe-area insets, visible focus rings and keyboard reachable controls.

@@ -4,10 +4,14 @@ import {
   PREVIEW_MODE,
   getBootstrap,
   getAgentControl,
+  getAdLaunchDrafts,
   getDailyPlan,
   getImageAssets,
   getCommerceStores,
   getMarketingCampaigns,
+  getValidationDetail,
+  getValidations,
+  generateValidationDecision,
   getAgentTurn,
   getNotifications,
   getNotificationPreferences,
@@ -17,6 +21,7 @@ import {
   regenerateGeneratedMedia,
   saveGeneratedMediaToLibrary,
   saveReplyDraft,
+  pauseAdLaunchDraft,
   setAgentPaused,
   submitAgentTurn,
   submitWorkItemCommand,
@@ -33,12 +38,209 @@ import {
   previewCommand,
 } from "./preview";
 import type {
+  AdLaunchDraftListResponse,
   CommerceStore,
   NotificationItem,
   NotificationPreferences,
+  ValidationDetail,
+  ValidationListResponse,
 } from "./types";
 import { currentTimeZone } from "@/features/time/timezone";
 import type { ChannelSelection } from "@/features/commerce/channel-selection";
+import { buildOfflineCacheKey } from "@/storage/offline-cache";
+import {
+  fetchWithOfflineCache,
+  type OfflineQueryResult,
+} from "./offlineQueries";
+
+const PREVIEW_VALIDATION_ID = "33333333-3333-4333-8333-333333333333";
+const PREVIEW_VALIDATION_TASK_ID = "44444444-4444-4444-8444-444444444444";
+
+function previewOfflineCached() {
+  const search = (
+    globalThis as { location?: { search?: string } }
+  ).location?.search;
+  return (
+    PREVIEW_MODE &&
+    typeof search === "string" &&
+    /[?&]offline=1/.test(search)
+  );
+}
+
+function previewOfflineResult<T>(value: T): OfflineQueryResult<T> {
+  const cached = previewOfflineCached();
+  return {
+    value,
+    cached,
+    cachedAt: cached ? "2026-12-18T06:40:00.000Z" : null,
+  };
+}
+
+const previewValidationList: ValidationListResponse = {
+  total: 2,
+  items: [
+    {
+      id: PREVIEW_VALIDATION_ID,
+      product_name: "便携式咖啡萃取器",
+      product_type: "hardware",
+      market: "US",
+      language: "en",
+      status: "running",
+      hypothesis: "通勤人群愿意为稳定浓缩咖啡体验付费",
+      evidence_target: "refundable_reservation",
+      test_budget: 1200,
+      test_budget_currency: "USD",
+      landing_page_status: "published",
+      latest_decision: "adjust",
+      latest_decision_rationale: "已有初步兴趣，继续优化卖点后再验证。",
+      updated_at: "2026-12-18T07:30:00.000Z",
+    },
+    {
+      id: "55555555-5555-4555-8555-555555555555",
+      product_name: "Terra Body Oil",
+      product_type: "beauty",
+      market: "US",
+      language: "en",
+      status: "completed",
+      hypothesis: "节日礼赠场景能形成可退款预订",
+      evidence_target: "refundable_reservation",
+      test_budget: 800,
+      test_budget_currency: "USD",
+      landing_page_status: "published",
+      latest_decision: "continue",
+      latest_decision_rationale: "已达到目标证据门槛，建议进入下一阶段。",
+      updated_at: "2026-12-17T12:00:00.000Z",
+    },
+  ],
+};
+
+const previewValidationDetail: ValidationDetail = {
+  ...previewValidationList.items[0],
+  price_amount: 129,
+  price_currency: "USD",
+  target_customer: "每天通勤、但不想放弃手冲咖啡的上班族",
+  primary_channel: "both",
+  plan: {},
+  result: {},
+  product_image_url: null,
+  landing_page: {
+    id: "66666666-6666-4666-8666-666666666666",
+    status: "published",
+    public_path: "/v/coffee-preview",
+    published_at: "2026-12-17T10:00:00.000Z",
+  },
+  delivery: {
+    experiment_id: PREVIEW_VALIDATION_ID,
+    campaign_id: "77777777-7777-4777-8777-777777777777",
+    budget_currency: "USD",
+    test_budget: 1200,
+    linked_draft_count: 1,
+    active_draft_count: 1,
+    paused_ready_count: 0,
+    committed_budget: 300,
+    provider_spend: 86,
+    impressions: 12840,
+    clicks: 214,
+    remaining_budget: 900,
+    landing_page_published: true,
+    public_path: "/v/coffee-preview",
+    drafts: [],
+  },
+  evidence_summary: {
+    total_events: 23,
+    qualified_events: 22,
+    unverified_events: 1,
+    by_type: { page_view: 18, cta_click: 4, lead: 1 },
+    by_level: { E0: 18, E1: 4, E2: 1, E3: 0, E4: 0 },
+    highest_level: "E2",
+    target_level: "E3",
+    target_met: false,
+    target_count: 0,
+    required_count: 1,
+    budget_limit: 1200,
+    budget_spent: 86,
+    committed_budget: 300,
+    available_budget: 814,
+    budget_remaining: 1114,
+    budget_currency: "USD",
+    exhausted: false,
+    rules_version: "validation-v1",
+  },
+  latest_decision: {
+    id: "88888888-8888-4888-8888-888888888888",
+    experiment_id: PREVIEW_VALIDATION_ID,
+    decision: "adjust",
+    rationale: "已经出现点击和留资，但尚未形成可退款预订，建议调整卖点后继续验证。",
+    summary: {},
+    rules_version: "validation-v1",
+    created_at: "2026-12-18T07:30:00.000Z",
+  },
+  recent_evidence: [
+    {
+      id: "99999999-9999-4999-8999-999999999998",
+      event_type: "lead",
+      level: "E2",
+      source: "public_page",
+      occurred_at: "2026-12-18T06:40:00.000Z",
+      value_amount: 0,
+      currency: null,
+      cost_amount: 0,
+      cost_currency: null,
+      verification_status: "recorded",
+      created_at: "2026-12-18T06:40:00.000Z",
+    },
+  ],
+};
+
+const previewAdLaunchDrafts: AdLaunchDraftListResponse = {
+  total: 2,
+  items: [
+    {
+      id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      title: "咖啡萃取器 · 美国需求验证",
+      channel: "youtube",
+      status: "active",
+      provider_status: "ENABLED",
+      market: "US",
+      language: "en",
+      daily_budget: 25,
+      total_budget: 100,
+      currency: "USD",
+      duration_days: 4,
+      validation_experiment_id: PREVIEW_VALIDATION_ID,
+      validation_product_name: "便携式咖啡萃取器",
+      validation_status: "running",
+      latest_action_status: "succeeded",
+      pending_work_item_id: null,
+      can_pause: true,
+      status_synced_at: "2026-12-18T07:20:00.000Z",
+      error: null,
+      updated_at: "2026-12-18T07:20:00.000Z",
+    },
+    {
+      id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      title: "Terra Body Oil · 节日礼赠",
+      channel: "youtube",
+      status: "paused_ready",
+      provider_status: "PAUSED",
+      market: "US",
+      language: "en",
+      daily_budget: 20,
+      total_budget: 80,
+      currency: "USD",
+      duration_days: 4,
+      validation_experiment_id: "55555555-5555-4555-8555-555555555555",
+      validation_product_name: "Terra Body Oil",
+      validation_status: "completed",
+      latest_action_status: "awaiting_confirmation",
+      pending_work_item_id: PREVIEW_VALIDATION_TASK_ID,
+      can_pause: false,
+      status_synced_at: "2026-12-18T06:50:00.000Z",
+      error: null,
+      updated_at: "2026-12-18T06:50:00.000Z",
+    },
+  ],
+};
 
 export function useBootstrapQuery(token: string | null) {
   return useQuery({
@@ -270,6 +472,138 @@ export function useMarketingCampaignsQuery(
         ];
       }
       return getMarketingCampaigns(token!, workspaceId!);
+    },
+  });
+}
+
+export function useValidationsQuery(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  return useQuery<OfflineQueryResult<ValidationListResponse>>({
+    queryKey: ["mobile", "validations", workspaceId],
+    enabled: Boolean(token && workspaceId),
+    staleTime: 20_000,
+    queryFn: async () => {
+      if (PREVIEW_MODE) {
+        return previewOfflineResult(previewValidationList);
+      }
+      const cacheKey = buildOfflineCacheKey(workspaceId!, "validations");
+      return fetchWithOfflineCache(cacheKey, () =>
+        getValidations(token!, workspaceId!),
+      );
+    },
+  });
+}
+
+export function useValidationDetailQuery(
+  token: string | null,
+  workspaceId: string | null,
+  experimentId: string | null,
+) {
+  return useQuery<OfflineQueryResult<ValidationDetail>>({
+    queryKey: ["mobile", "validation", workspaceId, experimentId],
+    enabled: Boolean(token && workspaceId && experimentId),
+    staleTime: 15_000,
+    queryFn: async () => {
+      if (PREVIEW_MODE) {
+        return previewOfflineResult(previewValidationDetail);
+      }
+      const cacheKey = buildOfflineCacheKey(
+        workspaceId!,
+        `validation-${experimentId}`,
+      );
+      return fetchWithOfflineCache(cacheKey, () =>
+        getValidationDetail(token!, workspaceId!, experimentId!),
+      );
+    },
+  });
+}
+
+export function useGenerateValidationDecisionMutation(
+  token: string | null,
+  workspaceId: string | null,
+  experimentId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      if (PREVIEW_MODE) {
+        return previewValidationDetail.latest_decision;
+      }
+      return generateValidationDecision(
+        token!,
+        workspaceId!,
+        experimentId!,
+      );
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["mobile", "validation", workspaceId, experimentId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["mobile", "validations", workspaceId],
+        }),
+      ]);
+    },
+  });
+}
+
+export function useAdLaunchDraftsQuery(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  return useQuery<OfflineQueryResult<AdLaunchDraftListResponse>>({
+    queryKey: ["mobile", "ad-launch-drafts", workspaceId],
+    enabled: Boolean(token && workspaceId),
+    staleTime: 20_000,
+    queryFn: async () => {
+      if (PREVIEW_MODE) {
+        return previewOfflineResult(previewAdLaunchDrafts);
+      }
+      const cacheKey = buildOfflineCacheKey(workspaceId!, "ad-launch-drafts");
+      return fetchWithOfflineCache(cacheKey, () =>
+        getAdLaunchDrafts(token!, workspaceId!),
+      );
+    },
+  });
+}
+
+export function usePauseAdLaunchDraftMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      draftId: string;
+      idempotencyKey: string;
+    }) => {
+      if (PREVIEW_MODE) {
+        return {
+          action_run_id: "preview-action-run",
+          work_item_id: PREVIEW_VALIDATION_TASK_ID,
+          status: "queued",
+          action_id: "ads.campaign.pause",
+        };
+      }
+      return pauseAdLaunchDraft(
+        token!,
+        workspaceId!,
+        input.draftId,
+        input.idempotencyKey,
+      );
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["mobile", "ad-launch-drafts", workspaceId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["mobile", "timeline", workspaceId],
+        }),
+      ]);
     },
   });
 }

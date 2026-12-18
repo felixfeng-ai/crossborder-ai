@@ -1,18 +1,28 @@
 import { router } from "expo-router";
-import { BellRing, Moon, Save, TimerReset } from "lucide-react-native";
+import {
+  BellRing,
+  Check,
+  ChevronDown,
+  Moon,
+  Save,
+  TimerReset,
+} from "lucide-react-native";
 import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 import { PREVIEW_MODE } from "@/api/client";
 import {
@@ -29,6 +39,10 @@ import {
   formatHour,
   validatePreferenceDraft,
 } from "@/features/notifications/preference-form";
+import {
+  getTimeZoneDisplay,
+  getTimeZoneGroups,
+} from "@/features/time/timezones";
 import { resolveQueryState } from "@/features/query-state/query-state";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
@@ -78,6 +92,7 @@ function hourValue(value: number | null, direction: -1 | 1) {
 }
 
 export default function NotificationSettingsScreen() {
+  const insets = useSafeAreaInsets();
   const token = useAuthStore((state) => state.token);
   const activeWorkspaceId = useWorkspaceStore(
     (state) => state.activeWorkspaceId,
@@ -102,6 +117,7 @@ export default function NotificationSettingsScreen() {
     changes: Partial<NotificationPreferences>;
   }>({ workspaceId: null, changes: {} });
   const [error, setError] = useState("");
+  const [timeZonePickerOpen, setTimeZonePickerOpen] = useState(false);
   const editable = canEditNotificationPreferences(workspace?.role);
   const queryState = resolveQueryState({
     isLoading: preferences.isLoading,
@@ -179,6 +195,9 @@ export default function NotificationSettingsScreen() {
     );
   }
 
+  const selectedTimeZone = getTimeZoneDisplay(draft.timezone);
+  const timeZoneGroups = getTimeZoneGroups(draft.timezone);
+
   return (
     <SafeAreaView
       style={styles.safe}
@@ -247,6 +266,7 @@ export default function NotificationSettingsScreen() {
                   quiet_end_hour: null,
                 });
               }}
+              style={styles.clearButton}
             >
               <Text style={styles.clearAction}>关闭</Text>
             </Pressable>
@@ -277,22 +297,38 @@ export default function NotificationSettingsScreen() {
             <Text style={styles.cardTitle}>时区</Text>
           </View>
           <View style={styles.timezoneBody}>
-            <TextInput
-              accessibilityLabel="通知时区"
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={editable}
-              onChangeText={(value) => {
-                updateDraft({ timezone: value });
-                if (error) setError("");
-              }}
-              placeholder="Asia/Shanghai"
-              placeholderTextColor={colors.faint}
-              style={[styles.timezoneInput, !editable && styles.inputDisabled]}
-              value={draft.timezone}
-            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="选择通知时区"
+              accessibilityHint="打开时区选项"
+              accessibilityState={{ disabled: !editable }}
+              disabled={!editable}
+              onPress={() => setTimeZonePickerOpen(true)}
+              style={({ pressed }) => [
+                styles.timezoneSelect,
+                !editable && styles.inputDisabled,
+                pressed && styles.pressed,
+              ]}
+            >
+              <View style={styles.timezoneSelectCopy}>
+                <Text style={styles.timezoneSelectLabel}>
+                  {selectedTimeZone.label}
+                </Text>
+                {!!selectedTimeZone.value && (
+                  <Text style={styles.timezoneSelectDetail}>
+                    {selectedTimeZone.value}
+                    {selectedTimeZone.offset
+                      ? ` · ${selectedTimeZone.offset}`
+                      : ""}
+                  </Text>
+                )}
+              </View>
+              {editable && (
+                <ChevronDown color={colors.faint} size={18} strokeWidth={1.9} />
+              )}
+            </Pressable>
             <Text style={styles.rowDetail}>
-              使用 IANA 时区名称，例如 Asia/Shanghai。
+              用于计算晨间计划、日结和免打扰时段。
             </Text>
             {!!error && <Text style={styles.errorText}>{error}</Text>}
           </View>
@@ -322,6 +358,101 @@ export default function NotificationSettingsScreen() {
           </Pressable>
         </View>
       )}
+
+      <Modal
+        transparent
+        visible={timeZonePickerOpen && editable}
+        animationType="slide"
+        onRequestClose={() => setTimeZonePickerOpen(false)}
+      >
+        <View style={styles.timezoneModalRoot}>
+          <Pressable
+            accessibilityLabel="关闭时区选择"
+            onPress={() => setTimeZonePickerOpen(false)}
+            style={styles.timezoneBackdrop}
+          />
+          <View
+            style={[
+              styles.timezoneSheet,
+              { paddingBottom: Math.max(insets.bottom, 16) },
+            ]}
+          >
+            <View style={styles.timezoneHandle} />
+            <View style={styles.timezoneSheetHeader}>
+              <View style={styles.timezoneSheetCopy}>
+                <Text style={styles.timezoneSheetTitle}>选择时区</Text>
+                <Text style={styles.timezoneSheetDetail}>
+                  用于晨间计划、日结和免打扰时间。
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="完成时区选择"
+                onPress={() => setTimeZonePickerOpen(false)}
+                style={styles.timezoneDone}
+              >
+                <Text style={styles.timezoneDoneText}>完成</Text>
+              </Pressable>
+            </View>
+
+            <ScrollView
+              style={styles.timezoneList}
+              contentContainerStyle={styles.timezoneListContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {timeZoneGroups.map((group) => (
+                <View key={group.label} style={styles.timezoneGroup}>
+                  <Text style={styles.timezoneGroupLabel}>{group.label}</Text>
+                  {group.options.map((option) => {
+                    const selected = option.value === draft.timezone;
+                    return (
+                      <Pressable
+                        key={option.value || "empty"}
+                        accessibilityRole="button"
+                        accessibilityLabel={[
+                          option.label,
+                          option.value,
+                          option.offset,
+                        ]
+                          .filter(Boolean)
+                          .join(" ")}
+                        accessibilityState={{ selected }}
+                        disabled={!option.value}
+                        onPress={() => {
+                          if (!option.value) return;
+                          updateDraft({ timezone: option.value });
+                          if (error) setError("");
+                          setTimeZonePickerOpen(false);
+                        }}
+                        style={({ pressed }) => [
+                          styles.timezoneOption,
+                          selected && styles.timezoneOptionSelected,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <View style={styles.timezoneOptionCopy}>
+                          <Text style={styles.timezoneOptionLabel}>
+                            {option.label}
+                          </Text>
+                          {!!option.value && (
+                            <Text style={styles.timezoneOptionDetail}>
+                              {option.value}
+                              {option.offset ? ` · ${option.offset}` : ""}
+                            </Text>
+                          )}
+                        </View>
+                        {selected && (
+                          <Check color={colors.ink} size={18} strokeWidth={2} />
+                        )}
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -443,6 +574,12 @@ const styles = StyleSheet.create({
     fontFamily: fonts.semibold,
     fontSize: typeScale.meta,
   },
+  clearButton: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   hourLabel: {
     color: colors.muted,
     fontFamily: fonts.medium,
@@ -450,7 +587,7 @@ const styles = StyleSheet.create({
   },
   stepper: {
     flex: 1,
-    minHeight: 38,
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -461,8 +598,8 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   stepButton: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -482,20 +619,39 @@ const styles = StyleSheet.create({
     paddingBottom: 16,
     gap: 8,
   },
-  timezoneInput: {
-    minHeight: 46,
-    paddingHorizontal: 13,
+  timezoneSelect: {
+    minHeight: 54,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
     borderWidth: 1,
     borderColor: colors.cardBorder,
     borderRadius: radii.small,
+    backgroundColor: colors.surface,
+  },
+  timezoneSelectCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  timezoneSelectLabel: {
     color: colors.ink,
-    fontFamily: fonts.inter,
+    fontFamily: fonts.medium,
     fontSize: typeScale.body,
-    backgroundColor: colors.card,
+    lineHeight: 21,
+  },
+  timezoneSelectDetail: {
+    color: colors.muted,
+    fontFamily: fonts.inter,
+    fontSize: typeScale.caption,
+    lineHeight: 17,
   },
   inputDisabled: {
     color: colors.muted,
     backgroundColor: colors.surface,
+    opacity: 0.65,
   },
   errorText: {
     color: colors.danger,
@@ -525,5 +681,117 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.7,
+  },
+  timezoneModalRoot: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  timezoneBackdrop: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: colors.black,
+    opacity: 0.24,
+  },
+  timezoneSheet: {
+    maxHeight: "82%",
+    paddingTop: 10,
+    borderTopLeftRadius: radii.hero,
+    borderTopRightRadius: radii.hero,
+    backgroundColor: colors.card,
+  },
+  timezoneHandle: {
+    width: 38,
+    height: 4,
+    alignSelf: "center",
+    borderRadius: 2,
+    backgroundColor: colors.cardBorder,
+  },
+  timezoneSheetHeader: {
+    minHeight: 62,
+    paddingHorizontal: 20,
+    paddingTop: 16,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+  },
+  timezoneSheetCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  timezoneSheetTitle: {
+    color: colors.ink,
+    fontFamily: fonts.semibold,
+    fontSize: 20,
+    lineHeight: 27,
+  },
+  timezoneSheetDetail: {
+    color: colors.muted,
+    fontFamily: fonts.medium,
+    fontSize: typeScale.caption,
+    lineHeight: 18,
+  },
+  timezoneDone: {
+    minWidth: 52,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  timezoneDoneText: {
+    color: colors.ink,
+    fontFamily: fonts.semibold,
+    fontSize: typeScale.body,
+  },
+  timezoneList: {
+    flexGrow: 0,
+    flexShrink: 1,
+    marginTop: 6,
+  },
+  timezoneListContent: {
+    paddingBottom: 16,
+  },
+  timezoneGroup: {
+    paddingTop: 8,
+  },
+  timezoneGroupLabel: {
+    paddingHorizontal: 20,
+    paddingBottom: 6,
+    color: colors.muted,
+    fontFamily: fonts.semibold,
+    fontSize: typeScale.caption,
+    lineHeight: 17,
+  },
+  timezoneOption: {
+    minHeight: 58,
+    paddingHorizontal: 20,
+    paddingVertical: 9,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+  },
+  timezoneOptionSelected: {
+    backgroundColor: colors.surface,
+  },
+  timezoneOptionCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  timezoneOptionLabel: {
+    color: colors.ink,
+    fontFamily: fonts.medium,
+    fontSize: typeScale.body,
+    lineHeight: 21,
+  },
+  timezoneOptionDetail: {
+    color: colors.muted,
+    fontFamily: fonts.inter,
+    fontSize: typeScale.caption,
+    lineHeight: 17,
   },
 });

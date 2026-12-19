@@ -120,6 +120,17 @@ describe('工作台视觉一致性契约', () => {
     )
   })
 
+  it('商品图生视频的双栏预览保持内容高度，不拉伸成上下双色背景', () => {
+    const source = readSource('src/pages/videos/VideosPage.tsx')
+
+    expect(source).toContain(
+      'grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_370px]',
+    )
+    expect(source).toContain(
+      'items-center justify-center bg-[var(--factory-ground)] p-4 sm:min-h-[560px]',
+    )
+  })
+
   it('AI 决策助手空态使用专属开场而不是普通聊天气泡', () => {
     const agentPage = readSource('src/pages/agent/AgentPage.tsx')
     const workspace = readSource('src/lib/agent/workspace.ts')

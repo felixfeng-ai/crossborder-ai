@@ -284,7 +284,7 @@ export default function VideosPage({ embedded = false }: { embedded?: boolean })
         </div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_370px]">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_370px]">
         <section className="min-w-0 border border-border bg-[var(--factory-panel)]">
           <div className="flex min-h-[58px] flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div className="min-w-0">

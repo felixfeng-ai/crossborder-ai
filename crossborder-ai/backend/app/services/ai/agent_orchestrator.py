@@ -1913,7 +1913,49 @@ class AgentOrchestrator:
             func_name == "create_marketing_campaign_plan"
             and result.get("status") == "success"
         ):
-            return str(result.get("summary", ""))[:2400]
+            data = result.get("data")
+            data = data if isinstance(data, dict) else {}
+            plan = data.get("plan")
+            plan = plan if isinstance(plan, dict) else {}
+            # 完整方案由前端结构化卡片展示；模型只接收概览，避免再次复述长文。
+            overview = {
+                key: plan.get(key)
+                for key in (
+                    "title",
+                    "product_name",
+                    "objective",
+                    "platform",
+                    "market",
+                    "language",
+                    "audience",
+                    "positioning",
+                    "metrics",
+                )
+                if plan.get(key) not in (None, "", [])
+            }
+            if isinstance(plan.get("value_props"), list):
+                overview["value_props"] = plan["value_props"][:3]
+            payload = {
+                "action": func_name,
+                "status": "success",
+                "summary": result.get("summary", ""),
+                "presentation": result.get("presentation"),
+                "links": result.get("links") or [],
+                "data": {
+                    "plan_overview": overview,
+                    "campaign_id": data.get("campaign_id") or "",
+                    "campaign_bound": bool(data.get("campaign_bound")),
+                },
+                "response_guidance": (
+                    "方案已由界面完整展示。请用一句简短的话确认已生成，"
+                    "并引导用户确认或继续；不要复述完整方案。"
+                ),
+            }
+            return json.dumps(
+                payload,
+                ensure_ascii=False,
+                default=str,
+            )[:1800]
         if (
             func_name == "analyze_facebook_creative_trends"
             and result.get("status") == "success"
@@ -2980,6 +3022,10 @@ class AgentOrchestrator:
             return {
                 "action": "generate_image_asset",
                 "status": "success",
+                "presentation": {
+                    "kind": "cost_quote",
+                    "headline": f"图片任务预计消耗 {credits} 积分，待确认",
+                },
                 "data": {
                     "requires_confirmation": True,
                     "mode": mode,
@@ -3082,6 +3128,12 @@ class AgentOrchestrator:
             return {
                 "action": "generate_product_video",
                 "status": "success",
+                "presentation": {
+                    "kind": "cost_quote",
+                    "headline": (
+                        f"视频任务预计消耗 {estimated_credits} 积分，待确认"
+                    ),
+                },
                 "data": {
                     "requires_confirmation": True,
                     "estimated_credits": estimated_credits,
@@ -3173,18 +3225,66 @@ class AgentOrchestrator:
         return {
             "action": "create_marketing_video_plan",
             "status": "success",
+            "presentation": {
+                "kind": "marketing_video_plan",
+                "headline": "已生成营销视频方案，尚未开始渲染",
+            },
             "data": {
                 "project_id": str(project.id),
                 "status": project.status,
                 "title": project.title,
+                "product_name": str(
+                    getattr(project, "product_name", "")
+                    or params.get("product_name")
+                    or ""
+                ),
+                "idea": str(
+                    getattr(project, "idea", "")
+                    or params.get("idea")
+                    or ""
+                ),
+                "platform": str(
+                    getattr(project, "platform", "")
+                    or params.get("platform")
+                    or "tiktok"
+                ),
+                "market": str(
+                    getattr(project, "market", "")
+                    or params.get("market")
+                    or "US"
+                ),
+                "language": str(
+                    getattr(project, "language", "")
+                    or params.get("language")
+                    or "en"
+                ),
                 "duration": project.duration,
+                "template_id": str(
+                    getattr(project, "template_id", "")
+                    or params.get("template_id")
+                    or ""
+                ),
+                "quality_tier": str(
+                    getattr(project, "quality_tier", "")
+                    or params.get("quality_tier")
+                    or ""
+                ),
+                "style_preset": str(
+                    getattr(project, "style_preset", "")
+                    or params.get("style_preset")
+                    or ""
+                ),
                 "estimated_credits": credits,
+                "credits_charged": int(
+                    getattr(project, "credits_charged", 0) or 0
+                ),
                 "render_started": False,
             },
             "links": [
                 {
                     "label": "查看营销方案",
                     "href": f"/app/videos?tab=marketing&project={project.id}",
+                    "variant": "primary",
                 }
             ],
             "summary": f"营销方案已生成，预计渲染消耗 {credits} 积分，尚未开始渲染",
@@ -3267,6 +3367,8 @@ class AgentOrchestrator:
             campaign.brief_json = json.dumps(brief, ensure_ascii=False)
             await self.db.flush()
 
+        raw_markdown = render_marketing_campaign_plan_markdown(plan)
+        plan_title = str(plan.get("title") or f"{product_name}营销方案")
         links = [
             {
                 "label": "继续制作营销素材",
@@ -3275,18 +3377,25 @@ class AgentOrchestrator:
                     if campaign_id
                     else "/app/marketing-agent"
                 ),
+                "variant": "primary",
             }
         ]
         return {
             "action": "create_marketing_campaign_plan",
             "status": "success",
+            "presentation": {
+                "kind": "marketing_plan",
+                "headline": "营销方案已生成，待确认素材制作",
+            },
             "data": {
                 "plan": plan,
+                # 保留原始 Markdown 供导出和历史兜底，不再作为默认长气泡展示。
+                "raw_markdown": raw_markdown,
                 "campaign_id": campaign_id,
                 "campaign_bound": bool(campaign_id),
             },
             "links": links,
-            "summary": render_marketing_campaign_plan_markdown(plan),
+            "summary": f"营销方案已生成：{plan_title}",
         }
 
     async def _do_generate_marketing_copy(self, params: dict) -> dict:

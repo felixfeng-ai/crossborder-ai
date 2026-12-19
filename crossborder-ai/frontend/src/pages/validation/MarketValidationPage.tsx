@@ -10,7 +10,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
   BarChart3,
-  Bot,
   CheckCircle2,
   ChevronDown,
   Clapperboard,
@@ -29,6 +28,7 @@ import {
   X,
 } from 'lucide-react'
 import apiClient from '@/api/client'
+import { AssistantMark } from '@/components/brand/AssistantMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -658,7 +658,7 @@ function ValidationWorkflowRail({
             className="min-h-11"
             onClick={onOpenAgent}
           >
-            <Bot className="mr-2 h-4 w-4" />
+            <AssistantMark className="mr-2 h-4 w-4" />
             问 AI
           </Button>
           <Button

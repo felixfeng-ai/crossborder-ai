@@ -48,6 +48,9 @@ import { UserAvatar } from '@/components/account/UserAvatar'
 import { appQueryClient } from '@/lib/queryClient'
 import { useThemeStore } from '@/stores/themeStore'
 import { THEME_OPTIONS, type ThemeMode } from '@/utils/themes'
+import { AssistantMark } from '@/components/brand/AssistantMark'
+import { shouldHideAgentLauncher } from '@/lib/agent/launcherVisibility'
+import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
 
 const LANGUAGES = [
   { code: 'en', label: 'English' },
@@ -80,6 +83,7 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const location = useLocation()
   const { t, i18n } = useTranslation()
   const [downloadOpen, setDownloadOpen] = useState(false)
+  const openAgentSidecar = useAgentSidecarStore((state) => state.open)
   const { mode: themeMode, setMode: setThemeMode } = useThemeStore()
   const { stores, currentStoreId, setStores, setCurrentStore } = useStoreStore()
   const workspaces = useWorkspaceContextStore((state) => state.workspaces)
@@ -294,6 +298,15 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
               工具与偏好
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            {!shouldHideAgentLauncher(location.pathname) && (
+              <DropdownMenuItem
+                className="gap-2"
+                onClick={openAgentSidecar}
+              >
+                <AssistantMark className="h-5 w-5" />
+                打开小 Veya
+              </DropdownMenuItem>
+            )}
             {user && (
               <DropdownMenuItem
                 className="justify-between gap-3"

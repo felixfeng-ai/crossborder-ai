@@ -8,6 +8,7 @@ import {
   deriveAgentPageContext,
   isAgentFullPage,
 } from '@/lib/agent/sidecar'
+import { shouldHideAgentLauncher } from '@/lib/agent/launcherVisibility'
 import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
 
 /**
@@ -31,18 +32,12 @@ export function AgentSidecar() {
     (state) => state.removeContextDetail,
   )
 
-  const validationPage = location.pathname.startsWith('/app/validation')
-  const videoWorkspace = location.pathname.startsWith('/app/videos')
-  const advertisingPage = location.pathname.startsWith('/app/advertising')
   const compliancePage = location.pathname.startsWith('/app/compliance')
-  // 验证工作台在流程区提供行内 AI 入口，全端隐藏悬浮球以免遮挡计划与表单。
-  // 视频工作台在页头提供行内入口，避免悬浮球遮挡创作与投放设置。
-  const hiddenOnFullPage =
-    isAgentFullPage(location.pathname) ||
-    validationPage ||
-    videoWorkspace ||
-    advertisingPage ||
-    compliancePage
+  // 仅隐藏重复的悬浮按钮，侧栏本身仍可由页面行内入口或快捷键打开。
+  // 合规工作台会展示风险与复核信息，额外隐藏悬浮按钮，避免遮挡核心内容。
+  const hideLauncher =
+    shouldHideAgentLauncher(location.pathname) || compliancePage
+  const agentFullPage = isAgentFullPage(location.pathname)
   const effectiveContext =
     context.route === location.pathname
       ? context
@@ -55,14 +50,14 @@ export function AgentSidecar() {
   }, [location.pathname, setContext])
 
   useEffect(() => {
-    if (hiddenOnFullPage && isOpen) close()
-  }, [hiddenOnFullPage, isOpen, close])
+    if (agentFullPage && isOpen) close()
+  }, [agentFullPage, isOpen, close])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.altKey && event.key.toLowerCase() === 'a') {
         event.preventDefault()
-        if (hiddenOnFullPage) {
+        if (agentFullPage) {
           navigate('/app/agent')
           return
         }
@@ -76,7 +71,7 @@ export function AgentSidecar() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [hiddenOnFullPage, navigate, close, open])
+  }, [agentFullPage, navigate, close, open])
 
   useEffect(() => {
     if (!isOpen) return
@@ -104,8 +99,6 @@ export function AgentSidecar() {
     if (isOpen) setHasOpened(true)
   }, [isOpen])
 
-  if (hiddenOnFullPage) return null
-
   const handleClose = () => {
     close()
     window.requestAnimationFrame(() => launcherRef.current?.focus())
@@ -113,34 +106,33 @@ export function AgentSidecar() {
 
   return (
     <>
-      <button
-        ref={launcherRef}
-        type="button"
-        onClick={() => {
-          setHasOpened(true)
-          open()
-        }}
-        aria-label="打开 AI 决策助手"
-        aria-expanded={isOpen}
-        aria-controls="agent-sidecar-panel"
-        tabIndex={isOpen ? -1 : 0}
-        title="AI 决策助手（Alt+A）"
-        className={[
-          'fixed bottom-5 right-5 z-40 flex h-[72px] w-[72px] flex-col items-center justify-center gap-0.5 lg:h-[78px] lg:w-[78px]',
-          'rounded-full border-[1.5px] border-[var(--factory-accent)] bg-[var(--factory-panel)] text-foreground',
-          'shadow-[0_12px_32px_rgba(0,0,0,0.3)] transition-all duration-200',
-          'hover:-translate-y-0.5 hover:bg-[var(--factory-raised)] hover:shadow-[0_15px_38px_rgba(0,0,0,0.34)]',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-          isOpen
-            ? 'pointer-events-none translate-y-2 opacity-0'
-            : 'translate-y-0 opacity-100',
-        ].join(' ')}
-      >
-        <AssistantMark className="h-[31px] w-[31px]" />
-        <span className="text-[12px] font-semibold leading-[15px]">
-          问 AI
-        </span>
-      </button>
+      {!hideLauncher && (
+        <button
+          ref={launcherRef}
+          type="button"
+          onClick={() => {
+            setHasOpened(true)
+            open()
+          }}
+          aria-label="打开 AI 决策助手"
+          aria-expanded={isOpen}
+          aria-controls="agent-sidecar-panel"
+          tabIndex={isOpen ? -1 : 0}
+          title="AI 决策助手（Alt+A）"
+          className={[
+            'fixed bottom-5 right-5 z-40 hidden h-14 w-14 items-center justify-center lg:flex',
+            'rounded-[18px] border border-[var(--factory-line-strong)] bg-[var(--factory-raised)] text-foreground',
+            'shadow-[0_10px_28px_rgba(0,0,0,0.24)] transition-all duration-200',
+            'hover:-translate-y-0.5 hover:border-[var(--factory-accent)]/45 hover:bg-[var(--factory-panel)]',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+            isOpen
+              ? 'pointer-events-none translate-y-2 opacity-0'
+              : 'translate-y-0 opacity-100',
+          ].join(' ')}
+        >
+          <AssistantMark className="h-9 w-9" />
+        </button>
+      )}
 
       <button
         type="button"
@@ -176,8 +168,8 @@ export function AgentSidecar() {
       >
         <header className="flex min-h-[72px] shrink-0 items-center justify-between gap-3 border-b border-border px-4">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center border border-[color:color-mix(in_srgb,var(--factory-accent)_46%,transparent)] bg-[var(--factory-side)]">
-              <AssistantMark className="h-8 w-8" />
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center">
+              <AssistantMark className="h-9 w-9" />
             </div>
             <div className="min-w-0">
               <div className="truncate text-sm font-semibold leading-[22px]">

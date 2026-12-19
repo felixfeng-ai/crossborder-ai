@@ -10,27 +10,27 @@ import type { Components } from 'react-markdown'
  */
 
 const components: Components = {
-  h1: ({ node, ...props }) => <h1 className="text-base font-bold text-primary mt-3 mb-2" {...props} />,
+  h1: ({ node, ...props }) => <h1 className="mt-4 mb-2 text-lg font-semibold leading-7 text-primary" {...props} />,
   h2: ({ node, ...props }) => (
-    <h2 className="text-sm font-semibold border-l-2 border-primary/40 pl-2 mt-3 mb-1.5" {...props} />
+    <h2 className="mt-4 mb-2 border-l-2 border-primary/40 pl-2.5 text-[15px] font-semibold leading-6" {...props} />
   ),
-  h3: ({ node, ...props }) => <h3 className="text-sm font-semibold mt-3 mb-1.5" {...props} />,
-  h4: ({ node, ...props }) => <h4 className="text-sm font-semibold mt-2 mb-1" {...props} />,
-  p: ({ node, ...props }) => <p className="my-1.5 leading-relaxed break-words" {...props} />,
+  h3: ({ node, ...props }) => <h3 className="mt-3 mb-1.5 text-sm font-semibold leading-6" {...props} />,
+  h4: ({ node, ...props }) => <h4 className="mt-2.5 mb-1 text-sm font-semibold" {...props} />,
+  p: ({ node, ...props }) => <p className="my-2 text-sm leading-6 break-words" {...props} />,
   table: ({ node, ...props }) => (
-    <div className="overflow-x-auto my-2">
-      <table className="w-full text-xs border-collapse" {...props} />
+    <div className="my-3 overflow-x-auto border border-border">
+      <table className="w-full border-collapse text-[13px]" {...props} />
     </div>
   ),
   thead: ({ node, ...props }) => <thead className="bg-muted" {...props} />,
   tr: ({ node, ...props }) => <tr className="even:bg-muted/30" {...props} />,
   th: ({ node, ...props }) => (
-    <th className="border px-2 py-1.5 text-left font-medium whitespace-nowrap" {...props} />
+    <th className="border-b border-r border-border px-3 py-2 text-left font-medium whitespace-nowrap last:border-r-0" {...props} />
   ),
-  td: ({ node, ...props }) => <td className="border px-2 py-1.5 align-top" {...props} />,
-  ul: ({ node, ...props }) => <ul className="list-disc pl-5 my-1.5 space-y-0.5" {...props} />,
-  ol: ({ node, ...props }) => <ol className="list-decimal pl-5 my-1.5 space-y-0.5" {...props} />,
-  li: ({ node, ...props }) => <li className="leading-relaxed" {...props} />,
+    td: ({ node, ...props }) => <td className="border-b border-r border-border px-3 py-2 align-top last:border-r-0" {...props} />,
+  ul: ({ node, ...props }) => <ul className="my-2 list-disc space-y-1 pl-5" {...props} />,
+  ol: ({ node, ...props }) => <ol className="my-2 list-decimal space-y-1 pl-5" {...props} />,
+  li: ({ node, ...props }) => <li className="text-sm leading-6" {...props} />,
   blockquote: ({ node, ...props }) => (
     <blockquote className="border-l-2 border-primary/40 pl-3 my-2 text-muted-foreground" {...props} />
   ),
@@ -57,7 +57,7 @@ export default function Markdown({
     // text-foreground：body 的 @apply text-foreground 未编译，裸文本会回退黑色看不清，这里显式声明
     // [&_a:] 后代选择器特异性(0,1,1)高于 a 自身的 .text-primary(0,1,0)，可稳定覆盖链接颜色
     <div
-      className={`text-sm ${
+      className={`text-sm leading-6 ${
         inverted
           ? 'text-primary-foreground [&_a]:text-primary-foreground [&_code]:bg-black/10 [&_pre]:bg-black/10'
           : 'text-foreground'

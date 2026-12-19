@@ -16,9 +16,28 @@ export interface AgentQuickAction {
   icon: AgentActionIcon
 }
 
+export interface AgentCapability {
+  label: string
+  detail: string
+}
+
 export interface AgentWorkspaceDefinition {
   label: string
   intro: string
+  emptyTitle: string
+  emptySummary: string
+  capabilities: AgentCapability[]
+  placeholder: string
+  footer: string
+  actions: AgentQuickAction[]
+}
+
+export interface AgentWorkspaceCopy {
+  label: string
+  intro: string
+  emptyTitle: string
+  emptySummary: string
+  capabilities: AgentCapability[]
   placeholder: string
   footer: string
   actions: AgentQuickAction[]
@@ -43,6 +62,15 @@ export const AGENT_WORKSPACES: Record<
       '',
       '给我商品链接、目标平台，或者直接描述当前经营问题。',
     ].join('\n'),
+    emptyTitle: '今天想先处理哪件事？',
+    emptySummary:
+      '把商品链接、经营问题或素材交给小 Veya。它会先判断，再把能执行的步骤继续做完。',
+    capabilities: [
+      { label: '选品与利润', detail: '先算清能不能做' },
+      { label: 'Listing 与合规', detail: '生成、回查和修订' },
+      { label: '图片与视频', detail: '先报价，确认后生成' },
+      { label: '店铺执行', detail: '发布、同步和巡检' },
+    ],
     placeholder: '粘贴 1688 链接，或描述要判断、生成和执行的经营任务...',
     footer: '先判断，再把 Listing、素材、合规与上架任务执行下去',
     actions: [
@@ -86,6 +114,15 @@ export const AGENT_WORKSPACES: Record<
       '',
       '告诉我商品和营销目标即可开始。',
     ].join('\n'),
+    emptyTitle: '把商品变成一套可执行的营销',
+    emptySummary:
+      '告诉小 Veya 商品、市场和目标。它会先给策略与积分报价，再继续制作素材。',
+    capabilities: [
+      { label: '营销方案', detail: '人群、卖点、渠道与节奏' },
+      { label: '营销素材', detail: '主图、场景图和广告视觉' },
+      { label: '营销视频', detail: '分镜、报价和成片' },
+      { label: '广告文案', detail: '多平台卖点与 CTA' },
+    ],
     placeholder: '描述商品、营销目标、平台、折扣或目标人群...',
     footer: '营销 Agent 会组合营销图片、商品视频、广告文案与素材资产',
     actions: [
@@ -129,11 +166,16 @@ export const AGENT_WORKSPACES: Record<
   },
 }
 
-export function agentWorkspaceCopy(mode: AgentWorkspaceMode) {
+export function agentWorkspaceCopy(
+  mode: AgentWorkspaceMode,
+): AgentWorkspaceCopy {
   const workspace = AGENT_WORKSPACES[mode]
   return {
     label: workspace.label,
     intro: workspace.intro,
+    emptyTitle: workspace.emptyTitle,
+    emptySummary: workspace.emptySummary,
+    capabilities: workspace.capabilities,
     placeholder: workspace.placeholder,
     footer: workspace.footer,
     actions: workspace.actions,

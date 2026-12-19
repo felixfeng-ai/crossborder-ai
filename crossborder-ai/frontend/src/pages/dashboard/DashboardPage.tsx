@@ -4,7 +4,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import {
   TrendingUp,
   ShoppingCart,
-  Bot,
   Loader2,
   CheckCircle2,
   AlertCircle,
@@ -28,6 +27,7 @@ import { toErrorMessage } from '@/utils/errorMessage'
 import apiClient from '@/api/client'
 import OnboardingGuide from '@/components/dashboard/OnboardingGuide'
 import ImageHistoryGallery from '@/components/dashboard/ImageHistoryGallery'
+import { AssistantMark } from '@/components/brand/AssistantMark'
 
 /** 看板数据类型 */
 interface DashboardData {
@@ -144,7 +144,7 @@ export default function DashboardPage() {
     { icon: MessageSquareText, label: '生成 Listing', detail: '按平台生成并合规审查', path: '/app/content' },
     { icon: ImageIcon, label: '商品图片', detail: '主图、白底图与场景图', path: '/app/images' },
     { icon: PackageSearch, label: 'SKU 与库存', detail: '变体、售价与补货风险', path: '/app/catalog' },
-    { icon: Bot, label: 'AI 决策助手', detail: '判断机会并执行经营任务', path: '/app/agent' },
+    { icon: AssistantMark, label: 'AI 决策助手', detail: '判断机会并执行经营任务', path: '/app/agent' },
   ]
 
   return (
@@ -166,7 +166,7 @@ export default function DashboardPage() {
         </div>
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={() => navigate('/app/agent')}>
-            <Bot className="mr-2 h-4 w-4" />
+            <AssistantMark className="mr-2 h-4 w-4" />
             AI 决策助手
           </Button>
           <Button onClick={() => navigate(nextAction.href)}>
@@ -425,7 +425,7 @@ export default function DashboardPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-sm font-medium">
-              <Bot className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <AssistantMark className="h-4 w-4 text-muted-foreground" />
               让 AI 决策助手继续处理
             </CardTitle>
             <p className="text-xs text-muted-foreground">
@@ -438,7 +438,7 @@ export default function DashboardPage() {
               onClick={() => navigate('/app/agent')}
             >
               <span className="flex items-center gap-2">
-                <Bot className="h-4 w-4" />
+                <AssistantMark className="h-4 w-4" />
                 打开 AI 决策助手
               </span>
               <ArrowUpRight className="h-4 w-4" />

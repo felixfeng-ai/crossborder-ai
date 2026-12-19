@@ -7,7 +7,6 @@ import {
   CreditCard,
   Settings,
   ChevronLeft,
-  Bot,
   X,
   Layers,
   Activity,
@@ -30,6 +29,7 @@ import { cn } from '@/utils/cn'
 import { Button } from '@/components/ui/button'
 import { useState } from 'react'
 import { BrandMark } from '@/components/brand/BrandMark'
+import { AssistantMark } from '@/components/brand/AssistantMark'
 import { NAVIGATION_GROUPS } from '@/lib/navigation'
 
 const NAV_ICONS: Record<string, LucideIcon> = {
@@ -41,7 +41,6 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/app/products': Package,
   '/app/validation': ScanSearch,
   '/app/catalog': Layers,
-  '/app/agent': Bot,
   '/app/marketing-agent': Megaphone,
   '/app/images': Image,
   '/app/videos': Clapperboard,
@@ -115,7 +114,7 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
             <div className="space-y-0.5">
               {group.items.map((item) => {
                 const Icon = NAV_ICONS[item.path]
-                if (!Icon) return null
+                if (!Icon && item.path !== '/app/agent') return null
                 const listingRouteActive =
                   item.path === '/app/catalog' &&
                   location.pathname.startsWith('/app/content')
@@ -138,7 +137,11 @@ export function Sidebar({ onClose }: { onClose?: () => void }) {
                       )
                     }
                   >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {item.path === '/app/agent' ? (
+                      <AssistantMark className="h-5 w-5 shrink-0" />
+                    ) : Icon ? (
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    ) : null}
                     {!collapsed && <span>{item.label}</span>}
                   </NavLink>
                 )

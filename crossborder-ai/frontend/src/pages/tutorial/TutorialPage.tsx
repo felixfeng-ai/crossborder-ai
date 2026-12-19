@@ -1,9 +1,9 @@
 import { motion } from 'framer-motion'
+import type { ComponentType } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
   BookOpenText,
-  Bot,
   CheckCircle2,
   CircleDollarSign,
   Images,
@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DownloadAppDialog } from '@/components/layout/DownloadAppDialog'
+import { AssistantMark } from '@/components/brand/AssistantMark'
 import { MOBILE_APP_BUILD_LABEL } from '@/lib/mobileDownload'
 import {
   TUTORIAL_APP_MODE_POINTS,
@@ -24,9 +25,10 @@ import {
   type TutorialStepId,
 } from '@/lib/tutorial/content'
 
-const STEP_ICONS: Record<TutorialStepId, typeof Package> = {
+/** 教程步骤图标统一支持 Lucide 与小 Veya 标识。 */
+const STEP_ICONS: Record<TutorialStepId, ComponentType<{ className?: string }>> = {
   product: Package,
-  assistant: Bot,
+  assistant: AssistantMark,
   listing: ListChecks,
   media: Images,
   publish: Store,
@@ -63,7 +65,7 @@ export default function TutorialPage() {
             onClick={() => navigate('/app/agent')}
             className="h-10 gap-2"
           >
-            <Bot className="h-4 w-4" />
+            <AssistantMark className="h-4 w-4" />
             打开 AI 决策助手
           </Button>
           <DownloadAppDialog

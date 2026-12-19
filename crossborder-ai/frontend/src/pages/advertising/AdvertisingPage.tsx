@@ -4,7 +4,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
-  Bot,
   CheckCircle2,
   ChevronDown,
   CircleAlert,
@@ -26,6 +25,7 @@ import {
   Youtube,
 } from 'lucide-react'
 import apiClient from '@/api/client'
+import { AssistantMark } from '@/components/brand/AssistantMark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -815,7 +815,7 @@ export default function AdvertisingPage() {
             className="min-h-11"
             onClick={openAgentSidecar}
           >
-            <Bot className="mr-2 h-4 w-4" />
+            <AssistantMark className="mr-2 h-4 w-4" />
             问 AI
           </Button>
           <div className="hidden min-h-9 items-center gap-2 border border-border px-3 text-xs text-muted-foreground sm:flex">

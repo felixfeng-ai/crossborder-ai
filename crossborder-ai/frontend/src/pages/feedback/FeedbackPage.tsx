@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, Loader2, MessageSquareText } from 'lucide-react'
+import { CheckCircle2, Loader2 } from 'lucide-react'
 import { useLocation } from 'react-router-dom'
 
 import apiClient from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/layout/PageHeader'
 import type { FeedbackTicket } from '@/pages/admin/adminTypes'
 
 const STATUS_LABELS: Record<FeedbackTicket['status'], string> = {
@@ -53,15 +54,12 @@ export default function FeedbackPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div className="border-b border-border pb-5">
-        <h1 className="flex items-center gap-2 text-2xl font-semibold">
-          <MessageSquareText className="h-5 w-5 text-[var(--factory-accent)]" />
-          用户反馈
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          描述问题或建议，系统会自动附带当前页面和浏览器上下文。
-        </p>
-      </div>
+      <PageHeader
+        bordered
+        className="pb-5"
+        title="用户反馈"
+        description="描述问题或建议，系统会自动附带当前页面和浏览器上下文。"
+      />
 
       <section className="border border-border bg-[var(--factory-panel)]">
         <div className="border-b border-border px-4 py-3">

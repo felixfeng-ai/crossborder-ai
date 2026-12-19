@@ -32,7 +32,7 @@ export default function SourceSupplierCard({
       <Card>
         <CardHeader className="px-3 pt-3 pb-2">
           <div className="flex flex-wrap items-start justify-between gap-2">
-            <CardTitle className="flex items-center gap-1.5 text-xs">
+            <CardTitle className="flex items-center gap-1.5 text-sm">
               <PackageSearch className="h-3.5 w-3.5 text-primary" />
               1688 货源候选
             </CardTitle>
@@ -41,7 +41,7 @@ export default function SourceSupplierCard({
               <Badge variant="secondary">{provider}</Badge>
             </div>
           </div>
-          <div className="space-y-0.5 text-[11px] text-muted-foreground">
+          <div className="space-y-0.5 text-xs text-muted-foreground">
             <p>
               搜索词：{report.keyword} · 共 {report.total_count ?? items.length}{' '}
               个结果
@@ -51,12 +51,12 @@ export default function SourceSupplierCard({
         </CardHeader>
         <CardContent className="space-y-2 px-3 pb-3 pt-0">
           {report.image_fallback_reason && (
-            <p className="border border-amber-500/25 bg-amber-500/5 px-2.5 py-2 text-[11px] text-muted-foreground">
+            <p className="border border-amber-500/25 bg-amber-500/5 px-2.5 py-2 text-xs leading-5 text-muted-foreground">
               {report.image_fallback_reason}
             </p>
           )}
           {report.provider_fallback_reason && (
-            <p className="border border-border bg-muted/40 px-2.5 py-2 text-[11px] text-muted-foreground">
+            <p className="border border-border bg-muted/40 px-2.5 py-2 text-xs leading-5 text-muted-foreground">
               {report.provider_fallback_reason}
             </p>
           )}

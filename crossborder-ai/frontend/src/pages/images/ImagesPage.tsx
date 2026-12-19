@@ -9,7 +9,6 @@ import {
   Download,
   Grid3X3,
   ImagePlus,
-  Images,
   Loader2,
   Sparkles,
   Trash2,
@@ -18,6 +17,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Input } from '@/components/ui/input'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import { ImageModeTabs } from '@/components/images/ImageModeTabs'
@@ -418,34 +418,29 @@ export default function ImagesPage() {
         }}
       />
 
-      <div className="flex flex-wrap items-start justify-between gap-5">
-        <div>
-          <h1 className="page-title flex items-center gap-2">
-            <Images className="h-5 w-5 text-primary" />
-            商品图片工作台
-          </h1>
-          <p className="mt-1.5 max-w-2xl text-[13px] leading-6 text-muted-foreground">
-            从商品参考图生成场景图，或创作投放视觉、处理平台白底素材。
-          </p>
-        </div>
-        <Button
-          variant="outline"
-          className="h-9"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploadMutation.isPending}
-        >
-          {uploadMutation.isPending ? (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          ) : (
-            <Upload className="mr-2 h-4 w-4" />
-          )}
-          {uploadMutation.isPending
-            ? uploadProgress >= 100
-              ? '图片优化中...'
-              : `上传中 ${uploadProgress}%`
-            : '上传图片'}
-        </Button>
-      </div>
+      <PageHeader
+        title="商品图片工作台"
+        description="从商品参考图生成场景图，或创作投放视觉、处理平台白底素材。"
+        actions={
+          <Button
+            variant="outline"
+            className="h-9"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploadMutation.isPending}
+          >
+            {uploadMutation.isPending ? (
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            ) : (
+              <Upload className="mr-2 h-4 w-4" />
+            )}
+            {uploadMutation.isPending
+              ? uploadProgress >= 100
+                ? '图片优化中...'
+                : `上传中 ${uploadProgress}%`
+              : '上传图片'}
+          </Button>
+        }
+      />
 
       <section className="rounded-lg border border-border bg-[var(--factory-panel)] p-5 sm:p-6 lg:p-8">
         <div className="flex flex-wrap items-start justify-between gap-4">

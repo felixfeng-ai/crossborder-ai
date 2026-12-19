@@ -25,16 +25,18 @@ describe('VeyaShip brand copy', () => {
 
   it('登录、注册与法务不再残留旧品牌定位', () => {
     const login = readSource('src/pages/auth/LoginPage.tsx')
+    const register = readSource('src/pages/auth/RegisterPage.tsx')
     const authLayout = readSource('src/components/auth/AuthLayout.tsx')
     const legal = readSource('src/lib/legal.ts')
     const mobileLegal = readSource(
       '../mobile/src/features/legal/legal-documents.json',
     )
 
-    expect(login).toContain('AI 出海工作台')
+    expect(login).toContain('<AuthLayout')
+    expect(register).toContain('<AuthLayout')
     expect(authLayout).toContain('AI 出海工作台')
     expect(legal).toContain('AI 出海工作台')
-    for (const source of [login, authLayout, legal, mobileLegal]) {
+    for (const source of [login, register, authLayout, legal, mobileLegal]) {
       expect(source).not.toContain('AI 跨境决策')
       expect(source).not.toContain('VeyaShip 跨境决策')
     }

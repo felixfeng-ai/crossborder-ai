@@ -62,7 +62,8 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 
 ### Type
 
-- Chinese UI: `"PingFang SC", "Noto Sans SC", "Microsoft YaHei", "HarmonyOS Sans SC", "MiSans", "Hiragino Sans GB", sans-serif`.
+- Chinese UI: macOS/iOS 优先 `"PingFang SC"`；其他平台使用自托管 `"Noto Sans SC"`，再回退 Microsoft YaHei 等系统字体。
+- Noto Sans SC 使用自托管可变字体与 `unicode-range` 分片，通过异步样式表加载，不阻塞首屏；首屏资源门禁不包含字体样式表，但保持主 JS/CSS 预算不增长。
 - Latin and normal numbers: self-hosted `Inter`.
 - IDs, SKU, amounts, credits and durations: self-hosted `JetBrains Mono`.
 - Page title: 28-32px / 600 / 1.4.
@@ -84,6 +85,7 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 
 - Mobile model: 58px top bar, drawer navigation, single-column content, no horizontal page scroll.
 - Desktop model: 232px labelled sidebar, 58px top bar, continuous graphite work surface.
+- Standard menu pages use one `PageHeader` rule: 27–30px / 600 / 0 letter spacing, no decorative leading icon or page-specific `tracking-tight` heading.
 - Primary navigation groups: 经营（今日 Agent、出海验证、商品库、Listing 中心、仪表盘）、AI 创作（AI 助手、图片工作台、视频工作台、投放中心、素材中心）、运营（运营监控、合规工作台、营销决策、店铺与渠道）、账户（账单、设置）。
 - Notification center opens from the top-bar bell; channel publishing opens from 店铺与渠道 instead of occupying a second peer navigation item.
 - Today Agent uses the daily greeting, the most important task, a compact Agent composer and the work timeline as its hierarchy. All-zero KPI strips are hidden.
@@ -109,10 +111,14 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 - Input: opaque field on panel, 6px radius, visible label and brand focus ring.
 - Sidebar: neutral active fill and text weight change; no coloured pill and no left accent bar.
 - Header: shows current workspace group and page title; keeps App download visible, places credits, language, theme and store switching in the tools menu, and keeps account as the final action.
-- Brand mark: geometric V-route with three route nodes and one amber destination node; sidebar subtitle is `AI 出海工作台`.
+- Header tools menu提供移动端“打开小 Veya”入口；已有行内 Agent 入口的页面不再显示悬浮按钮。
+- Brand mark: 透明底的 V 路线与一条底线，使用 `currentColor` 跟随页面文字色，右上保留固定琥珀星芒；不再内嵌黑色圆形底板。侧栏副标题为 `AI 出海工作台`。
+- Mobile in-app brand assets use transparent marks (`sign-in-mark@3x.png` / `sign-in-mark.png`). App Store、Android adaptive icon、favicon 等系统图标继续保留实心背景，以保证桌面图标可识别。
+- Agent mark: 方案 A「白瓷灵伴」机器人吉祥物，使用白瓷实心外壳、石墨面罩、琥珀眼睛与星芒天线。它独立于公司 V 标，不用细线描边；头像、欢迎区和悬浮按钮不写死黑色底，优先透出页面背景或使用主题语义面。
+- AI launcher: desktop uses one quiet 56px icon button only on pages without inline Agent entry; mobile never renders a floating launcher over content.
 - Pipeline: ordered operational steps with completed, running, blocked and waiting states.
 - AI status: model/tool activity is shown only where it helps the current decision.
-- Login and registration: split-page authentication with an AI Agent execution chain on the left and one focused form on the right; mobile collapses to the brand claim plus the complete form.
+- Login and registration: split-page authentication with a quiet Web workbench identity on the left and one focused form on the right. The left side states that product listing, creative, distribution and business data are managed in one workbench; it must not reuse App-only "always with you" or "leave the computer" positioning. Mobile keeps the brand and compact Web claim above the complete form.
 
 ## Content and States
 
@@ -137,6 +143,8 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 - Purple or electric-blue AI palettes and high-saturation fluorescent accents on near-black.
 - Coloured left bars or inset left lines for selected navigation, cards or list rows.
 - Inter-first Chinese rendering or full Chinese webfont downloads.
+- Using the company V mark as the Agent avatar, thin line-art robot icons for Veya, oversized gold-ring AI launchers, or permanent decorative online dots.
+- Hard-coded black circles or black tiles behind in-page company/Agent logos that do not follow the current page surface.
 
 ## Verification
 
@@ -144,7 +152,7 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 - Required screenshots: 总览桌面、总览移动端、商品列表、商品详情、设置页、视频工作台、素材中心桌面与移动端。
 - Automated checks: `npx tsc -p tsconfig.tscheck.json --noEmit`, `npm test`, `npm run build`.
 - Manual checks: keyboard focus, reduced motion, text overflow, long Chinese copy and contrast.
-- Last verified: 2026-12-19, production build verified at 1440, 768, 390 and 375 widths.
+- Last verified: 2026-12-19, production build verified at 1440, 768, 390 and 375 widths; Agent identity, typography, menu-page headers, compliance, billing and the Web-only login/registration entry checked in the real browser.
 
 ## Change Policy
 

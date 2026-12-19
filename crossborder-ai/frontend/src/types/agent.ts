@@ -92,11 +92,18 @@ export interface SelectionReport {
 export interface AgentStepLink {
   label: string
   href: string
+  variant?: 'primary' | 'secondary' | string
+}
+
+export interface AgentStepPresentation {
+  kind: string
+  headline?: string
 }
 
 export interface AgentStep {
   action: string
   status: 'running' | 'success' | 'failed' | 'partial' | 'needs_input'
+  presentation?: AgentStepPresentation
   duration_ms?: number
   summary?: string
   error?: string

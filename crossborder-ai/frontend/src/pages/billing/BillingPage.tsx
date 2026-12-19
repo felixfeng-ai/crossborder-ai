@@ -21,6 +21,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
+import { PageHeader } from '@/components/layout/PageHeader'
 import apiClient from '@/api/client'
 import { creditBreakdownLabel, formatCreditTotal } from '@/lib/billing/balance'
 import { planAccessState } from '@/lib/billing/plans'
@@ -361,20 +362,19 @@ export default function BillingPage() {
       animate={{ opacity: 1, y: 0 }}
       className="mx-auto max-w-[1120px] space-y-6"
     >
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-[26px] font-semibold leading-tight">账单与套餐</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            选择计划、查看积分消耗，并确认每一笔升级
-          </p>
-        </div>
-        {campaignActive && (
-          <span className="inline-flex items-center gap-2 border border-[color:var(--factory-accent)]/35 px-3 py-2 text-xs text-[color:var(--factory-accent)]">
-            <Sparkles className="h-3.5 w-3.5" />
-            {campaign && formatCampaignRange(campaign.starts_at, campaign.ends_at)}
-          </span>
-        )}
-      </div>
+      <PageHeader
+        title="账单与套餐"
+        description="选择计划、查看积分消耗，并确认每一笔升级。"
+        actions={
+          campaignActive ? (
+            <span className="inline-flex items-center gap-2 border border-[color:var(--factory-accent)]/35 px-3 py-2 text-xs text-[color:var(--factory-accent)]">
+              <Sparkles className="h-3.5 w-3.5" />
+              {campaign &&
+                formatCampaignRange(campaign.starts_at, campaign.ends_at)}
+            </span>
+          ) : null
+        }
+      />
 
       <section className="grid grid-cols-2 overflow-hidden rounded-lg border border-border bg-[var(--factory-surface)] xl:grid-cols-4" aria-label="当前账户状态">
         {[

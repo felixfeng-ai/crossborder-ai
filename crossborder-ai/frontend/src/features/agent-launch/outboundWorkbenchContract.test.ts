@@ -119,23 +119,28 @@ describe('AI 出海工作台主链路契约', () => {
 
   it('验证工作台把 AI 入口移入流程区，全端避免悬浮遮挡', () => {
     const sidecar = readSource('src/components/agent/AgentSidecar.tsx')
+    const visibility = readSource(
+      'src/lib/agent/launcherVisibility.ts',
+    )
     const page = readSource(
       'src/pages/validation/MarketValidationPage.tsx',
     )
 
-    expect(sidecar).toContain("const validationPage = location.pathname.startsWith('/app/validation')")
-    expect(sidecar).toContain("const videoWorkspace = location.pathname.startsWith('/app/videos')")
-    expect(sidecar).toContain("const advertisingPage = location.pathname.startsWith('/app/advertising')")
-    expect(sidecar).toContain('validationPage ||')
-    expect(sidecar).toContain('videoWorkspace ||')
-    expect(sidecar).toContain('advertisingPage')
+    expect(sidecar).toContain(
+      'shouldHideAgentLauncher(location.pathname)',
+    )
+    expect(sidecar).toContain('{!hideLauncher && (')
+    expect(sidecar).not.toContain('if (hiddenOnFullPage) return null')
+    expect(visibility).toContain("'/app/validation'")
+    expect(visibility).toContain("'/app/videos'")
+    expect(visibility).toContain("'/app/advertising'")
     expect(sidecar).not.toContain('compactOnMobile')
     expect(page).toContain('onOpenAgent')
-    expect(page).toContain('问 AI')
+    expect(page).toContain('<AssistantMark')
     expect(page).not.toContain('min-h-11 lg:hidden')
     const videoPage = readSource('src/pages/videos/VideoWorkspacePage.tsx')
     expect(videoPage).toContain('openAgentSidecar')
-    expect(videoPage).toContain('问 AI')
+    expect(videoPage).toContain('<AssistantMark')
   })
 
   it('客户页面预览使用统一英文层级和更宽的内边距', () => {

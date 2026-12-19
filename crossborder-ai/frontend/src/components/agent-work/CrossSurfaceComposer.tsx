@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUp,
   AudioLines,
-  Bot,
   Camera,
   CheckCircle2,
   CircleAlert,
@@ -17,6 +16,7 @@ import { useNavigate } from 'react-router-dom'
 
 import apiClient from '@/api/client'
 import { Button } from '@/components/ui/button'
+import { AssistantMark } from '@/components/brand/AssistantMark'
 import {
   buildAgentTurnPayload,
   canSubmitAgentDraft,
@@ -277,8 +277,8 @@ export function CrossSurfaceComposer({
     >
       <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
-          <span className="flex h-8 w-8 items-center justify-center rounded-full border border-border bg-background text-[var(--factory-accent)]">
-            <Bot className="h-4 w-4" />
+          <span className="flex h-8 w-8 items-center justify-center">
+            <AssistantMark className="h-7 w-7" />
           </span>
           <span>
             <span className="block text-sm font-medium">交给小 Veya</span>

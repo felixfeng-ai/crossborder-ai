@@ -2,7 +2,6 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
-  Bot,
   CalendarDays,
   CheckCircle2,
   Clock3,
@@ -16,6 +15,7 @@ import { useNavigate } from 'react-router-dom'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CrossSurfaceComposer } from '@/components/agent-work/CrossSurfaceComposer'
+import { AssistantMark } from '@/components/brand/AssistantMark'
 import { useWorkspaceContextStore } from '@/features/workspace-context/workspace-context-store'
 import {
   useDailyPlanQuery,
@@ -285,7 +285,7 @@ export default function TodayPage() {
             variant="outline"
             onClick={() => navigate('/app/agent')}
           >
-            <Bot className="mr-2 h-4 w-4" />
+            <AssistantMark className="mr-2 h-4 w-4" />
             完整对话
           </Button>
         </div>

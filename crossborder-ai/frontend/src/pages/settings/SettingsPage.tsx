@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
-  Settings,
   CheckCircle2,
   Palette,
   X,
@@ -18,8 +17,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { AccountSecurityPanel } from '@/components/settings/AccountSecurityPanel'
 import apiClient from '@/api/client'
+import { cn } from '@/utils/cn'
+import {
+  BRAND_TONE_OPTIONS,
+  brandToneLabel,
+} from '@/features/settings/brandTone'
 import {
   AUTOMATION_FIELD_BY_TASK,
   automationStatusLabel,
@@ -46,13 +51,11 @@ export default function SettingsPage() {
   })
 
   return (
-    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-          <Settings className="h-6 w-6 text-primary" />
-          系统设置
-        </h1>
-      </div>
+    <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl space-y-6">
+      <PageHeader
+        title="系统设置"
+        description="管理品牌表达、自动化、平台授权与账号安全。"
+      />
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList>
@@ -442,12 +445,47 @@ function PersonaForm() {
         </div>
         <div className="space-y-2">
           <Label>默认语气</Label>
-          <div className="flex flex-wrap gap-2">
-            {['professional','casual','luxury','friendly','persuasive','humorous','custom'].map(t => (
-              <Badge key={t} variant={tone === t ? 'default' : 'outline'} className="cursor-pointer" onClick={() => setTone(t)}>{t}</Badge>
-            ))}
+          <div
+            role="radiogroup"
+            aria-label="默认语气"
+            className="grid gap-2 sm:grid-cols-2"
+          >
+            {BRAND_TONE_OPTIONS.map((option) => {
+              const selected = tone === option.value
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setTone(option.value)}
+                  className={cn(
+                    'min-h-11 rounded-md border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    selected
+                      ? 'border-[var(--factory-accent)] bg-[color:color-mix(in_srgb,var(--factory-accent)_9%,var(--factory-panel))]'
+                      : 'border-border bg-background hover:border-[var(--factory-line-strong)] hover:bg-[var(--factory-raised)]',
+                  )}
+                >
+                  <span className="block text-sm font-medium text-foreground">
+                    {option.label}
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
+                    {option.description}
+                  </span>
+                </button>
+              )
+            })}
           </div>
-          {tone === 'custom' && <Input value={toneCustom} onChange={e => setToneCustom(e.target.value)} placeholder="自定义语气描述" className="mt-2" />}
+          <p className="text-xs text-muted-foreground">
+            当前使用：{brandToneLabel(tone)}
+          </p>
+          {tone === 'custom' && (
+            <Input
+              value={toneCustom}
+              onChange={(e) => setToneCustom(e.target.value)}
+              placeholder="例如：像一位懂材质的设计师，克制但亲切"
+            />
+          )}
         </div>
         <div className="space-y-2">
           <Label>违禁词（AI 生成时会自动避免使用）</Label>

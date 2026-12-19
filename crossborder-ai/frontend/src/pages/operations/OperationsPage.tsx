@@ -19,6 +19,7 @@ import {
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -283,17 +284,11 @@ export default function OperationsPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title flex items-center gap-2">
-            <Activity className="h-6 w-6 text-primary" />
-            运营监控与补货
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            按 SKU 跟踪毛利、库存覆盖、补货点和异常预警。系统每天 02:45 自动扫描。
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <PageHeader
+        title="运营监控与补货"
+        description="按 SKU 跟踪毛利、库存覆盖、补货点和异常预警。系统每天 02:45 自动扫描。"
+        actions={
+          <div className="flex flex-wrap gap-2">
           <select
             value={syncChannelId}
             onChange={(event) => setSyncChannelId(event.target.value)}
@@ -343,8 +338,9 @@ export default function OperationsPage() {
             )}
             {scanMutation.isPending ? '扫描中...' : '运行扫描'}
           </Button>
-        </div>
-      </div>
+          </div>
+        }
+      />
 
       {actionError && (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">

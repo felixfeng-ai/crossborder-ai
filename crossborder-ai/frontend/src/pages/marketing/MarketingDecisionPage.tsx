@@ -19,6 +19,8 @@ import { useNavigate } from 'react-router-dom'
 import apiClient from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { AssistantMark } from '@/components/brand/AssistantMark'
 import { MarketingProfitControls } from '@/components/marketing/MarketingProfitControls'
 import {
   dataHealthLabel,
@@ -31,9 +33,14 @@ import {
   formatProfitMetric,
   profitQualityLabel,
 } from '@/lib/marketing/profit'
+import {
+  decisionFocusCopy,
+  profitAssumptionCopy,
+} from '@/lib/marketing/decisionCopy'
 import { validationDecisionLabel } from '@/lib/validation/validationWorkspace'
 import { toErrorMessage } from '@/utils/errorMessage'
 import { cn } from '@/utils/cn'
+import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
 
 
 interface MarketingTotals {
@@ -214,6 +221,7 @@ function healthIcon(status: string) {
 export default function MarketingDecisionPage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
+  const openAgentSidecar = useAgentSidecarStore((state) => state.open)
   const [actionError, setActionError] = useState('')
   const [actionMessage, setActionMessage] = useState('')
   const [profitRange, setProfitRange] = useState(defaultProfitDateRange)
@@ -362,25 +370,49 @@ export default function MarketingDecisionPage() {
   const HealthIcon = healthIcon(overview?.data_health.status || 'empty')
   const settings = settingsQuery.data
   const profit = profitQuery.data
+  const focusCopy = decisionFocusCopy({
+    pendingCount:
+      overview?.pending_decision_count ?? pendingDecisions.length,
+    dataHealth: overview?.data_health.status || 'empty',
+  })
+  const FocusIcon =
+    focusCopy.tone === 'attention'
+      ? AlertTriangle
+      : focusCopy.tone === 'quiet'
+        ? CircleAlert
+        : CheckCircle2
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title">营销决策</h1>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            汇总跨活动投放结果，先处理需要决定的经营问题，再进入创意或预算执行。
-          </p>
-        </div>
-        <Button
-          className="min-h-11"
-          onClick={() => refreshMutation.mutate()}
-          disabled={refreshMutation.isPending}
-        >
-          <RefreshCw className={cn('mr-2 h-4 w-4', refreshMutation.isPending && 'animate-spin')} />
-          {refreshMutation.isPending ? '正在刷新' : '刷新数据'}
-        </Button>
-      </header>
+      <PageHeader
+        title="营销决策"
+        description="汇总跨活动投放结果，先处理需要决定的经营问题，再进入创意或预算执行。"
+        actions={
+          <>
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={openAgentSidecar}
+            >
+              <AssistantMark className="mr-2 h-4 w-4" />
+              问小 Veya
+            </Button>
+            <Button
+              className="min-h-11"
+              onClick={() => refreshMutation.mutate()}
+              disabled={refreshMutation.isPending}
+            >
+              <RefreshCw
+                className={cn(
+                  'mr-2 h-4 w-4',
+                  refreshMutation.isPending && 'animate-spin',
+                )}
+              />
+              {refreshMutation.isPending ? '正在刷新' : '刷新数据'}
+            </Button>
+          </>
+        }
+      />
 
       {actionError && (
         <div className="border border-[color:rgba(217,139,112,0.35)] bg-[rgba(217,139,112,0.08)] px-3 py-2 text-sm text-[color:var(--factory-coral)]">
@@ -393,6 +425,39 @@ export default function MarketingDecisionPage() {
           {actionMessage}
         </div>
       )}
+
+      <section
+        data-marketing-decision-focus
+        className={cn(
+          'flex items-start gap-3 border px-4 py-3.5',
+          focusCopy.tone === 'attention' &&
+            'border-[color:color-mix(in_srgb,var(--factory-accent)_35%,var(--factory-line))] bg-[color:color-mix(in_srgb,var(--factory-accent)_7%,var(--factory-panel))]',
+          focusCopy.tone === 'quiet' &&
+            'border-border bg-[var(--factory-panel)]',
+          focusCopy.tone === 'clear' &&
+            'border-[color:color-mix(in_srgb,var(--factory-mint)_32%,var(--factory-line))] bg-[color:color-mix(in_srgb,var(--factory-mint)_6%,var(--factory-panel))]',
+        )}
+      >
+        <FocusIcon
+          className={cn(
+            'mt-0.5 h-4 w-4 shrink-0',
+            focusCopy.tone === 'attention' &&
+              'text-[var(--factory-accent)]',
+            focusCopy.tone === 'quiet' &&
+              'text-muted-foreground',
+            focusCopy.tone === 'clear' &&
+              'text-[var(--factory-mint)]',
+          )}
+        />
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-foreground">
+            {focusCopy.title}
+          </h2>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            {focusCopy.description}
+          </p>
+        </div>
+      </section>
 
        <section className="border border-border bg-[var(--factory-panel)]">
          <div className="flex min-h-[56px] flex-wrap items-center justify-between gap-3 border-b border-border px-4">
@@ -550,8 +615,11 @@ export default function MarketingDecisionPage() {
                    </span>
                  </div>
                  <p className="border-t border-border pt-3 leading-5 text-muted-foreground">
-                   {profit?.data_quality.warnings[0] ||
-                     `公式 ${profit?.formula_version || 'profit-v1'}，金额按 ${profit?.base_currency || 'USD'} 审计。`}
+                    {profitAssumptionCopy(
+                      profit?.base_currency || 'USD',
+                      profit?.formula_version,
+                      profit?.data_quality.warnings[0],
+                    )}
                  </p>
                </div>
              </div>

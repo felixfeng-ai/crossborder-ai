@@ -1,5 +1,7 @@
 """版本公告解析与通知分发测试。"""
 
+from datetime import date
+
 import pytest
 from sqlalchemy import select
 
@@ -69,7 +71,7 @@ def test_user_release_manifest_only_contains_user_facing_groups():
     release = load_latest_release()
 
     assert release is not None
-    assert release["version"] == "v1.4.23"
+    assert release["version"] == "v1.4.26"
     assert {section["title"] for section in release["sections"]} <= {
         "新增",
         "改进",
@@ -79,6 +81,79 @@ def test_user_release_manifest_only_contains_user_facing_groups():
     assert "worker" not in text
     assert "接口" not in text
     assert "变更报告" not in text
+
+
+@pytest.mark.asyncio
+async def test_release_notifications_backfill_same_day_batch_once(
+    db_session,
+    monkeypatch,
+):
+    owner = User(
+        email="release-batch@example.com",
+        username="release-batch",
+        password_hash="not-used",
+    )
+    db_session.add(owner)
+    await db_session.commit()
+    workspace = await ensure_personal_workspace(db_session, owner)
+    await db_session.commit()
+    manifest = [
+        {
+            "version": "v1.4.26",
+            "released_at": "2026-12-19",
+            "title": "工作台首屏更快",
+            "summary": "同一天晚间发布的性能版本。",
+            "sections": [],
+        },
+        {
+            "version": "v1.4.25",
+            "released_at": "2026-12-19",
+            "title": "合规直接输入",
+            "summary": "同一天下午发布的合规版本。",
+            "sections": [],
+        },
+        {
+            "version": "v1.4.23",
+            "released_at": "2026-12-18",
+            "title": "历史版本",
+            "summary": "更早的版本不应再次通知。",
+            "sections": [],
+        },
+    ]
+    monkeypatch.setattr(
+        "app.services.release_notes.load_releases",
+        lambda: manifest,
+    )
+
+    first = await sync_release_notifications(
+        db_session,
+        today=date(2026, 12, 19),
+    )
+    await db_session.commit()
+    second = await sync_release_notifications(
+        db_session,
+        today=date(2026, 12, 19),
+    )
+    await db_session.commit()
+
+    rows = (
+        await db_session.execute(
+            select(NotificationOutbox)
+            .where(
+                NotificationOutbox.workspace_id == workspace.id,
+                NotificationOutbox.notification_type == "product_release",
+            )
+            .order_by(NotificationOutbox.created_at.asc())
+        )
+    ).scalars().all()
+    assert first["version"] == "v1.4.26"
+    assert first["created"] == 2
+    assert second["created"] == 0
+    assert second["skipped"] == 2
+    assert {row.dedupe_key for row in rows} == {
+        "product-release:v1.4.25",
+        "product-release:v1.4.26",
+    }
 
 
 @pytest.mark.asyncio

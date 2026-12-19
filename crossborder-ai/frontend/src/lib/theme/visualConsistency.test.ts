@@ -108,6 +108,18 @@ describe('工作台视觉一致性契约', () => {
     )
   })
 
+  it('视频工作台模式切换使用无滚动条的三项分段控件', () => {
+    const source = readSource('src/pages/videos/VideoWorkspacePage.tsx')
+
+    expect(source).toContain(
+      'grid h-auto w-full grid-cols-3 items-stretch gap-1 overflow-visible',
+    )
+    expect(source).not.toContain('overflow-x-auto')
+    expect(source).toContain(
+      'data-[state=active]:bg-[color-mix(in_srgb,var(--factory-ink)_9%,var(--factory-panel))]',
+    )
+  })
+
   it('AI 决策助手空态使用专属开场而不是普通聊天气泡', () => {
     const agentPage = readSource('src/pages/agent/AgentPage.tsx')
     const workspace = readSource('src/lib/agent/workspace.ts')

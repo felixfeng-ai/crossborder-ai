@@ -2,6 +2,41 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.9.7 - 2026-12-19
+
+### 交付主题
+
+修复视频工作台“营销成片 / 专业分镜 / 商品图生视频”模式切换栏出现滚动条、选中背景不清晰的问题。
+
+### 业务变化
+
+- 视频工作台的三项模式切换改为自适应分段控件，桌面端保持紧凑宽度，移动端三等分铺满可用宽度。
+- 移除横向滚动容器，切换栏不再出现横向或纵向滚动条。
+- 选中项使用随主题变化的抬升背景和正文色，与未选中的弱化文字形成清晰层级。
+- 三个模式都保留 44px 最小触控高度，在 320px、390px 与桌面宽度下均不产生溢出。
+
+### 技术与数据
+
+- `TabsList` 改为 `grid-cols-3 + h-auto + overflow-visible`，消除 36px 固定容器被 44px 子按钮撑出滚动区域的问题。
+- 选中态背景改用 `color-mix` 混合 `--factory-ink` 与 `--factory-panel`，同步适配石墨、纯白和海港青主题。
+- 新增视觉一致性契约测试，防止视频工作台切回横向滚动容器或页面底色选中态。
+- 无后端、数据库迁移或接口变更。
+
+### 验证
+
+- `npm test -- --run src/lib/theme/visualConsistency.test.ts`：`8 passed`。
+- Web 全量：`97 files / 353 tests passed`。
+- Web TypeScript 类型检查、Vite 生产构建与首屏资源门禁通过；工作台初始资源保持 `201 KB gzip`。
+- 真实浏览器 1440px、390px 与 320px：`scrollWidth = clientWidth`、`scrollHeight = clientHeight`，无切换栏滚动区域。
+- 石墨与纯白主题选中背景、文字对比和圆角均正确，页面控制台错误数为 `0`。
+- 验收截图保存在 `design-previews/2026-12-19-video-tabs-fix/`。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 本轮仅修改 Web 视频工作台切换栏视觉与前端回归测试，不涉及后端、数据库或 Nginx 配置。
+- 生产发布由 GitHub Actions 的 `Deploy to Production` 工作流完成。
+
 ## v1.9.6 - 2026-12-19
 
 ### 交付主题

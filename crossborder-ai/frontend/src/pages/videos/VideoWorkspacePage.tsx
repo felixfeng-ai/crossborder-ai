@@ -60,12 +60,12 @@ export default function VideoWorkspacePage() {
       />
 
       <Tabs value={tab} onValueChange={switchTab}>
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+        <TabsList className="grid h-auto w-full grid-cols-3 items-stretch gap-1 overflow-visible rounded-lg p-1 sm:inline-grid sm:w-auto">
           {VIDEO_WORKSPACE_TABS.map((item) => (
             <TabsTrigger
               key={item.id}
               value={item.id}
-              className="min-h-11 min-w-28"
+              className="min-h-11 min-w-0 rounded-md px-2 text-[13px] text-[var(--factory-muted)] transition-colors hover:text-foreground data-[state=active]:bg-[color-mix(in_srgb,var(--factory-ink)_9%,var(--factory-panel))] data-[state=active]:text-foreground sm:min-w-28 sm:px-3 sm:text-sm"
             >
               {item.label}
             </TabsTrigger>

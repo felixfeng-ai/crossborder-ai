@@ -12,6 +12,7 @@ describe('tutorial content', () => {
       'product',
       'assistant',
       'listing',
+      'compliance',
       'media',
       'publish',
       'account',
@@ -46,5 +47,22 @@ describe('tutorial content', () => {
     expect(text).toContain('同一账号')
     expect(text).toContain('语音或拍照')
     expect(text).toContain('当天待办')
+  })
+
+  it('explains direct content compliance checks and manual review boundaries', () => {
+    const compliance = TUTORIAL_STEPS.find(
+      (step) => step.id === 'compliance',
+    )
+    const text = [
+      compliance?.summary,
+      ...(compliance?.outcomes ?? []),
+      ...(compliance?.actions ?? []).map((action) => action.label),
+    ].join(' ')
+
+    expect(text).toContain('直接粘贴')
+    expect(text).toContain('人工复核')
+    expect(compliance?.actions).toContainEqual(
+      expect.objectContaining({ path: '/app/compliance' }),
+    )
   })
 })

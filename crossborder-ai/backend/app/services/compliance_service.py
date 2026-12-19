@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -35,6 +36,7 @@ from app.services.ai.persona_kit import build_persona_kit, fetch_persona
 from app.services.ip_risk import (
     load_ip_configs,
     screen_product_text,
+    screen_ip_text,
 )
 from app.services.listing_service import (
     get_current_compliance_report,
@@ -53,6 +55,17 @@ from app.services.workspace_scope import workspace_access_filter
 logger = logging.getLogger("veyaship")
 COMPLIANCE_RULESET = "compliance-v1.1"
 RECHECK_INTERVAL = timedelta(days=7)
+MANUAL_TEXT_MAX_LENGTH = 20000
+MANUAL_PLATFORM_ALIASES = {
+    "amazon": "amazon",
+    "tiktok": "tiktok",
+    "tiktok_shop": "tiktok",
+    "shopify": "shopify",
+    "shop": "shopify",
+    "general": "general",
+    "generic": "general",
+    "": "general",
+}
 
 
 class ComplianceTargetNotFound(Exception):
@@ -116,6 +129,63 @@ def _normalized_platform(platform: str | None) -> str:
         "shop": "shopify",
         "google_ads": "youtube",
     }.get(value, value or "unknown")
+
+
+def _normalized_manual_platform(platform: str | None) -> str:
+    """把直接输入平台收敛到政策语料支持的稳定标识。"""
+
+    value = (platform or "general").strip().lower()
+    return MANUAL_PLATFORM_ALIASES.get(value, "general")
+
+
+def _normalize_manual_content(content: str | None) -> str:
+    """统一手动输入的换行与首尾空白，空内容拒绝落库。"""
+
+    normalized = str(content or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not normalized:
+        raise ValueError("请输入要检查的内容")
+    if len(normalized) > MANUAL_TEXT_MAX_LENGTH:
+        raise ValueError(f"检查内容不能超过 {MANUAL_TEXT_MAX_LENGTH} 个字符")
+    return normalized
+
+
+def _manual_subject_id(
+    *,
+    workspace_id: UUID,
+    platform: str,
+    content: str,
+) -> UUID:
+    """为相同工作区、平台和内容的直接输入生成稳定主体标识。"""
+
+    return uuid.uuid5(
+        uuid.NAMESPACE_URL,
+        f"veyaship:manual_text:{workspace_id}:{platform}:{content}",
+    )
+
+
+def _manual_text_preview(content: str) -> str:
+    """提取单行报告标题，不把长文复制到报告列表。"""
+
+    compact = " ".join(content.split())
+    if len(compact) <= 48:
+        return compact or "未命名内容"
+    return f"{compact[:48]}…"
+
+
+def manual_input_from_report(report: ComplianceReport) -> tuple[str, str]:
+    """从已保存证据恢复直接输入原文；仅服务复检内部使用。"""
+
+    evidence = _json_value(report.evidence_json, {})
+    try:
+        content = _normalize_manual_content(
+            str(evidence.get("manual_content") or "")
+        )
+    except ValueError as exc:
+        raise ComplianceTargetNotFound("原始输入内容已缺失，请重新提交检查") from exc
+    platform = _normalized_manual_platform(
+        str(evidence.get("manual_platform") or "general")
+    )
+    return content, platform
 
 
 async def _policy_snapshot(
@@ -232,6 +302,30 @@ def _finding_from_listing_violation(
     }
 
 
+def _finding_from_manual_violation(
+    term: str,
+    replacements: dict[str, str],
+) -> dict[str, Any]:
+    """把直接输入内容的禁用表达转换为统一发现项。"""
+
+    replacement = replacements.get(term)
+    return {
+        "code": "MANUAL_TEXT_PROHIBITED_TERM",
+        "category": "manual_content",
+        "severity": "high",
+        "title": "输入内容命中禁用表达",
+        "detail": f"当前内容包含「{term}」，可能触发广告法或平台合规拦截。",
+        "remediation": (
+            f"可替换为「{replacement}」，或改写后重新检查。"
+            if replacement
+            else "请改写命中表达后重新检查。"
+        ),
+        "source": "manual_text",
+        "source_ref_id": None,
+        "evidence": {"term": term, "suggested_replacement": replacement},
+    }
+
+
 def _findings_from_ip_risks(risks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """把 IP 风险项转换为统一发现项，保留原始证据。"""
 
@@ -256,6 +350,46 @@ def _findings_from_ip_risks(risks: list[dict[str, Any]]) -> list[dict[str, Any]]
             }
         )
     return findings
+
+
+def _dedupe_overlapping_ip_findings(
+    findings: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """合并同一文本区间内互相包含的绝对化表述发现。"""
+
+    spans: dict[str, list[tuple[int, int, dict[str, Any]]]] = {}
+    for item in findings:
+        if item.get("code") != "ABSOLUTE_OR_FALSE_CLAIM":
+            continue
+        evidence = (item.get("evidence") or {}).get("evidence") or {}
+        start = evidence.get("start")
+        end = evidence.get("end")
+        if not isinstance(start, int) or not isinstance(end, int) or end <= start:
+            continue
+        field = str(evidence.get("field") or "")
+        spans.setdefault(field, []).append((start, end, item))
+
+    kept_ids: set[int] = set()
+    for field_spans in spans.values():
+        kept_ranges: list[tuple[int, int]] = []
+        for start, end, item in sorted(
+            field_spans,
+            key=lambda entry: (entry[0], -(entry[1] - entry[0])),
+        ):
+            contained = any(
+                start >= kept_start and end <= kept_end
+                for kept_start, kept_end in kept_ranges
+            )
+            if contained:
+                continue
+            kept_ranges.append((start, end))
+            kept_ids.add(id(item))
+
+    return [
+        item
+        for item in findings
+        if item.get("code") != "ABSOLUTE_OR_FALSE_CLAIM" or id(item) in kept_ids
+    ]
 
 
 def _decide_status(
@@ -355,6 +489,14 @@ def serialize_compliance_report(
     now = datetime.now(timezone.utc)
     due_at = _utc(report.recheck_due_at)
     is_stale = (not report.is_current) or (due_at is not None and due_at <= now)
+    evidence = _json_value(report.evidence_json, {})
+    if report.subject_type == "manual_text":
+        # 原文只用于内部复检，不为列表和详情响应复制完整用户输入。
+        evidence = {
+            key: value
+            for key, value in evidence.items()
+            if key != "manual_content"
+        }
     data: dict[str, Any] = {
         "id": str(report.id),
         "subject_type": report.subject_type,
@@ -368,7 +510,7 @@ def serialize_compliance_report(
         "policy_manifest_version": report.policy_manifest_version,
         "policy_sources": _json_value(report.policy_sources_json, []),
         "coverage": _json_value(report.coverage_json, {}),
-        "evidence": _json_value(report.evidence_json, {}),
+        "evidence": evidence,
         "summary": _json_value(report.summary_json, {}),
         "finding_count": report.finding_count,
         "blocking_count": report.blocking_count,
@@ -939,17 +1081,187 @@ async def _build_marketing_copy_report(
     }
 
 
+async def _build_manual_text_report(
+    db: AsyncSession,
+    *,
+    subject_id: UUID | None,
+    content: str | None,
+    platform: str | None,
+    context: WorkspaceContext,
+    current_user: User,
+) -> dict[str, Any]:
+    """检查商家直接粘贴的内容，并保留可复检但默认不回传的原文证据。"""
+
+    normalized_content = _normalize_manual_content(content)
+    normalized_platform = _normalized_manual_platform(platform)
+    stable_subject_id = subject_id or _manual_subject_id(
+        workspace_id=context.workspace.id,
+        platform=normalized_platform,
+        content=normalized_content,
+    )
+    policy_version, policy_sources, policy_count = await _policy_snapshot(
+        db, normalized_platform
+    )
+    banned_words = await _banned_words(
+        db,
+        user_id=current_user.id,
+        workspace_id=context.workspace.id,
+        explicit=context.explicit,
+    )
+    brand_config, cert_config, category_config, ip_version = load_ip_configs()
+    ruleset_version = (
+        f"{COMPLIANCE_RULESET}|manual_text|ip-{ip_version}|"
+        f"policy-{policy_version or 'none'}"
+    )
+    input_hash = _hash_payload(
+        {
+            "subject_type": "manual_text",
+            "subject_id": str(stable_subject_id),
+            "platform": normalized_platform,
+            "content": normalized_content,
+            "banned_words": banned_words,
+            "ruleset_version": ruleset_version,
+        }
+    )
+    existing = await _current_report(
+        db,
+        workspace_id=context.workspace.id,
+        subject_type="manual_text",
+        subject_id=stable_subject_id,
+    )
+    if existing is not None and existing.input_hash == input_hash:
+        now = datetime.now(timezone.utc)
+        existing.checked_at = now
+        existing.recheck_due_at = now + RECHECK_INTERVAL
+        await db.flush()
+        await db.refresh(existing)
+        return {
+            "report": await serialize_workspace_report(db, existing),
+            "reused": True,
+        }
+
+    subject_version = 1
+    if existing is not None:
+        existing.is_current = False
+        subject_version = max(1, existing.subject_version or 1) + 1
+        await db.flush()
+
+    ip_result = screen_ip_text(
+        {"content": normalized_content},
+        declarations=[],
+        platform=normalized_platform,
+        category_code=None,
+        brand_config=brand_config,
+        certification_config=cert_config,
+        category_config=category_config,
+    )
+    violations = _dedupe_overlapping_terms(
+        evaluate_marketing_copy_compliance(
+            headline="",
+            body=normalized_content,
+            cta="",
+            hashtags=[],
+            keywords=[],
+            banned_words=banned_words,
+        )
+    )
+    replacements = {
+        str(item.get("word") or ""): str(item.get("replacement") or "")
+        for item in suggest_replacements(violations)
+        if item.get("replacement")
+    }
+    findings = [
+        _finding_from_manual_violation(term, replacements)
+        for term in violations
+    ]
+    findings.extend(
+        _dedupe_overlapping_ip_findings(
+            _findings_from_ip_risks(ip_result.get("risks") or [])
+        )
+    )
+    status, risk_level, blocking_count = _decide_status(
+        findings,
+        source_blocked=bool(violations),
+    )
+    summary = dict(Counter(item["severity"] for item in findings))
+    summary["sources"] = ["manual_text", "ip_risk", "policy_sources"]
+    coverage = {
+        "manual_text": "checked",
+        "ip_text": "checked",
+        "ip_image": "not_checked",
+        "policy_reference": "matched" if policy_count else "not_found",
+    }
+    evidence = {
+        "manual_platform": normalized_platform,
+        "manual_content": normalized_content,
+        "manual_char_count": len(normalized_content),
+        "ip_risk_version": ip_version,
+    }
+    now = datetime.now(timezone.utc)
+    report = ComplianceReport(
+        workspace_id=context.workspace.id,
+        created_by_user_id=current_user.id,
+        subject_type="manual_text",
+        subject_id=stable_subject_id,
+        subject_version=subject_version,
+        product_id=None,
+        title=f"直接输入 · {_manual_text_preview(normalized_content)}",
+        status=status,
+        risk_level=risk_level,
+        ruleset_version=ruleset_version,
+        policy_manifest_version=policy_version,
+        policy_sources_json=_json_text(policy_sources),
+        coverage_json=_json_text(coverage),
+        evidence_json=_json_text(evidence),
+        summary_json=_json_text(summary),
+        input_hash=input_hash,
+        finding_count=len(findings),
+        blocking_count=blocking_count,
+        manual_review_status="pending" if status == "needs_review" else "not_required",
+        is_current=True,
+        checked_at=now,
+        recheck_due_at=now + RECHECK_INTERVAL,
+    )
+    db.add(report)
+    await db.flush()
+    rows: list[ComplianceFinding] = []
+    for item in findings:
+        row = ComplianceFinding(
+            report_id=report.id,
+            code=item["code"],
+            category=item["category"],
+            severity=item["severity"],
+            title=item["title"],
+            detail=item["detail"],
+            remediation=item["remediation"],
+            source=item["source"],
+            source_ref_id=item.get("source_ref_id"),
+            evidence_json=_json_text(item.get("evidence") or {}),
+        )
+        db.add(row)
+        rows.append(row)
+    await db.flush()
+    return {
+        "report": serialize_compliance_report(report, findings=rows, reviews=[]),
+        "reused": False,
+    }
+
+
 async def build_compliance_report(
     db: AsyncSession,
     *,
     subject_type: str,
-    subject_id: UUID,
+    subject_id: UUID | None,
+    content: str | None = None,
+    platform: str | None = None,
     context: WorkspaceContext,
     current_user: User,
 ) -> dict[str, Any]:
     """按对象类型生成或复用当前工作区统一合规报告。"""
 
     if subject_type == "listing":
+        if subject_id is None:
+            raise ComplianceTargetNotFound("请选择要检查的 Listing")
         return await _build_listing_report(
             db,
             subject_id=subject_id,
@@ -957,9 +1269,20 @@ async def build_compliance_report(
             current_user=current_user,
         )
     if subject_type == "marketing_copy":
+        if subject_id is None:
+            raise ComplianceTargetNotFound("请选择要检查的营销文案")
         return await _build_marketing_copy_report(
             db,
             subject_id=subject_id,
+            context=context,
+            current_user=current_user,
+        )
+    if subject_type == "manual_text":
+        return await _build_manual_text_report(
+            db,
+            subject_id=subject_id,
+            content=content,
+            platform=platform,
             context=context,
             current_user=current_user,
         )
@@ -1075,12 +1398,18 @@ async def recheck_due_compliance_reports(
             explicit=True,
         )
         try:
+            content = None
+            platform = None
+            if report.subject_type == "manual_text":
+                content, platform = manual_input_from_report(report)
             # 单份报告使用保存点，失败只回滚该快照，不拖垮同批其他报告。
             async with db.begin_nested():
                 await build_compliance_report(
                     db,
                     subject_type=report.subject_type,
                     subject_id=report.subject_id,
+                    content=content,
+                    platform=platform,
                     context=context,
                     current_user=actor,
                 )

@@ -10,6 +10,7 @@ import {
   ListChecks,
   Package,
   Rocket,
+  ShieldCheck,
   Smartphone,
   Store,
 } from 'lucide-react'
@@ -30,6 +31,7 @@ const STEP_ICONS: Record<TutorialStepId, ComponentType<{ className?: string }>> 
   product: Package,
   assistant: AssistantMark,
   listing: ListChecks,
+  compliance: ShieldCheck,
   media: Images,
   publish: Store,
   account: CircleDollarSign,
@@ -48,11 +50,11 @@ export default function TutorialPage() {
       <header className="border-b border-border pb-8">
         <div className="flex items-center gap-2 text-xs font-medium text-[var(--factory-accent)]">
           <BookOpenText className="h-4 w-4" />
-          Web + App / 6 steps
+          Web + App / {TUTORIAL_STEPS.length} steps
         </div>
         <h1 className="page-title mt-3">VeyaShip 使用教程</h1>
         <p className="mt-3 max-w-3xl text-sm leading-7 text-muted-foreground">
-          从商品事实开始，依次完成 AI 判断、Listing 与合规、图片视频、素材沉淀和渠道发布。
+          从商品事实开始，依次完成 AI 判断、Listing、直接内容合规校验、图片视频、素材沉淀和渠道发布。
           复杂配置在 Web 完成，离开电脑后由 App 接住今日计划、语音指令和未完成任务。
         </p>
         <div className="mt-6 flex flex-wrap gap-2">

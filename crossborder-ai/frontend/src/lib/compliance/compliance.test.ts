@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   canReviewComplianceReport,
+  complianceSubjectLabel,
   complianceStatusLabel,
   coverageLabel,
   findingSeverityLabel,
@@ -11,6 +12,9 @@ describe('合规工作台展示规则', () => {
     expect(complianceStatusLabel('pass')).toBe('已通过')
     expect(complianceStatusLabel('needs_review')).toBe('待复核')
     expect(complianceStatusLabel('blocked')).toBe('已阻断')
+    expect(complianceSubjectLabel('listing')).toBe('Listing')
+    expect(complianceSubjectLabel('marketing_copy')).toBe('营销文案')
+    expect(complianceSubjectLabel('manual_text')).toBe('直接输入')
   })
 
   it('只有待复核且没有硬阻断的报告允许确认', () => {

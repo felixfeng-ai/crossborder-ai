@@ -158,14 +158,16 @@ function SupplierItem({
         />
       </div>
 
-      <Button
-        type="button"
-        size="sm"
-        className="mt-2 h-11 w-full text-xs"
-        onClick={() => onUseSource(item)}
-      >
-        用这个货源算利润
-      </Button>
+      <div className="mt-2 flex justify-end border-t border-border pt-2">
+        <Button
+          type="button"
+          size="sm"
+          className="h-11 w-auto min-w-[148px] px-4 text-xs"
+          onClick={() => onUseSource(item)}
+        >
+          用这个货源算利润
+        </Button>
+      </div>
     </div>
   )
 }

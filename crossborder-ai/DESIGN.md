@@ -92,7 +92,7 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 - Batch import is an action inside 商品库; AI Listing generation is an action inside Listing 中心; upgrade approval is an admin action in the account menu.
 - 出海验证负责定义证据门槛和停止条件，创意生成与投放执行分别下放到营销 Agent 和投放中心。
 - Mobile companion boundary: App 可查看出海验证列表/详情、生成最新结论、查看投放状态、处理待确认动作和紧急暂停，也可离线查看合规结论、风险发现和政策来源；实验编辑、验证页编辑、广告账户配置、人工合规复核与立即复检保留在 Web。
-- 合规工作台以当前报告和风险发现为主角，系统结论与人工复核分开记录；硬阻断不能由人工直接放行，页面上的悬浮入口不得遮挡复检信息。
+- 合规工作台以当前报告和风险发现为主角，支持选择当前 Listing、营销文案或直接粘贴内容发起检查；系统结论与人工复核分开记录，硬阻断不能由人工直接放行，页面上的悬浮入口不得遮挡复检信息。
 - 营销决策以待处理决策为主角，跨活动和渠道展示统一事实、数据健康与证据，不复制单活动效果面板。
 - What is intentionally not navigation: onboarding hints, recent products, billing upgrades and provider configuration stay inside their owning surface.
 - Safe areas and keyboard behaviour: `min-h-[100dvh]`, safe-area insets, visible focus rings and keyboard reachable controls.
@@ -107,6 +107,7 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 ## Components
 
 - Button: paper-white default for primary commands, outlined or ghost for secondary; 34px desktop height and 44px mobile touch area.
+- Repeating card actions such as 1688 source selection use a content-width button aligned to the trailing edge, never a full-row command inside every repeated item.
 - Card: opaque panel with 1px hairline; no blur, glow or hover lift at rest.
 - Input: opaque field on panel, 6px radius, visible label and brand focus ring.
 - Sidebar: neutral active fill and text weight change; no coloured pill and no left accent bar.

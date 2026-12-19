@@ -54,5 +54,7 @@ describe('1688 sourcing prompts', () => {
     expect(reportCard).toContain('onFindSources')
     expect(sourceCard).toContain('用这个货源算利润')
     expect(sourceCard).toContain('onUseSource')
+    expect(sourceCard).toContain('justify-end')
+    expect(sourceCard).not.toContain('w-full')
   })
 })

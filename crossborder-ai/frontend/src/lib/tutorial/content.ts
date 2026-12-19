@@ -2,6 +2,7 @@ export type TutorialStepId =
   | 'product'
   | 'assistant'
   | 'listing'
+  | 'compliance'
   | 'media'
   | 'publish'
   | 'account'
@@ -107,13 +108,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   {
     id: 'listing',
     step: '03',
-    title: '生成 Listing，同时完成合规与风险初筛',
+    title: '生成并管理 Listing 内容',
     summary:
-      'Listing 中心负责标题、卖点、描述、SKU 和发布就绪状态。生成内容后继续执行合规审查、IP 风险初筛和平台政策检索。',
+      'Listing 中心负责标题、卖点、描述、SEO、SKU 和发布就绪状态。生成内容后保留版本，方便合规复核与渠道发布。',
     outcomes: [
-      '合规检查覆盖违禁词、极限词、品牌禁词和认证声称',
-      'IP 风险初筛提示商标、授权链、影视或卡通形象等风险',
-      '政策知识库提供 Amazon、TikTok Shop 和 Shopify 的官方依据',
+      '统一维护多平台 Listing 与商品版本',
+      '标题、五点描述、SEO 与 SKU 在同一对象查看',
+      '准备发布前可直接进入合规工作台检查',
     ],
     actions: [
       {
@@ -129,8 +130,27 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     ],
   },
   {
-    id: 'media',
+    id: 'compliance',
     step: '04',
+    title: '检查现有内容，也可以直接粘贴校验',
+    summary:
+      '合规工作台既支持选择当前 Listing 或营销文案，也支持直接粘贴标题、卖点和营销文案。系统会检查极限词、品牌词、授权与认证声明，并保留政策依据和复核记录。',
+    outcomes: [
+      '直接输入内容即可校验，无需先创建 Listing 或营销活动',
+      '选择 Amazon、TikTok Shop、Shopify 或通用规则，匹配对应平台政策来源',
+      '高风险硬阻断必须整改复检；中风险可填写依据人工复核',
+    ],
+    actions: [
+      {
+        label: '打开合规工作台',
+        path: '/app/compliance',
+        description: '检查当前版本或直接粘贴内容',
+      },
+    ],
+  },
+  {
+    id: 'media',
+    step: '05',
     title: '完成图片、视频和营销素材',
     summary:
       '图片工作台负责上传、素材库、平台尺寸和白底图；视频工作台统一营销成片、专业分镜和商品图生视频。',
@@ -159,7 +179,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: 'publish',
-    step: '05',
+    step: '06',
     title: '连接渠道，发布并持续巡检',
     summary:
       '准备好商品和内容后，在渠道发布中连接店铺并检查发布边界。运营监控会按 SKU 检查库存、毛利和经营异常。',
@@ -183,7 +203,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: 'account',
-    step: '06',
+    step: '07',
     title: '管理积分、自动化和工作偏好',
     summary:
       '图片、视频、Agent 和批量任务会按功能扣减积分。设置页可以控制自动任务开关，账单页可查看套餐、购买积分和扣费记录。',

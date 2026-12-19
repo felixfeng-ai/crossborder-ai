@@ -17,6 +17,7 @@ const SOURCE_LABELS: Record<string, string> = {
   listing_compliance: "Listing 规则",
   ip_risk: "IP 初筛",
   marketing_copy: "营销文案",
+  manual_text: "直接输入",
   policy_sources: "平台政策",
 };
 
@@ -25,7 +26,9 @@ export function complianceStatusLabel(status: string): string {
 }
 
 export function complianceSubjectLabel(subjectType: string): string {
-  return subjectType === "marketing_copy" ? "营销文案" : "Listing";
+  if (subjectType === "marketing_copy") return "营销文案";
+  if (subjectType === "manual_text") return "直接输入";
+  return "Listing";
 }
 
 export function complianceSeverityLabel(severity: string): string {

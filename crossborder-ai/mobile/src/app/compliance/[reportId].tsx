@@ -39,6 +39,7 @@ import { useWorkspaceStore } from "@/stores/workspace";
 
 const COVERAGE_LABELS: Record<string, string> = {
   listing_text: "Listing 文案",
+  manual_text: "直接输入内容",
   ip_text: "IP 文本",
   ip_image: "图片检查",
   marketing_copy_text: "营销文案",

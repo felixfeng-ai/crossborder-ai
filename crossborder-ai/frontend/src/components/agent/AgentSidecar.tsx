@@ -1,8 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { Maximize2, Plus, X } from 'lucide-react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AssistantMark } from '@/components/brand/AssistantMark'
-import AgentPage from '@/pages/agent/AgentPage'
 import {
   buildAgentContextLabels,
   deriveAgentPageContext,
@@ -10,6 +16,8 @@ import {
 } from '@/lib/agent/sidecar'
 import { shouldHideAgentLauncher } from '@/lib/agent/launcherVisibility'
 import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
+
+const AgentPage = lazy(() => import('@/pages/agent/AgentPage'))
 
 /**
  * 全局 AI 决策助手侧栏。
@@ -244,13 +252,21 @@ export function AgentSidecar() {
 
         {hasOpened && (
           <div className="min-h-0 flex-1">
-            <AgentPage
-              key={sessionKey}
-              variant="sidecar"
-              pageContext={effectiveContext}
-              forceNewConversation={sessionKey > 0}
-              loadHistory={false}
-            />
+            <Suspense
+              fallback={
+                <div className="flex h-full items-center justify-center px-5 text-xs text-muted-foreground">
+                  正在载入小 Veya…
+                </div>
+              }
+            >
+              <AgentPage
+                key={sessionKey}
+                variant="sidecar"
+                pageContext={effectiveContext}
+                forceNewConversation={sessionKey > 0}
+                loadHistory={false}
+              />
+            </Suspense>
           </div>
         )}
       </aside>

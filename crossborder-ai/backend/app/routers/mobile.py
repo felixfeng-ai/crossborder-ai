@@ -85,6 +85,7 @@ from app.schemas.mobile import (
     CustomerChannelSummary,
     DailyPlanItemSummary,
     DailyPlanResponse,
+    InitialWorkbenchResponse,
     DeviceRegistrationRequest,
     ImageAssetCategoryRequest,
     ImageAssetReorderRequest,
@@ -675,6 +676,72 @@ async def bootstrap(
             )
             for workspace, member in workspaces
         ],
+    )
+
+
+@router.get("/workbench/initial", response_model=InitialWorkbenchResponse)
+async def initial_workbench(
+    workspace_id: UUID | None = Query(default=None),
+    timezone_name: str = Query(default="Asia/Shanghai", alias="timezone"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """一次返回 Web 工作区、今日计划和最近工作流，减少首屏串行请求。"""
+
+    workspaces = await list_user_workspaces(db, user_id=current_user.id)
+    display_name = current_user.username or current_user.email.split("@", 1)[0]
+    bootstrap_payload = BootstrapResponse(
+        user_id=current_user.id,
+        display_name=display_name,
+        avatar_url=current_user.avatar_url,
+        workspaces=[
+            WorkspaceSummary(
+                id=workspace.id,
+                name=workspace.name,
+                type=workspace.type,
+                role=member.role,
+            )
+            for workspace, member in workspaces
+        ],
+    )
+    selected = next(
+        (
+            (workspace, member)
+            for workspace, member in workspaces
+            if workspace.id == workspace_id
+        ),
+        workspaces[0] if workspaces else None,
+    )
+    if selected is None:
+        return InitialWorkbenchResponse(bootstrap=bootstrap_payload)
+
+    workspace, membership = selected
+    context = WorkspaceContext(
+        workspace=workspace,
+        membership=membership,
+        explicit=True,
+    )
+    daily_plan = await get_workspace_daily_plan(
+        business_date=None,
+        timezone_name=timezone_name,
+        channel_type=None,
+        channel_id=None,
+        context=context,
+        db=db,
+    )
+    timeline = await get_timeline(
+        business_date=None,
+        timezone_name=timezone_name,
+        channel_type=None,
+        channel_id=None,
+        _context=context,
+        db=db,
+    )
+    return InitialWorkbenchResponse(
+        bootstrap=bootstrap_payload,
+        workspace_id=workspace.id,
+        daily_plan=daily_plan,
+        timeline=timeline,
     )
 
 

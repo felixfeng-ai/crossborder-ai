@@ -62,11 +62,10 @@ export function RootLayout() {
 
   return (
     <QueryClientProvider client={appQueryClient}>
-      <WorkspaceGate>
-        <div
-          data-app-shell="graphite-decision-desk"
-          className="app-canvas flex h-[100dvh] min-h-[100dvh] overflow-hidden"
-        >
+      <div
+        data-app-shell="graphite-decision-desk"
+        className="app-canvas flex h-[100dvh] min-h-[100dvh] overflow-hidden"
+      >
       {/* 桌面端侧边栏 */}
       <div className="hidden w-[232px] shrink-0 lg:flex">
         <Sidebar />
@@ -90,15 +89,16 @@ export function RootLayout() {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header onOpenMenu={() => setMobileSidebar(true)} />
         <main className={agentFullPage ? AGENT_MAIN_CLASS : DEFAULT_MAIN_CLASS}>
-          <Suspense fallback={<RouteFallback />}>
-            <Outlet />
-          </Suspense>
+          <WorkspaceGate>
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
+          </WorkspaceGate>
         </main>
       </div>
 
-          <AgentSidecar />
-        </div>
-      </WorkspaceGate>
+      <AgentSidecar />
+      </div>
     </QueryClientProvider>
   )
 }

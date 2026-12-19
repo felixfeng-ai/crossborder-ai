@@ -62,10 +62,10 @@ VeyaShip 是 AI 出海工作台：以中性近黑层级、纸白命令和低饱�
 
 ### Type
 
-- Chinese UI: macOS/iOS 优先 `"PingFang SC"`；其他平台使用自托管 `"Noto Sans SC"`，再回退 Microsoft YaHei 等系统字体。
-- Noto Sans SC 使用自托管可变字体与 `unicode-range` 分片，通过异步样式表加载，不阻塞首屏；首屏资源门禁不包含字体样式表，但保持主 JS/CSS 预算不增长。
+- Chinese UI: macOS/iOS 优先 `"PingFang SC"`，Windows 优先 `"Microsoft YaHei UI"` / `"Microsoft YaHei"`；仅在缺少系统中文能力的平台异步加载自托管 `"Noto Sans SC"`。
+- Noto Sans SC 使用自托管可变字体与 `unicode-range` 分片；不得在 Windows、macOS 或 Android 首屏预加载整套 Noto CSS，只有缺失系统中文的平台按需加载。
 - Latin and normal numbers: self-hosted `Inter`.
-- IDs, SKU, amounts, credits and durations: self-hosted `JetBrains Mono`.
+- IDs, SKU, amounts, credits and durations: self-hosted `JetBrains Mono`, loaded on demand without a first-screen preload.
 - Page title: 28-32px / 600 / 1.4.
 - Section title: 16-20px / 600.
 - Body: 14px / 400 / 1.64.

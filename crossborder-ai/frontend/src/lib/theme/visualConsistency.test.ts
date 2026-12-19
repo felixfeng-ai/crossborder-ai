@@ -62,15 +62,16 @@ describe('工作台视觉一致性契约', () => {
     expect(header).toContain('<AssistantMark')
   })
 
-  it('中文优先系统苹方，并为其他平台自托管 Noto Sans SC', () => {
+  it('中文优先系统字体，缺失系统中文的平台按需加载 Noto', () => {
     const css = readSource('src/styles/globals.css')
     const html = readSource('index.html')
     const noto = readSource('public/fonts/noto-sans-sc.css')
 
-    expect(html).toContain('href="/fonts/noto-sans-sc.css"')
+    expect(html).toContain('hasSystemCjk')
+    expect(html).toContain("link.href = '/fonts/noto-sans-sc.css'")
     expect(noto).toContain("font-family: 'Noto Sans SC'")
     expect(css).toContain(
-      '--font-cjk: "PingFang SC", "Noto Sans SC"',
+      '--font-cjk: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC"',
     )
     expect(css).not.toContain('@import url("/fonts/noto-sans-sc.css")')
   })

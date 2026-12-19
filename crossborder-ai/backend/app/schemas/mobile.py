@@ -314,6 +314,15 @@ class DailyPlanResponse(BaseModel):
     items: list[DailyPlanItemSummary]
 
 
+class InitialWorkbenchResponse(BaseModel):
+    """Web 工作台首次进入所需的聚合数据。"""
+
+    bootstrap: BootstrapResponse
+    workspace_id: UUID | None = None
+    daily_plan: DailyPlanResponse | None = None
+    timeline: TimelineResponse | None = None
+
+
 class DeviceRegistrationRequest(BaseModel):
     expo_push_token: str = Field(min_length=10, max_length=500)
     platform: Literal["ios", "android", "web"]

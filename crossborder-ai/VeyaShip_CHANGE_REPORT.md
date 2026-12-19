@@ -2,6 +2,59 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.9.5 - 2026-12-19
+
+### 交付主题
+
+优化登录后工作台首屏：切断无关 Agent 脚本，提前渲染 Shell，聚合首屏请求，减少字体与语言包竞争，降低 FCP 和 LCP。
+
+### 业务变化
+
+- 今日工作台不再预下载整套 Agent 页面；只有用户第一次打开小 Veya 侧栏后才加载 Agent、Markdown 和代理请求依赖。
+- App 下载弹窗改为点击后加载，二维码与 Dialog 依赖不再进入工作台首屏。
+- 工作台首次进入先显示侧栏、顶栏和主区域，工作区同步不再用全屏等待页阻塞整个 Shell。
+- Web 首屏改用聚合接口一次返回工作区、今日计划和最近工作流，不再等待工作区后再串行请求两个今日接口。
+- Header 通知、店铺和积分查询延后到首屏完成后或工具菜单打开后，不再与 LCP 争夺带宽。
+- Windows、macOS 和 Android 使用系统中文；仅缺少系统中文的平台按需加载 Noto Sans SC。JetBrains Mono 不再首屏预加载。
+- 入口只打包中文和英文，其余 7 种语言在选择时动态加载。
+- 今日计划、时间线、工作项、Agent turn 和通知轮询在页面不可见时暂停。
+- 构建时将应用 CSS 内联进 HTML，消除慢网下的外部阻塞样式请求。
+- 仅在 `/app/*` 路由提前 modulepreload 工作台 Shell、TodayPage 和静态依赖，公开首页不额外加载。
+- 公共 SPA HTML 使用 30 秒浏览器缓存和 60 秒 `stale-while-revalidate`，Nginx 边缘缓存 60 秒并后台刷新；API 保持禁止缓存。
+- 不启用 HTTP/3，避免未经确认的 Nginx QUIC 模块阻断服务启动。
+
+### 技术与数据
+
+- `AgentSidecar` 使用 `React.lazy + Suspense` 延迟加载 `AgentPage`，首次打开后仍保持挂载，不中断运行中任务。
+- Header 使用懒加载 `DownloadAppDialog`，并新增首屏延迟后的次级数据加载窗口。
+- 新增 `GET /api/mobile/v1/workbench/initial`，返回 bootstrap、当前工作区、今日计划和 timeline；保留原 bootstrap、daily-plan 与 timeline 接口兼容。
+- `WorkspaceGate` 将聚合结果写入 React Query 缓存后再激活工作区，Today 页面直接命中缓存。
+- Vite 构建新增 CSS 内联插件与 `/app/*` 条件预加载插件，生成脚本自动携带 `data-inlined-critical-css` 和 `data-app-shell-preload` 标记。
+- Axios、Zustand、i18n 合并为 `data-core`，TanStack Query 合并为懒加载 `query-core`，减少小 Chunk 且不扩大公开首页。
+- 构建门禁新增工作台初始 JS/CSS 预算，限制在 `220 KB gzip` 内。
+- 新增 `specs/workbench-first-load-performance/spec.md`，扩展性能、字体、视觉一致性、i18n 和后端接口测试。
+- 无数据库迁移。
+
+### 验证
+
+- 工作台首屏静态 JS/CSS：从 `36` 个文件、`338 KB gzip` 降至 `21` 个文件、`201 KB gzip`。
+- Slow 4G + 4× CPU 冷启动最终复测：FCP `1.16 s → 0.56 s`，LCP `5.43 s → 2.79 s`。
+- 无节流冷启动最终复测：FCP `104 ms`，LCP `472 ms`。
+- 实际资源：请求数 `49 → 24`，脚本数 `34 → 18`，外部阻塞 CSS `1 → 0`，传输量 `579 KB → 253 KB`，字体 `211 KB → 49 KB`。
+- 首屏聚合后只发起 1 个 `workbench/initial` 请求；Header 次级请求在最终 LCP 之后才启动。
+- 后端移动工作区、每日计划与店铺筛选组合：`36 passed`。
+- Web 全量：`97 files / 352 tests passed`。
+- 移动端全量：`37 files / 121 tests passed`，TypeScript 与 ESLint 通过。
+- Web TypeScript 类型检查、Vite 生产构建通过；落地页首屏 `243 KB gzip`，工作台初始 `201 KB gzip`。
+- 构建门禁验证 CSS 已内联、外部应用样式表为 0、`/app/*` 条件预加载脚本存在且无重复 `/assets/assets/` 路径。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 本轮改动尚未提交、推送和部署。
+- 生产已登录页面仍需以上线后的真实用户 `web_vital` 数据复核不同地区网络表现。
+- 本轮没有修改后端业务计算规则或移动 App 的页面逻辑。
+
 ## v1.9.4 - 2026-12-19
 
 ### 交付主题

@@ -31,9 +31,19 @@
           ?.setAttribute('content', resolved === 'graphite' ? '#0d0e0e' : '#ffffff')
       })()
     </script>
+    <script>
+      ;(() => {
+        const platform =
+          navigator.userAgentData?.platform || navigator.platform || ''
+        const hasSystemCjk = /mac|iphone|ipad|ipod|win|android/i.test(platform)
+        if (hasSystemCjk) return
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = '/fonts/noto-sans-sc.css'
+        document.head.appendChild(link)
+      })()
+    </script>
     <link rel="preload" href="/fonts/inter-latin-variable.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/jetbrains-mono-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/fonts/noto-sans-sc.css" as="style" onload="this.onload=null;this.rel='stylesheet'" />
     <noscript><link rel="stylesheet" href="/fonts/noto-sans-sc.css" /></noscript>
     <title>VeyaShip · AI 出海工作台</title>
     <style>
@@ -65,7 +75,8 @@
         justify-content: center;
         background: var(--boot-ground);
         color: var(--boot-ink);
-        font: 13px/1.5 "Inter", "Noto Sans SC", "Microsoft YaHei UI", sans-serif;
+        font: 13px/1.5 "Inter", "Microsoft YaHei UI", "PingFang SC",
+          "Noto Sans SC", sans-serif;
       }
       .app-boot-card {
         display: flex;

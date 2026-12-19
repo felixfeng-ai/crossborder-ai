@@ -1514,6 +1514,64 @@ async def test_mobile_daily_plan_and_closeout_are_available(client, db_session):
 
 
 @pytest.mark.asyncio
+async def test_workbench_initial_returns_bootstrap_today_snapshot(
+    client,
+    db_session,
+):
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="workbench-initial@example.com",
+        username="workbench-initial",
+    )
+    await create_work_item(
+        db_session,
+        workspace_id=workspace.id,
+        actor_user_id=workspace.owner_user_id,
+        kind="video_confirmation",
+        source="agent",
+        title="确认生成商品视频",
+        summary="预计消耗 225 积分，请确认后执行。",
+        priority="urgent",
+        requires_action="generate_video",
+    )
+    await db_session.commit()
+
+    response = await client.get(
+        "/api/mobile/v1/workbench/initial",
+        headers=headers,
+        params={"timezone": "Asia/Shanghai"},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["bootstrap"]["display_name"] == "workbench-initial"
+    assert payload["bootstrap"]["workspaces"][0]["id"] == str(workspace.id)
+    assert payload["workspace_id"] == str(workspace.id)
+    assert payload["daily_plan"]["items"][0]["title"] == "确认生成商品视频"
+    assert payload["timeline"]["items"][0]["title"] == "确认生成商品视频"
+
+    other_headers, other_workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="workbench-initial-other@example.com",
+        username="workbench-initial-other",
+    )
+    denied = await client.get(
+        "/api/mobile/v1/workbench/initial",
+        headers=other_headers,
+        params={
+            "timezone": "Asia/Shanghai",
+            "workspace_id": str(workspace.id),
+        },
+    )
+    assert denied.status_code == 200, denied.text
+    other_payload = denied.json()
+    assert other_payload["workspace_id"] == str(other_workspace.id)
+    assert other_payload["daily_plan"]["items"] == []
+    assert other_payload["timeline"]["items"] == []
+
+
+@pytest.mark.asyncio
 async def test_work_item_detail_includes_media_result(client, db_session):
     headers, workspace = await _register_and_workspace(
         client,

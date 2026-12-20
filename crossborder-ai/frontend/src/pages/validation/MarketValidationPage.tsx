@@ -53,6 +53,7 @@ import {
   defaultManualEventType,
   MANUAL_EVIDENCE_OPTIONS,
   nextValidationWorkflowAction,
+  resolveLandingDisplayCopy,
   validationConfigLocked,
   validationDecisionLabel,
   validationEventLabel,
@@ -596,10 +597,18 @@ function landingDraftFromPage(
   page: ValidationLandingPageData,
 ): LandingDraft {
   const fallback = defaultLandingDraft(experiment)
-  return {
+  const display = resolveLandingDisplayCopy({
+    language: experiment.language,
+    market: experiment.market,
+    productName: experiment.product_name,
     title: page.title || fallback.title,
     headline: page.headline || fallback.headline,
     description: page.description || fallback.description,
+  })
+  return {
+    title: display.title || fallback.title,
+    headline: display.headline || fallback.headline,
+    description: display.description || fallback.description,
     cta_label: page.cta_label || fallback.cta_label,
     privacy_note: page.privacy_note || fallback.privacy_note,
     hero_image_url: page.hero_image_url || '',
@@ -1199,6 +1208,16 @@ export default function MarketValidationPage() {
     Number(testBudget) > 0 &&
     !createMutation.isPending
   const landingPage = experimentDetail?.landing_page || null
+  const landingDisplay = landingPage
+    ? resolveLandingDisplayCopy({
+        language: selectedExperiment?.language || 'en',
+        market: selectedExperiment?.market || 'US',
+        productName: selectedExperiment?.product_name || '',
+        title: landingPage.title,
+        headline: landingPage.headline,
+        description: landingPage.description,
+      })
+    : null
   const latestDecision = experimentDetail?.latest_decision || null
   const deliverySummary = experimentDetail?.delivery || null
   const publicUrl = landingPage
@@ -1786,13 +1805,13 @@ export default function MarketValidationPage() {
                 <>
                   <div lang={selectedExperiment.language} className="space-y-3">
                     <p className="text-xs font-medium text-muted-foreground">
-                      {landingPage.title}
+                      {landingDisplay?.title || landingPage.title}
                     </p>
                     <p className="font-latin text-xl font-semibold leading-7">
-                      {landingPage.headline}
+                      {landingDisplay?.headline || landingPage.headline}
                     </p>
                     <p className="font-latin text-sm leading-6 text-muted-foreground">
-                      {landingPage.description}
+                      {landingDisplay?.description || landingPage.description}
                     </p>
                   </div>
                   <div className="space-y-2 border-y border-border py-3 text-xs">

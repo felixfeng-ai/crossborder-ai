@@ -109,10 +109,13 @@ describe('AI 出海工作台主链路契约', () => {
     )
 
     expect(source).toContain('getPublicValidationCopy')
+    expect(source).toContain('resolveLandingDisplayCopy')
     expect(source).toContain('hero_image_url')
     expect(source).toContain('page.language')
     expect(source).toContain('copy.terms')
     expect(source).toContain('copy.privacy')
+    expect(source).toContain('[overflow-wrap:anywhere]')
+    expect(source).toContain('headlineUsesCjk')
     expect(source).not.toContain('只有你真正确认后才计入后续证据')
     expect(source).not.toContain('className="h-9')
   })

@@ -19,6 +19,10 @@ import {
   getPublicValidationCopy,
   publicValidationIntlLocale,
 } from '@/lib/validation/publicValidationI18n'
+import {
+  containsHanText,
+  resolveLandingDisplayCopy,
+} from '@/lib/validation/validationWorkspace'
 
 interface PublicValidationPageData {
   public_id: string
@@ -205,6 +209,15 @@ export default function PublicValidationPage() {
     page.language,
   )
   const privacyNote = page.privacy_note || copy.privacyFallback
+  const display = resolveLandingDisplayCopy({
+    language: page.language,
+    market: page.market,
+    productName: page.product_name,
+    title: page.title,
+    headline: page.headline,
+    description: page.description,
+  })
+  const headlineUsesCjk = containsHanText(display.headline)
 
   return (
     <div className="min-h-[100dvh] bg-[var(--factory-ground)] text-foreground">
@@ -220,13 +233,16 @@ export default function PublicValidationPage() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-6xl items-start gap-8 px-5 py-8 sm:px-8 sm:py-12 lg:grid-cols-[minmax(0,1.08fr)_minmax(380px,0.92fr)] lg:gap-12 lg:py-16">
+      <main
+        lang={page.language}
+        className="mx-auto grid max-w-6xl items-start gap-8 px-5 py-8 sm:px-8 sm:py-12 lg:grid-cols-[minmax(0,1.08fr)_minmax(380px,0.92fr)] lg:gap-12 lg:py-16"
+      >
         <section className="min-w-0">
           {page.hero_image_url ? (
             <div className="overflow-hidden border border-border bg-[var(--factory-panel)]">
               <img
                 src={page.hero_image_url}
-                alt={page.product_name}
+                alt={display.productName}
                 referrerPolicy="no-referrer"
                 className="aspect-[16/11] w-full object-cover"
               />
@@ -253,8 +269,8 @@ export default function PublicValidationPage() {
                 <BrandMark className="h-5 w-5" />
                 <span>{copy.productSnapshot}</span>
               </div>
-              <h2 className="mt-8 max-w-xl break-words text-3xl font-semibold leading-tight sm:text-4xl">
-                {page.product_name}
+              <h2 className="mt-8 max-w-xl [overflow-wrap:anywhere] text-2xl font-semibold leading-snug sm:text-[30px] sm:leading-[1.3]">
+                {display.productName}
               </h2>
               <div className="mt-8 grid grid-cols-2 border-t border-border pt-4">
                 <div className="border-r border-border pr-4">
@@ -276,11 +292,17 @@ export default function PublicValidationPage() {
           )}
 
           <div className="mt-7 sm:mt-8">
-            <h1 className="max-w-2xl break-words text-3xl font-semibold leading-tight sm:text-4xl lg:text-[44px]">
-              {page.headline}
+            <h1
+              className={`max-w-2xl [overflow-wrap:anywhere] font-semibold ${
+                headlineUsesCjk
+                  ? 'text-[30px] leading-[1.38] sm:text-[34px] sm:leading-[1.36] lg:text-[38px] lg:leading-[1.34]'
+                  : 'text-[30px] leading-[1.16] sm:text-[36px] sm:leading-[1.14] lg:text-[42px] lg:leading-[1.14]'
+              }`}
+            >
+              {display.headline}
             </h1>
-            <p className="mt-4 max-w-2xl text-base leading-7 text-muted-foreground">
-              {page.description}
+            <p className="mt-4 max-w-2xl text-[15px] leading-7 text-muted-foreground sm:text-base sm:leading-[1.8]">
+              {display.description}
             </p>
             <div className="mt-7 flex flex-wrap items-center gap-4">
               <Button

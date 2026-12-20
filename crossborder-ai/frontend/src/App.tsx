@@ -4,6 +4,7 @@ import { RouteFallback } from '@/components/common/RouteFallback'
 import { useAuthStore } from '@/stores/authStore'
 import { AdminGuard } from '@/pages/admin/AdminGuard'
 import { lazyWithRetry } from '@/lib/performance/lazyLoad'
+import { Toaster } from '@/components/ui/Toaster'
 
 const PUBLIC_LEGAL_PATHS = [
   '/terms',
@@ -83,8 +84,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   return (
-    <Suspense fallback={<RouteFallback fullScreen />}>
-      <Routes>
+    <>
+      <Suspense fallback={<RouteFallback fullScreen />}>
+        <Routes>
       {/* 公开页面 */}
       <Route path="/" element={<LandingPage />} />
       <Route path="/v/:publicId" element={<PublicValidationPage />} />
@@ -173,8 +175,10 @@ export default function App() {
       </Route>
 
       {/* 未匹配 → 跳首页 */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Suspense>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+      <Toaster />
+    </>
   )
 }

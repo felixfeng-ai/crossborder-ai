@@ -37,6 +37,25 @@ describe('market validation entry', () => {
     expect(source).toContain(
       '<Route path="validation" element={<MarketValidationPage />} />',
     )
+    expect(source).toContain('<Toaster />')
+  })
+
+  it('验证页发布结果通过全局 Toast 即时反馈并回读真实状态', () => {
+    const source = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/pages/validation/MarketValidationPage.tsx'),
+      'utf8',
+    )
+
+    expect(source).toContain("key: 'validation-landing-status'")
+    expect(source).toContain("title: '验证页已发布'")
+    expect(source).toContain("'验证页发布失败'")
+    expect(source).toContain('label: \'复制公开链接\'')
+    expect(source).toContain('onSettled: async')
+    expect(source).toContain(
+      "refreshed?.landing_page?.status === 'published'",
+    )
+    expect(source).toContain("landingPage.status === 'published' ?")
+    expect(source).toContain('发布后可访问')
   })
 
   it('验证工作台提供五步闭环、计划编辑和投放准备', () => {

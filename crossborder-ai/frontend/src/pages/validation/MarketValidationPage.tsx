@@ -46,6 +46,7 @@ import { toErrorMessage } from '@/utils/errorMessage'
 import { adLaunchStatusLabel } from '@/lib/advertising/launch'
 import { cn } from '@/utils/cn'
 import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
+import { toast } from '@/stores/toastStore'
 import {
   buildDefaultLandingPagePayload,
   buildValidationWorkflowSteps,
@@ -879,6 +880,49 @@ export default function MarketValidationPage() {
     ])
   }
 
+  const copyPublicLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      toast({
+        key: 'validation-public-link',
+        variant: 'success',
+        title: '公开链接已复制',
+        description: '可以直接发送给访客或放入广告落地页。',
+      })
+    } catch {
+      toast({
+        key: 'validation-public-link',
+        variant: 'error',
+        title: '链接复制失败',
+        description: '请打开公开链接后从浏览器地址栏复制。',
+      })
+    }
+  }
+
+  const notifyLandingPublished = (page: ValidationLandingPageData) => {
+    const baseUrl =
+      typeof window === 'undefined' ? '' : window.location.origin
+    const publicPath = page.public_path.startsWith('/')
+      ? page.public_path
+      : `/${page.public_path}`
+    const absoluteUrl = `${baseUrl}${publicPath}`
+    toast({
+      key: 'validation-landing-status',
+      variant: 'success',
+      title: '验证页已发布',
+      description:
+        '公开链接现在可以发送给访客，浏览、点击和留资会自动进入证据回收。',
+      action: absoluteUrl
+        ? {
+            label: '复制公开链接',
+            onClick: () => {
+              void copyPublicLink(absoluteUrl)
+            },
+          }
+        : undefined,
+    })
+  }
+
   const createMutation = useMutation({
     mutationFn: async () => {
       const response = await apiClient.post<MarketValidationExperiment>(
@@ -1021,11 +1065,49 @@ export default function MarketValidationPage() {
           ? '验证页已发布，可以发送公开链接开始验证'
           : '验证页已下架，已有证据和计划都保留',
       )
-      await invalidateSelected(input.experimentId)
-      return page
+      if (input.action === 'publish') {
+        notifyLandingPublished(page)
+      } else {
+        toast({
+          key: 'validation-landing-status',
+          variant: 'success',
+          title: '验证页已下架',
+          description: '已有证据和计划均已保留，公开链接暂时无法访问。',
+        })
+      }
     },
-    onError: (error) =>
-      setActionError(toErrorMessage(error, '验证页发布状态更新失败')),
+    onError: (error, input) => {
+      const isPublish = input.action === 'publish'
+      const message = toErrorMessage(
+        error,
+        isPublish
+          ? '验证页发布失败，请稍后重试'
+          : '验证页下架失败，请稍后重试',
+      )
+      setActionError(message)
+      toast({
+        key: 'validation-landing-status',
+        variant: 'error',
+        title: isPublish ? '验证页发布失败' : '验证页下架失败',
+        description: message,
+        duration: 8000,
+      })
+    },
+    onSettled: async (_data, error, input) => {
+      if (!input?.experimentId) return
+      await invalidateSelected(input.experimentId)
+      if (input.action !== 'publish' || !error) return
+      // 响应超时或 5xx 不代表服务端一定没写入；回读后以真实状态修正提示。
+      const refreshed = queryClient.getQueryData<MarketValidationDetail>([
+        'market-validation-detail',
+        input.experimentId,
+      ])
+      if (refreshed?.landing_page?.status === 'published') {
+        setActionError('')
+        setSuccessMessage('验证页已发布，可以发送公开链接开始验证')
+        notifyLandingPublished(refreshed.landing_page)
+      }
+    },
   })
 
   const evidenceMutation = useMutation({
@@ -1720,15 +1802,21 @@ export default function MarketValidationPage() {
                     </div>
                     <div className="flex items-start justify-between gap-3">
                       <span className="shrink-0 text-muted-foreground">公开链接</span>
-                      <a
-                        href={landingPage.public_path}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-w-0 items-center gap-1 text-right font-medium text-[var(--factory-accent)] hover:underline"
-                      >
-                        <span className="truncate">{publicUrl}</span>
-                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                      </a>
+                      {landingPage.status === 'published' ? (
+                        <a
+                          href={landingPage.public_path}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex min-w-0 items-center gap-1 text-right font-medium text-[var(--factory-accent)] hover:underline"
+                        >
+                          <span className="truncate">{publicUrl}</span>
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                        </a>
+                      ) : (
+                        <span className="text-right text-muted-foreground">
+                          发布后可访问
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">

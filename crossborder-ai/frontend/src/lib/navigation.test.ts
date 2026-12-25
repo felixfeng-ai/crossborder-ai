@@ -10,9 +10,10 @@ import {
 describe('navigation architecture', () => {
   it('按工作流分组并只保留一个视频入口', () => {
     expect(NAVIGATION_GROUPS.map((group) => group.label)).toEqual([
-      '经营',
-      'AI 创作',
-      '运营',
+      '今日工作',
+      '商品与上架',
+      '内容与素材',
+      '增长与运营',
       '账户',
     ])
     const paths = NAVIGATION_GROUPS.flatMap((group) =>
@@ -29,25 +30,32 @@ describe('navigation architecture', () => {
     expect(paths).not.toContain('/app/activity')
     expect(paths).not.toContain('/app/shopify')
     expect(
-      NAVIGATION_GROUPS.find((group) => group.id === 'operate')?.items.map(
+      NAVIGATION_GROUPS.find((group) => group.id === 'today')?.items.map(
         (item) => item.path,
       ),
     ).toEqual([
       '/app/today',
-      '/app/validation',
-      '/app/products',
-      '/app/catalog',
       '/app/dashboard',
     ])
     expect(
-      NAVIGATION_GROUPS.find((group) => group.id === 'operations')?.items.map(
+      NAVIGATION_GROUPS.find((group) => group.id === 'commerce')?.items.map(
         (item) => item.path,
       ),
     ).toEqual([
-      '/app/operations',
+      '/app/products',
+      '/app/validation',
+      '/app/catalog',
       '/app/compliance',
-      '/app/marketing',
       '/app/stores',
+    ])
+    expect(
+      NAVIGATION_GROUPS.find((group) => group.id === 'growth')?.items.map(
+        (item) => item.path,
+      ),
+    ).toEqual([
+      '/app/advertising',
+      '/app/marketing',
+      '/app/operations',
     ])
     expect(paths).toEqual(
       expect.arrayContaining([
@@ -65,31 +73,31 @@ describe('navigation architecture', () => {
 
   it('为顶部栏提供页面上下文', () => {
     expect(getHeaderContext('/app/assets')).toMatchObject({
-      group: 'AI 创作',
+      group: '内容与素材',
       title: '素材中心',
     })
     expect(getHeaderContext('/app/content')).toMatchObject({
-      group: 'Listing 中心',
+      group: '商品与上架',
       title: 'AI Listing',
     })
     expect(getHeaderContext('/app/videos')).toMatchObject({
-      group: 'AI 创作',
+      group: '内容与素材',
       title: '视频工作台',
     })
     expect(getHeaderContext('/app/validation')).toMatchObject({
-      group: '经营',
+      group: '商品与上架',
       title: '出海验证',
     })
     expect(getHeaderContext('/app/marketing-agent')).toMatchObject({
-      group: 'AI 创作',
+      group: '内容与素材',
       title: '营销 Agent',
     })
     expect(getHeaderContext('/app/advertising')).toMatchObject({
-      group: 'AI 创作',
+      group: '增长与运营',
       title: '投放中心',
     })
     expect(getHeaderContext('/app/agent')).toMatchObject({
-      group: 'AI 创作',
+      group: '内容与素材',
       title: 'AI 决策助手',
     })
     expect(getHeaderContext('/app/tutorial')).toMatchObject({
@@ -97,20 +105,24 @@ describe('navigation architecture', () => {
       title: '使用教程',
     })
     expect(getHeaderContext('/app/tasks/work-item-1')).toMatchObject({
-      group: '今日 Agent',
+      group: '今日工作',
       title: '任务详情',
     })
     expect(getHeaderContext('/app/stores')).toMatchObject({
-      group: '运营',
-      title: '店铺与渠道',
+      group: '商品与上架',
+      title: '店铺与发布',
     })
     expect(getHeaderContext('/app/marketing')).toMatchObject({
-      group: '运营',
+      group: '增长与运营',
       title: '营销决策',
     })
     expect(getHeaderContext('/app/compliance')).toMatchObject({
-      group: '运营',
+      group: '商品与上架',
       title: '合规工作台',
+    })
+    expect(getHeaderContext('/app/products/product-1')).toMatchObject({
+      group: '商品与上架',
+      title: '商品 360',
     })
   })
 

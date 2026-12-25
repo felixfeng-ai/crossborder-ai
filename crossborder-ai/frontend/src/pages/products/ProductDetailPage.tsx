@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
@@ -21,17 +21,25 @@ import {
   X,
   PlayCircle,
   ScanSearch,
+  Image as ImageIcon,
+  ShieldCheck,
+  Store,
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { AssistantMark } from '@/components/brand/AssistantMark'
 import RemoteImage from '@/components/common/RemoteImage'
 import apiClient from '@/api/client'
 import { toErrorMessage } from '@/utils/errorMessage'
+import type { AgentPageContext } from '@/lib/agent/sidecar'
+import { useAgentPageContext } from '@/lib/agent/useAgentPageContext'
 import { variantSaveErrorMessage } from '@/lib/productVariantError'
 import { normalizeProductMedia } from '@/lib/products/media'
+import { buildImageWorkbenchHref } from '@/lib/products/imageWorkbenchContext'
+import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
 
 const PLATFORMS = [
   { id: 'amazon', label: 'Amazon', color: 'bg-amber-500/10 text-[var(--factory-warning)]' },
@@ -91,6 +99,8 @@ export default function ProductDetailPage() {
   const [isBatchStockEditing, setIsBatchStockEditing] = useState(false)
   const [batchStockValues, setBatchStockValues] = useState<Record<string, string>>({})
   const [selectedImageUrl, setSelectedImageUrl] = useState('')
+  const openAgentSidecar = useAgentSidecarStore((state) => state.open)
+  const setAgentContext = useAgentSidecarStore((state) => state.setContext)
 
   const { data: product, isLoading } = useQuery({
     queryKey: ['product', id],
@@ -139,6 +149,39 @@ export default function ProductDetailPage() {
     setEditDescription(editingListing.description || '')
     setEditBullets((editingListing.bullet_points || []).join('\n'))
   }, [editingListing])
+
+  // 商品详情是商品 360 的主上下文，侧栏助手随后可结合当前商品继续执行。
+  const agentContext = useMemo<AgentPageContext>(() => {
+    const details: string[] = []
+    if (product?.title) details.push(`商品：${product.title}`)
+    if (product?.origin_type === 'own') details.push('自有货源')
+    if (product?.origin_type === '1688') details.push('1688 货源')
+    if (Number(variantsData?.total || 0) > 0) {
+      details.push(`SKU ${variantsData?.total} 个`)
+    }
+    if (Number(history?.items?.length || 0) > 0) {
+      details.push(`Listing ${history?.items?.length} 条`)
+    }
+    return {
+      route: `/app/products/${id || 'unknown'}`,
+      page: '商品 360',
+      details,
+      product_id: id,
+    }
+  }, [
+    id,
+    product?.title,
+    product?.origin_type,
+    variantsData?.total,
+    history?.items?.length,
+  ])
+  useAgentPageContext(agentContext)
+
+  const askAgentAboutProduct = () => {
+    // 点击时同步上下文，避免用户刚打开页面就提问时只拿到通用页面信息。
+    setAgentContext(agentContext)
+    openAgentSidecar()
+  }
 
   const saveAndRecheckMutation = useMutation({
     mutationFn: async () => {
@@ -297,12 +340,64 @@ export default function ProductDetailPage() {
         <Button
           variant="outline"
           size="sm"
-          onClick={() => navigate(`/app/validation?product_id=${product.id}`)}
+          onClick={askAgentAboutProduct}
         >
-          <ScanSearch className="mr-1 h-4 w-4" />
-          验证市场
+          <AssistantMark className="mr-1.5 h-4 w-4" />
+          问 AI 诊断
         </Button>
       </div>
+
+      <nav
+        aria-label="商品 360 工作区"
+        className="flex flex-wrap items-center gap-1.5 border-y border-border py-2"
+      >
+        <Button size="sm" variant="secondary" aria-current="page">
+          <ShoppingBag className="mr-1.5 h-3.5 w-3.5" />
+          商品资料
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => navigate(`/app/validation?product_id=${product.id}`)}
+        >
+          <ScanSearch className="mr-1.5 h-3.5 w-3.5" />
+          验证市场
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => navigate(`/app/content?product=${product.id}`)}
+        >
+          <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+          Listing 生成
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() =>
+            navigate(buildImageWorkbenchHref(product.id, product.title))
+          }
+        >
+          <ImageIcon className="mr-1.5 h-3.5 w-3.5" />
+          图片工作台
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => navigate('/app/compliance')}
+        >
+          <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+          合规工作台
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => navigate('/app/stores')}
+        >
+          <Store className="mr-1.5 h-3.5 w-3.5" />
+          店铺与发布
+        </Button>
+      </nav>
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* 左：商品信息 */}

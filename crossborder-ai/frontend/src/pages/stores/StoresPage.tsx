@@ -68,9 +68,9 @@ export default function StoresPage() {
     <div className="mx-auto max-w-5xl space-y-6" data-store-management="true">
       <header className="flex flex-col justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-end">
         <div>
-          <h1 className="page-title">店铺与渠道</h1>
+          <h1 className="page-title">店铺与发布</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            Shopify、Amazon 和 Temu 使用同一工作区权限。连接状态与 App 保持一致。
+            统一连接 Shopify、Amazon 和 Temu，查看授权状态并进入订单与发布。
           </p>
         </div>
         <div className="flex gap-2">

@@ -30,13 +30,16 @@ Expo Web 手机版生产发布、官网二维码与手机版入口切换、第�
 - 后端 CORS 与安全专项：`12 passed`。
 - Web 全量测试：`98 files / 366 tests passed`；`npm run typecheck`、`npm run build` 通过。
 - Expo Web 生产导出成功；EAS Hosting 生产部署完成，`https://veyaship-agent.expo.app` 返回 `200 OK`，页面标题为 `VeyaShip Agent`。
+- GitHub Actions `Deploy to Production`（run `51745263753`）与 `CI`（run `51745263790`）均已完成并成功。
+- 生产跨域验证：`OPTIONS https://veyaship.com/api/v1/auth/login` 携带 `Origin: https://veyaship-agent.expo.app` 返回 `200 OK` 与 `access-control-allow-origin: https://veyaship-agent.expo.app`。
+- 线上静态资源验证：`DownloadAppDialog-JFGoHzE7.js` 同时包含 `https://veyaship-agent.expo.app`、二维码标题“扫描打开 VeyaShip 手机版”、主按钮“在手机上打开 Veya”以及 Android 内测包下载地址。
 - 说明：Web 项目 `npm run lint` 依赖的 `eslint` 未安装在当前工作区，无法本地执行；已由 `typecheck`、全量测试、生产构建覆盖验证。
 
 ### 当前边界
 
 - 二维码现在打开 Expo Web 手机版，不再直接触发 APK 安装；Android 安装包仍可在弹层中单独下载。
 - Expo Web 的原生推送、后台杀进程恢复和系统级相机/麦克风体验仍弱于原生 App；需要原生能力时继续使用 Android 安装包。
-- 后端 CORS 变更需要随本次代码推送并完成生产部署后生效，部署后需再次做跨域预检验证。
+- 后端 CORS 已随 `1ec5aff` 生产部署生效，并完成跨域预检与线上资源验证。
 
 ## v1.10.2 - 2026-12-25
 

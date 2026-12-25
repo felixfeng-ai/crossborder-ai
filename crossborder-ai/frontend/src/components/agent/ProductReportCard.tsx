@@ -17,6 +17,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DecisionEvidencePanel } from '@/components/decision/DecisionEvidencePanel'
 import type { ProductCandidate, SelectionReport } from '@/types'
 import { normalizeSelectionProducts } from '@/lib/agent/selectionReport'
 
@@ -51,6 +52,30 @@ export default function ProductReportCard({
 
   return (
     <div className="space-y-2">
+      <DecisionEvidencePanel
+        title="选品判断口径"
+        confidence="unknown"
+        updatedAt={null}
+        modelGenerated
+        sources={[
+          {
+            label: '市场指标与候选商品',
+            origin: 'model',
+            detail: 'AI 结构化报告，未标记为实时平台事实',
+          },
+          {
+            label: '利润与综合评分',
+            origin: 'derived',
+            detail: '基于当前上下文推导，需用成本表复核',
+          },
+        ]}
+        assumptions={[
+          '市场指标、利润与评分由模型综合分析，平台未提供实时市场校验源。',
+          '请用真实竞品样本、物流报价和采购成本复核后再投入。',
+        ]}
+        costNote="经营判断不构成收益承诺"
+      />
+
       {/* ── 市场指标 ─────────────────────────────────────── */}
       {hasMarket && (
         <Card className="bg-primary/5 border-primary/20">

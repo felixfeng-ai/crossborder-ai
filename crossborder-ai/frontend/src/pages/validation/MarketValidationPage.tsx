@@ -29,6 +29,7 @@ import {
 } from 'lucide-react'
 import apiClient from '@/api/client'
 import { AssistantMark } from '@/components/brand/AssistantMark'
+import { DecisionEvidencePanel } from '@/components/decision/DecisionEvidencePanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -2452,6 +2453,34 @@ export default function MarketValidationPage() {
                         </p>
                       </div>
                     </div>
+                    <DecisionEvidencePanel
+                      compact
+                      className="mt-4"
+                      title="验证决策依据"
+                      updatedAt={latestDecision.created_at}
+                      sources={[
+                        {
+                          label: '验证证据事件',
+                          origin: 'mixed',
+                          detail: `总事件 ${evidenceSummary?.total_events ?? 0} · 合格 ${evidenceSummary?.qualified_events ?? 0}`,
+                        },
+                        {
+                          label: '目标证据与预算',
+                          origin: 'user',
+                          detail: `目标 ${latestDecision.summary.target_level} · 剩余预算 ${formatMoney(latestDecision.summary.budget_remaining, latestDecision.summary.budget_currency)}`,
+                        },
+                        {
+                          label: '规则决策快照',
+                          origin: 'derived',
+                          detail: `规则版本 ${latestDecision.rules_version}`,
+                        },
+                      ]}
+                      assumptions={[
+                        '结论基于实验启动时锁定的目标证据、预算和停止条件生成。',
+                        '已有证据不会自动变成继续投入，修改判断标准后需要重新生成快照。',
+                      ]}
+                      costNote="生成快照不会自动继续投放"
+                    />
                   </div>
                 </div>
               ) : (

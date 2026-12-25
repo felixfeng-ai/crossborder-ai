@@ -21,6 +21,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { AssistantMark } from '@/components/brand/AssistantMark'
+import { DecisionEvidencePanel } from '@/components/decision/DecisionEvidencePanel'
 import { MarketingProfitControls } from '@/components/marketing/MarketingProfitControls'
 import {
   dataHealthLabel,
@@ -178,13 +179,6 @@ const CHANNEL_LABELS: Record<string, string> = {
   shopify: 'Shopify',
   google_ads: 'Google Ads',
 }
-
-const CONFIDENCE_LABELS: Record<string, string> = {
-  high: '高置信度',
-  medium: '中置信度',
-  low: '低置信度',
-}
-
 
 function severityVariant(
   severity: string,
@@ -627,6 +621,34 @@ export default function MarketingDecisionPage() {
          )}
        </section>
 
+      <DecisionEvidencePanel
+        compact
+        title="利润口径"
+        updatedAt={overview?.data_health.latest_synced_at}
+        sources={[
+          {
+            label: '订单与广告事实',
+            origin: 'platform',
+            detail: `归因覆盖 ${profit?.data_quality.attribution_coverage_pct ?? 0}%`,
+          },
+          {
+            label: '商品成本与汇率',
+            origin: 'user',
+            detail: `缺失成本订单 ${profit?.data_quality.missing_cost_order_count ?? 0}`,
+          },
+          {
+            label: '贡献利润公式',
+            origin: 'derived',
+            detail: profit?.formula_version || '公式版本待确认',
+          },
+        ]}
+        assumptions={[
+          ...(profit?.data_quality.warnings || []).slice(0, 2),
+          '缺失成本或汇率时保留“待补全”，不会按零值计算。',
+        ]}
+        costNote="查看与刷新不扣积分"
+      />
+
       <section className="flex flex-wrap items-start gap-3 border border-border bg-[var(--factory-panel)] px-4 py-3">
         <HealthIcon className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--factory-accent)]" />
         <div className="min-w-0 flex-1">
@@ -695,9 +717,6 @@ export default function MarketingDecisionPage() {
                             <Badge variant={severityVariant(decision.severity)}>
                               {decisionSeverityLabel(decision.severity)}
                             </Badge>
-                            <Badge variant="outline">
-                              {CONFIDENCE_LABELS[decision.confidence] || '置信度待确认'}
-                            </Badge>
                           </div>
                           <p className="mt-1 text-xs leading-5 text-muted-foreground">
                             {decision.reason}
@@ -711,6 +730,41 @@ export default function MarketingDecisionPage() {
                               <span>CVR {formatMarketingMetric(metrics.cvr, 'percent')}</span>
                             </div>
                           )}
+                          <DecisionEvidencePanel
+                            compact
+                            className="mt-3"
+                            title="决策依据"
+                            confidence={decision.confidence}
+                            updatedAt={
+                              decision.evidence.generated_for_date ||
+                              overview?.data_health.latest_synced_at
+                            }
+                            sampleSize={metrics?.clicks ?? null}
+                            sampleLabel="样本点击"
+                            sources={[
+                              {
+                                label: '营销事实快照',
+                                origin: 'platform',
+                                detail: `${overview?.fact_count || 0} 条事实`,
+                              },
+                              {
+                                label: '规则决策引擎',
+                                origin: 'derived',
+                                detail: decision.evidence.sample_gate
+                                  ? `门槛 ${decision.evidence.sample_gate.minimum_impressions} 曝光 / ${decision.evidence.sample_gate.minimum_clicks} 点击`
+                                  : '按平台样本门槛生成',
+                              },
+                            ]}
+                            assumptions={[
+                              ...(overview?.data_health.warnings || []).slice(0, 1),
+                              ...(decision.validation
+                                ? [
+                                    `关联验证：${decision.validation.product_name} · ${decision.validation.evidence_summary.total_events} 条证据事件`,
+                                  ]
+                                : []),
+                            ]}
+                            costNote="接受建议不扣积分，也不会自动创建广告"
+                          />
                           {decision.validation && (
                             <div className="mt-3 border-t border-border pt-3">
                               <div className="flex flex-wrap items-start justify-between gap-3">

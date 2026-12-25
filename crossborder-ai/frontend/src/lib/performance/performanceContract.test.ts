@@ -128,6 +128,14 @@ describe('frontend performance contract', () => {
     expect(nginx).toContain('proxy_buffering on;')
   })
 
+  it('keeps origin nginx upload limit aligned with mobile media uploads', () => {
+    const deploy = readSource('../deploy/veyaship/cicd-deploy.sh')
+
+    expect(deploy).toContain('/etc/nginx/conf.d/veyaship-upload-limit.conf')
+    expect(deploy).toContain('client_max_body_size 50m;')
+    expect(deploy).toContain('systemctl reload nginx')
+  })
+
   it('inlines application CSS and preloads the authenticated shell only for app routes', () => {
     const vite = readSource('vite.config.ts')
 

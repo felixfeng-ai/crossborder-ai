@@ -110,6 +110,50 @@ mv -f "$WEB_ROOT/index.html.tmp" "$WEB_ROOT/index.html"
 find "$WEB_ROOT/assets" -type f -mtime +14 -delete
 echo "[3/6] 前端已发布到 $WEB_ROOT"
 
+# 源站 Nginx 不在仓库部署范围内，默认 1M 会拦截移动端约 1MB 的图片上传。
+# 写入独立的 conf.d 片段，幂等同步为与香港边缘代理一致的上传上限。
+ensure_nginx_upload_limit() {
+  local snippet="/etc/nginx/conf.d/veyaship-upload-limit.conf"
+  local desired
+  desired=$'# VeyaShip upload limit: aligned with edge proxy and CSV uploads.\nclient_max_body_size 50m;\n'
+
+  if [ ! -d /etc/nginx/conf.d ] || ! command -v nginx >/dev/null 2>&1; then
+    echo "[nginx] 未检测到宿主机 Nginx，跳过上传限制同步"
+    return 0
+  fi
+
+  if [ -f "$snippet" ] && [ "$(cat "$snippet")" = "$desired" ]; then
+    echo "[nginx] 上传大小限制已是 50m"
+    return 0
+  fi
+
+  local backup="${snippet}.bak"
+  rm -f "$backup"
+  if [ -f "$snippet" ]; then
+    cp -a "$snippet" "$backup"
+  fi
+  printf '%s' "$desired" > "${snippet}.tmp"
+  mv -f "${snippet}.tmp" "$snippet"
+
+  # 配置校验失败时立刻恢复旧文件，避免一次发布破坏宿主机反向代理。
+  if ! nginx -t; then
+    if [ -f "$backup" ]; then
+      mv -f "$backup" "$snippet"
+    else
+      rm -f "$snippet"
+    fi
+    nginx -t
+    echo "[nginx] 上传限制配置校验失败，已恢复原配置"
+    return 1
+  fi
+
+  systemctl reload nginx
+  rm -f "$backup"
+  echo "[nginx] 已应用 50m 上传大小限制并重载"
+}
+
+ensure_nginx_upload_limit
+
 # 迁移失败必须阻断发布，不能再 stamp head 掩盖 schema 漂移。
 cd "$PROJECT_DIR/backend"
 CURRENT_OUTPUT="$(./venv/bin/alembic current 2>/dev/null || true)"

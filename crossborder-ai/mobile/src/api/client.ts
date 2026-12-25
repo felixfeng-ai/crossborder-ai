@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 
 import { shouldApplyJsonContentType } from "./request-body";
 import { shouldRetryIdempotentUpload } from "../features/media/upload-retry";
+import { appendUploadFile, type UploadFileSource } from "./upload-file";
 import type {
   BootstrapResponse,
   AgentControl,
@@ -101,7 +102,11 @@ async function request<T>(
         return request<T>(path, options, refreshedToken, false);
       }
     }
-    let message = "请求失败，请稍后重试";
+    // Nginx 会在请求进入 FastAPI 前直接返回 HTML 413，需兜底成可操作提示。
+    let message =
+      response.status === 413
+        ? "上传文件超过服务器允许大小，请压缩后重试。"
+        : "请求失败，请稍后重试";
     let code: string | undefined;
     try {
       const payload = await response.json();
@@ -149,21 +154,10 @@ export async function checkUsernameAvailability(username: string) {
 
 export async function uploadUserAvatar(
   token: string,
-  source: UploadImageSource,
+  source: UploadFileSource,
 ) {
   const form = new FormData();
-  if (source.file) {
-    form.append("file", source.file as Blob);
-  } else {
-    form.append(
-      "file",
-      {
-        uri: source.uri,
-        name: source.name,
-        type: source.type,
-      } as unknown as Blob,
-    );
-  }
+  await appendUploadFile(form, "file", source);
   return request<UserProfile>(
     "/api/v1/users/me/avatar",
     {
@@ -735,32 +729,13 @@ export async function linkCustomerOrder(
   );
 }
 
-type UploadImageSource = {
-  uri: string;
-  name: string;
-  type: string;
-  file?: unknown;
-};
-
 export async function uploadImageAsset(
   token: string,
   workspaceId: string,
-  source: UploadImageSource,
+  source: UploadFileSource,
 ) {
   const form = new FormData();
-  if (source.file) {
-    form.append("file", source.file as Blob);
-  } else {
-    // React Native 的 FormData 使用 uri 读取原生文件，Web 端则走 File。
-    form.append(
-      "file",
-      {
-        uri: source.uri,
-        name: source.name,
-        type: source.type,
-      } as unknown as Blob,
-    );
-  }
+  await appendUploadFile(form, "file", source);
   return request<ImageAsset>(
     `/api/mobile/v1/workspaces/${workspaceId}/assets/images`,
     {
@@ -867,21 +842,10 @@ export async function replaceImageAsset(
   token: string,
   workspaceId: string,
   assetId: string,
-  source: UploadImageSource,
+  source: UploadFileSource,
 ) {
   const form = new FormData();
-  if (source.file) {
-    form.append("file", source.file as Blob);
-  } else {
-    form.append(
-      "file",
-      {
-        uri: source.uri,
-        name: source.name,
-        type: source.type,
-      } as unknown as Blob,
-    );
-  }
+  await appendUploadFile(form, "file", source);
   return request<ImageAsset>(
     `/api/mobile/v1/workspaces/${workspaceId}/assets/images/${assetId}/replace`,
     {
@@ -892,12 +856,8 @@ export async function replaceImageAsset(
   );
 }
 
-type UploadAudioSource = {
-  uri: string;
-  name: string;
-  type: string;
+type UploadAudioSource = UploadFileSource & {
   durationMs: number;
-  file?: unknown;
 };
 
 export async function transcribeVoiceAsset(
@@ -912,23 +872,14 @@ export async function transcribeVoiceAsset(
       "duration_ms",
       String(Math.max(0, Math.round(source.durationMs))),
     );
-    if (source.file) {
-      form.append("file", source.file as Blob);
-    } else if (Platform.OS === "web") {
+    if (Platform.OS === "web" && !source.file) {
       const audioResponse = await fetch(source.uri);
       if (!audioResponse.ok) {
         throw new ApiError("无法读取录制的语音", 0);
       }
       form.append("file", await audioResponse.blob(), source.name);
     } else {
-      form.append(
-        "file",
-        {
-          uri: source.uri,
-          name: source.name,
-          type: source.type,
-        } as unknown as Blob,
-      );
+      await appendUploadFile(form, "file", source);
     }
     return form;
   };

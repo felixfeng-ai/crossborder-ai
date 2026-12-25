@@ -15,6 +15,17 @@ vi.mock("react-native", () => ({
   Platform: { OS: "ios" },
 }));
 
+vi.mock("expo-file-system", () => ({
+  File: class {
+    name = "cached-upload.jpg";
+    type = "image/jpeg";
+
+    async bytes() {
+      return new Uint8Array([1, 2, 3]);
+    }
+  },
+}));
+
 // Mock 必须先注册，才能在模块初始化时替换 Expo 配置与平台实现。
 // eslint-disable-next-line import/first
 import {

@@ -553,6 +553,27 @@ async def plan_action_run(
     db.add(run)
     await db.flush()
 
+    # 外部平台动作额外签发统一执行报价，保留真实副作用确认凭据。
+    if definition.platform != "internal":
+        from app.models.user import User
+        from app.services.execution_quote_service import issue_execution_quote
+
+        actor = await db.get(User, actor_user_id)
+        if actor is not None:
+            quote = await issue_execution_quote(
+                db,
+                user=actor,
+                workspace_id=workspace_id,
+                capability=definition.action_id,
+                target_id=target_id,
+                parameters=normalized_input,
+                idempotency_key=f"action-run:{run.id}",
+                preconfirmed_by_user_id=(
+                    actor_user_id if initial_status == "queued" else None
+                ),
+            )
+            run.execution_quote_id = quote.id
+
     if initial_status == "queued":
         item.status = "running"
         item.requires_action = "none"
@@ -693,6 +714,44 @@ async def confirm_action_run(
             return run
 
     run.status = "queued"
+    if run.execution_quote_id is not None:
+        from app.models.execution_quote import ExecutionQuote
+        from app.models.user import User
+        from app.services.execution_quote_service import (
+            ExecutionQuoteExpired,
+            confirm_execution_quote,
+            issue_execution_quote,
+        )
+
+        quote_record = await db.get(ExecutionQuote, run.execution_quote_id)
+        quote_actor = (
+            await db.get(User, quote_record.user_id)
+            if quote_record is not None
+            else None
+        )
+        if quote_actor is not None:
+            try:
+                await confirm_execution_quote(
+                    db,
+                    quote_id=run.execution_quote_id,
+                    user=quote_actor,
+                    workspace_id=workspace_id,
+                )
+            except ExecutionQuoteExpired:
+                # 用户此刻重新点击确认，按当前状态刷新零积分平台动作的报价。
+                refreshed = await issue_execution_quote(
+                    db,
+                    user=quote_actor,
+                    workspace_id=workspace_id,
+                    capability=run.action_id,
+                    target_id=run.target_id,
+                    parameters=_json_load(run.input_json),
+                    idempotency_key=(
+                        f"action-run:{run.id}:confirm:{_now().isoformat()}"
+                    ),
+                    preconfirmed_by_user_id=actor_user_id,
+                )
+                run.execution_quote_id = refreshed.id
     run.confirmed_by_user_id = actor_user_id
     run.confirmed_at = _now()
     run.version += 1
@@ -821,6 +880,59 @@ async def execute_action_run(
         )
         await db.flush()
         return run
+
+    if run.execution_quote_id is not None:
+        from app.models.execution_quote import ExecutionQuote
+        from app.models.user import User
+        from app.services.execution_quote_service import (
+            ExecutionQuoteExpired,
+            consume_execution_quote,
+            issue_execution_quote,
+        )
+
+        quote = await db.get(ExecutionQuote, run.execution_quote_id)
+        if quote is not None:
+            quote_user = await db.get(User, quote.user_id)
+            if quote_user is not None:
+                try:
+                    await consume_execution_quote(
+                        db,
+                        quote_id=quote.id,
+                        user=quote_user,
+                        workspace_id=workspace_id,
+                        capability=run.action_id,
+                        target_id=run.target_id,
+                        parameters=_json_load(run.input_json),
+                        reference_type="action_run",
+                        reference_id=str(run.id),
+                    )
+                except ExecutionQuoteExpired:
+                    refreshed = await issue_execution_quote(
+                        db,
+                        user=quote_user,
+                        workspace_id=workspace_id,
+                        capability=run.action_id,
+                        target_id=run.target_id,
+                        parameters=_json_load(run.input_json),
+                        idempotency_key=(
+                            f"action-run:{run.id}:execute:{_now().isoformat()}"
+                        ),
+                        preconfirmed_by_user_id=(
+                            quote.confirmed_by_user_id or quote_user.id
+                        ),
+                    )
+                    run.execution_quote_id = refreshed.id
+                    await consume_execution_quote(
+                        db,
+                        quote_id=refreshed.id,
+                        user=quote_user,
+                        workspace_id=workspace_id,
+                        capability=run.action_id,
+                        target_id=run.target_id,
+                        parameters=_json_load(run.input_json),
+                        reference_type="action_run",
+                        reference_id=str(run.id),
+                    )
 
     input_data = _json_load(run.input_json)
     run.status = "preflight"

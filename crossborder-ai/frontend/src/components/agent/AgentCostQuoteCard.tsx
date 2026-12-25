@@ -1,4 +1,5 @@
-import { Coins, ShieldCheck } from 'lucide-react'
+import { useState } from 'react'
+import { AlertTriangle, Clock3, Coins, Lock, ShieldCheck } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -16,9 +17,43 @@ export default function AgentCostQuoteCard({
   step: AgentStep
   onConfirm?: () => void
 }) {
+  const [submitted, setSubmitted] = useState(false)
   const data = step.data || {}
   const credits = Number(data.estimated_credits || 0)
   const duration = Number(data.duration || 0)
+  const quote =
+    data.execution_quote && typeof data.execution_quote === 'object'
+      ? (data.execution_quote as Record<string, unknown>)
+      : null
+  const quoteActions = Array.isArray(quote?.actions)
+    ? (quote.actions as Array<Record<string, unknown>>)
+    : []
+  const primaryAction = quoteActions[0] || {}
+  const blockingReasons = Array.isArray(quote?.blocking_reasons)
+    ? (quote.blocking_reasons as unknown[]).map(String).filter(Boolean)
+    : []
+  const warnings = Array.isArray(quote?.warnings)
+    ? (quote.warnings as unknown[]).map(String).filter(Boolean)
+    : []
+  const writesExternal =
+    primaryAction.writes_external_platform === true
+  const irreversible = primaryAction.irreversible === true
+  const usesExternalProvider =
+    primaryAction.uses_external_provider === true && !writesExternal
+  const chargeMode = String(quote?.charge_mode || '')
+  const expiresAtText =
+    typeof quote?.expires_at === 'string' ? quote.expires_at : ''
+  const expiresAt = expiresAtText ? Date.parse(expiresAtText) : NaN
+  const quoteExpired = Number.isFinite(expiresAt) && expiresAt <= Date.now()
+  const cannotConfirm = blockingReasons.length > 0 || quoteExpired
+  const warningText =
+    warnings[0] || String(primaryAction.summary || '')
+  const confirmLabel =
+    chargeMode === 'reserve_and_settle' && credits > 0
+      ? `确认并预留 ${credits} 积分`
+      : writesExternal && irreversible
+        ? '确认执行平台操作'
+        : '确认并继续'
   const details = [
     ...agentQuoteOptionLabels(data),
     duration > 0 ? `${duration} 秒` : '',
@@ -67,17 +102,80 @@ export default function AgentCostQuoteCard({
             <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--factory-mint)]" />
             当前尚未扣除积分，确认后才会进入任务执行。
           </p>
-          {onConfirm && (
+          {onConfirm && !cannotConfirm && !submitted && (
             <Button
               type="button"
               size="sm"
               className="shrink-0"
-              onClick={onConfirm}
+              onClick={() => {
+                setSubmitted(true)
+                onConfirm()
+              }}
             >
-              确认并继续
+              {confirmLabel}
             </Button>
           )}
+          {submitted && (
+            <Badge variant="secondary" className="shrink-0">
+              已提交确认
+            </Badge>
+          )}
         </div>
+
+        {quote && (
+          <div className="mt-3 space-y-2 border-t border-border pt-3 text-[11px] leading-5 text-muted-foreground">
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              <p>
+                计费方式：
+                <span className="font-medium text-foreground">
+                  {String(quote.charge_mode_label || '以确认页为准')}
+                </span>
+              </p>
+              <p>
+                失败规则：
+                <span className="font-medium text-foreground">
+                  {String(quote.refund_policy_label || '以确认页为准')}
+                </span>
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {writesExternal && (
+                <Badge variant="warning" className="gap-1 font-normal">
+                  <AlertTriangle className="h-3 w-3" />
+                  写入真实平台
+                </Badge>
+              )}
+              {irreversible && (
+                <Badge variant="destructive" className="gap-1 font-normal">
+                  <Lock className="h-3 w-3" />
+                  提交后不可直接撤销
+                </Badge>
+              )}
+              {usesExternalProvider && (
+                <Badge variant="outline" className="font-normal">
+                  调用外部生成服务
+                </Badge>
+              )}
+              {expiresAtText && (
+                <Badge
+                  variant={quoteExpired ? 'destructive' : 'outline'}
+                  className="gap-1 font-normal"
+                >
+                  <Clock3 className="h-3 w-3" />
+                  {quoteExpired ? '报价已过期，请重新获取' : '报价 5 分钟内有效'}
+                </Badge>
+              )}
+            </div>
+
+            {warningText && <p>{warningText}</p>}
+            {blockingReasons.length > 0 && (
+              <p className="text-destructive">
+                {blockingReasons.join('；')}
+              </p>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   )

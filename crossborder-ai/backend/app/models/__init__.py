@@ -109,6 +109,7 @@ from app.models.agent_work import (
 )
 from app.models.agent_policy import ActionApproval, AgentAutonomyPolicy
 from app.models.action_run import ActionRun
+from app.models.execution_quote import ExecutionQuote
 from app.models.customer_channel import (
     CustomerAttachment,
     CustomerChannel,
@@ -224,6 +225,7 @@ __all__ = [
     "AgentAutonomyPolicy",
     "ActionApproval",
     "ActionRun",
+    "ExecutionQuote",
     "CustomerChannel",
     "CustomerAttachment",
     "CustomerOrderLink",

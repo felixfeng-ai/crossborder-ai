@@ -388,7 +388,7 @@ async def test_agent_can_schedule_product_image_task(
     )
 
     assert rejected["data"]["requires_confirmation"] is True
-    assert rejected["data"]["execution_quote"]["charge_mode"] == "reserve_and_settle"
+    assert rejected["data"]["execution_quote"]["charge_mode"] == "after_success"
     assert created["status"] == "success"
     task = (
         await db_session.execute(

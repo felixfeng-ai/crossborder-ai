@@ -68,9 +68,9 @@ async def test_image_quote_is_confirmed_and_consumed_once(db_session):
     assert quote.status == "awaiting_confirmation"
     assert quote.total_credits == expected_credits
     payload = serialize_execution_quote(quote)
-    assert payload["charge_mode"] == "reserve_and_settle"
-    assert "失败自动退回" in payload["charge_mode_label"]
-    assert payload["refund_policy"] == "full_on_failure"
+    assert payload["charge_mode"] == "after_success"
+    assert "失败不扣积分" in payload["charge_mode_label"]
+    assert payload["refund_policy"] == "no_charge_on_failure"
 
     confirmed = await confirm_execution_quote(
         db_session,

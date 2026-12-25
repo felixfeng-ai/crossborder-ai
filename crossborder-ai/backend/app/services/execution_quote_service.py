@@ -120,7 +120,7 @@ def parameter_hash(parameters: dict[str, Any] | None) -> str:
 
 def _charge_mode_label(mode: str) -> str:
     if mode == "reserve_and_settle":
-        return "确认时预留，成功后按实际结算，失败自动退回"
+        return "任务提交时预留，成功后按实际结算，失败自动退回"
     if mode == "after_success":
         return "成功后扣减，失败不扣积分"
     return "不消耗积分"
@@ -212,8 +212,9 @@ async def _build_quote_snapshot(
             blockers.append("图片生成仅限专业版套餐使用")
         title = "生成商品图片"
         summary = f"{mode} · {quality_tier} · {num_outputs} 张"
-        charge_mode = "reserve_and_settle"
-        refund_policy = "full_on_failure"
+        # 图片任务由执行器在生成成功后扣费，失败不产生扣款。
+        charge_mode = "after_success"
+        refund_policy = "no_charge_on_failure"
         actions.append(
             {
                 "action_id": capability,
@@ -234,11 +235,13 @@ async def _build_quote_snapshot(
     elif capability == "media.generate_product_video":
         quality_tier = str(parameters.get("quality_tier") or "draft")
         duration = int(parameters.get("duration") or 4)
-        credits = estimate_quality_credits(quality_tier, duration)
+        video_credits = estimate_quality_credits(quality_tier, duration)
+        # Agent 工具提交视频时还会为后续 Agent 任务预留 1 积分。
+        credits = video_credits + 1
         if not check_feature_access(user, "ai_video"):
             blockers.append("视频生成仅限专业版套餐使用")
         title = "生成商品图生视频"
-        summary = f"{quality_tier} · {duration} 秒"
+        summary = f"{quality_tier} · {duration} 秒 · 含 Agent 任务预留 1 积分"
         charge_mode = "reserve_and_settle"
         refund_policy = "full_on_failure"
         actions.append(

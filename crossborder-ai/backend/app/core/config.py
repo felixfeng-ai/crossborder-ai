@@ -10,6 +10,20 @@ from pydantic_settings import BaseSettings
 from pydantic import model_validator
 import json
 
+TRUSTED_FIRST_PARTY_CORS_ORIGINS = [
+    "https://veyaship.com",
+    "https://www.veyaship.com",
+    "https://veyaship-agent.expo.app",
+]
+
+DEFAULT_BACKEND_CORS_ORIGINS = [
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "http://localhost",
+    "https://localhost",
+    *TRUSTED_FIRST_PARTY_CORS_ORIGINS,
+]
+
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
@@ -111,22 +125,33 @@ class Settings(BaseSettings):
     BILLING_OBSERVATION_BATCH_SIZE: int = 500
 
     # --- CORS ---
-    BACKEND_CORS_ORIGINS: List[str] = [
-        "http://localhost:5173",
-        "http://localhost:3000",
-        "http://localhost",
-        "https://localhost",
-    ]
+    BACKEND_CORS_ORIGINS: List[str] = list(DEFAULT_BACKEND_CORS_ORIGINS)
 
     @model_validator(mode="before")
     @classmethod
     def parse_cors_origins(cls, values: dict) -> dict:
         origins = values.get("BACKEND_CORS_ORIGINS")
+        parsed: List[str]
         if isinstance(origins, str):
             try:
-                values["BACKEND_CORS_ORIGINS"] = json.loads(origins)
+                loaded = json.loads(origins)
+                parsed = (
+                    [str(origin).strip() for origin in loaded if str(origin).strip()]
+                    if isinstance(loaded, list)
+                    else [str(loaded).strip()]
+                )
             except json.JSONDecodeError:
-                values["BACKEND_CORS_ORIGINS"] = [origins]
+                parsed = [origins]
+        elif isinstance(origins, list):
+            parsed = [str(origin).strip() for origin in origins if str(origin).strip()]
+        else:
+            parsed = list(DEFAULT_BACKEND_CORS_ORIGINS)
+        # 第一方 Web 与 Expo Web 生产域名始终受信，避免部署环境变量覆盖后
+        # 手机网页版登录、上传和实时接口被浏览器 CORS 拦截。
+        for origin in TRUSTED_FIRST_PARTY_CORS_ORIGINS:
+            if origin not in parsed:
+                parsed.append(origin)
+        values["BACKEND_CORS_ORIGINS"] = parsed
         return values
 
     @model_validator(mode="after")

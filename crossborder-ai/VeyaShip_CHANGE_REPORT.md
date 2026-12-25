@@ -2,6 +2,42 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.11.0 - 2026-12-25
+
+### 交付主题
+
+Expo Web 手机版生产发布、官网二维码与手机版入口切换、第一方 CORS 域名放行。
+
+### 业务变化
+
+- Expo Web 手机版已发布到 EAS Hosting 稳定生产地址 `https://veyaship-agent.expo.app`，与 Web 共用同一账号、工作区和店铺权限。
+- 官网顶栏、落地页和教程入口由“下载 App”统一调整为“手机版 / 打开手机版”；下载弹层二维码改为编码 Expo Web 绑定地址。
+- 弹层主按钮改为“在手机上打开 Veya”；原 Android 内测包 `1.0.0 (19)` 保留为弹层内的二级下载链接，照顾需要本地安装的用户。
+- 后端 CORS 白名单始终包含 `https://veyaship.com`、`https://www.veyaship.com` 与 `https://veyaship-agent.expo.app`，即使生产环境变量覆盖列表也不会误拦截手机版登录与接口请求。
+- 同步修正 Web 视觉一致性契约测试，接受 Metro 基础文件名资源解析，避免 `@3x` 显式路径再次破坏 Expo Web。
+
+### 技术与数据
+
+- `frontend/src/lib/mobileDownload.ts` 新增 `DEFAULT_MOBILE_APP_WEB_URL`、`MOBILE_APP_WEB_URL`、`MOBILE_APP_WEB_LABEL` 与 HTTPS 校验；`.env.production` 和 `.env.example` 增加 `VITE_MOBILE_APP_WEB_URL`。
+- `DownloadAppDialog.tsx` 的 `QRCodeSVG` 与主按钮改用 `MOBILE_APP_WEB_URL`，APK 下载使用 `MOBILE_APP_DOWNLOAD_URL`；`header.tsx`、`LandingPage.tsx`、`TutorialPage.tsx` 同步手机版文案。
+- `backend/app/core/config.py` 抽出 `TRUSTED_FIRST_PARTY_CORS_ORIGINS` 与 `DEFAULT_BACKEND_CORS_ORIGINS`，在 CORS 环境变量解析后幂等补齐第一方域名。
+- 新增 `backend/tests/test_cors_origins.py`，扩展 `mobileDownload.test.ts`、`brandCopy.test.ts`，更新 `visualConsistency.test.ts`。
+- Expo Web 构建命令固定连接生产 API：`EXPO_PUBLIC_API_URL=https://veyaship.com`、`EXPO_PUBLIC_PREVIEW_MODE=0`、`EXPO_PUBLIC_REQUIRE_REMOTE_API=1`，导出后通过 `eas deploy --prod` 发布。
+
+### 验证
+
+- 移动端 rebase 后全量：`47 files / 155 tests passed`，`typecheck`、`lint` 通过。
+- 后端 CORS 与安全专项：`12 passed`。
+- Web 全量测试：`98 files / 366 tests passed`；`npm run typecheck`、`npm run build` 通过。
+- Expo Web 生产导出成功；EAS Hosting 生产部署完成，`https://veyaship-agent.expo.app` 返回 `200 OK`，页面标题为 `VeyaShip Agent`。
+- 说明：Web 项目 `npm run lint` 依赖的 `eslint` 未安装在当前工作区，无法本地执行；已由 `typecheck`、全量测试、生产构建覆盖验证。
+
+### 当前边界
+
+- 二维码现在打开 Expo Web 手机版，不再直接触发 APK 安装；Android 安装包仍可在弹层中单独下载。
+- Expo Web 的原生推送、后台杀进程恢复和系统级相机/麦克风体验仍弱于原生 App；需要原生能力时继续使用 Android 安装包。
+- 后端 CORS 变更需要随本次代码推送并完成生产部署后生效，部署后需再次做跨域预检验证。
+
 ## v1.10.2 - 2026-12-25
 
 ### 交付主题

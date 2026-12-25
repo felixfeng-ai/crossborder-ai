@@ -17,7 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { DownloadAppDialog } from '@/components/layout/DownloadAppDialog'
 import { AssistantMark } from '@/components/brand/AssistantMark'
-import { MOBILE_APP_BUILD_LABEL } from '@/lib/mobileDownload'
+import { MOBILE_APP_WEB_LABEL } from '@/lib/mobileDownload'
 import {
   TUTORIAL_APP_MODE_POINTS,
   TUTORIAL_QUICK_LINKS,
@@ -71,7 +71,7 @@ export default function TutorialPage() {
             打开 AI 决策助手
           </Button>
           <DownloadAppDialog
-            triggerLabel="下载 Android 内测版"
+            triggerLabel="打开手机版"
             triggerClassName="h-10 gap-2 px-4"
           />
         </div>
@@ -104,16 +104,16 @@ export default function TutorialPage() {
 
         <div className="flex flex-col justify-between gap-5 border-t border-border pt-5 md:border-l md:border-t-0 md:pl-6 md:pt-0">
           <div>
-            <p className="text-[11px] font-medium text-muted-foreground">当前内测包</p>
+            <p className="text-[11px] font-medium text-muted-foreground">手机版状态</p>
             <p className="mt-1 text-sm font-medium text-foreground">
-              {MOBILE_APP_BUILD_LABEL}
+              {MOBILE_APP_WEB_LABEL}
             </p>
             <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-              Android 手机扫码或直接下载安装；iOS 版本仍在准备中。
+              扫描二维码即可在手机浏览器打开；需要 Android 安装包时可在弹层内下载。
             </p>
           </div>
           <DownloadAppDialog
-            triggerLabel="打开下载二维码"
+            triggerLabel="打开手机版二维码"
             triggerClassName="h-11 w-full gap-2 px-4"
             triggerVariant="default"
           />

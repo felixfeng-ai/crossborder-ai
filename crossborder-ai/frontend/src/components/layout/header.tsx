@@ -313,18 +313,18 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
           )}
         </Button>
 
-        {/* App 下载是增长入口，保留在顶栏；低频设置收进工具菜单。 */}
+        {/* 手机版是增长入口，保留在顶栏；低频设置收进工具菜单。 */}
         <Button
           type="button"
           variant="outline"
           size="sm"
           className="min-h-11 min-w-11 gap-1.5 px-3 text-foreground xl:min-h-0 xl:min-w-0"
           onClick={() => setDownloadOpen(true)}
-          aria-label="下载 App"
-          title="下载 App"
+          aria-label="打开手机版"
+          title="打开手机版"
         >
           <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
-          <span className="hidden xl:inline">下载 App</span>
+          <span className="hidden xl:inline">手机版</span>
         </Button>
         {downloadOpen && (
           <Suspense fallback={null}>

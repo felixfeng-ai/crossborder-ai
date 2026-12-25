@@ -21,6 +21,24 @@
 
 每次 Web 推送不会自动触发 App OTA，移动端发布必须由人工确认。
 
+## Expo Web 手机版发布
+
+用于官网二维码和手机浏览器访问，与原生安装包发布相互独立：
+
+```bash
+cd crossborder-ai/mobile
+EXPO_PUBLIC_API_URL=https://veyaship.com \
+EXPO_PUBLIC_PREVIEW_MODE=0 \
+EXPO_PUBLIC_REQUIRE_REMOTE_API=1 \
+npx expo export --platform web --output-dir dist-web-production
+npx eas-cli@latest deploy --prod --non-interactive --export-dir dist-web-production
+```
+
+- 稳定生产地址：`https://veyaship-agent.expo.app`
+- 官网二维码与“打开手机版”入口读取 `VITE_MOBILE_APP_WEB_URL`，默认已经指向该地址。
+- 后端 CORS 必须信任 `https://veyaship-agent.expo.app`，否则手机版网页登录会被预检拦截。
+- Android 内测安装包仍独立保存在官网静态下载地址，不与手机版二维码混用。
+
 ## 真机必测清单
 
 - 登录、刷新 Token、退出和切换账号后不残留旧工作区数据。

@@ -43,7 +43,7 @@ import {
   type LandingPlan,
   type LandingSupportModuleIcon,
 } from '@/lib/landing/content'
-import { MOBILE_APP_BUILD_LABEL } from '@/lib/mobileDownload'
+import { MOBILE_APP_WEB_LABEL } from '@/lib/mobileDownload'
 import { useAuthStore } from '@/stores/authStore'
 
 const PILLAR_ICONS: Record<LandingCorePillarId, LucideIcon> = {
@@ -226,7 +226,7 @@ export default function LandingPage() {
             </Button>
             <div className="hidden sm:block">
               <DownloadAppDialog
-                triggerLabel="下载 App"
+                triggerLabel="手机版"
                 triggerClassName="h-9 gap-1.5 px-3 text-xs"
               />
             </div>
@@ -628,7 +628,7 @@ export default function LandingPage() {
 
               <div className="mt-6 flex flex-wrap items-center gap-3">
                 <DownloadAppDialog
-                  triggerLabel="下载 Android 内测版"
+                  triggerLabel="打开手机版"
                   triggerClassName="h-11 gap-2 px-4"
                   triggerVariant="default"
                 />
@@ -641,7 +641,7 @@ export default function LandingPage() {
                   查看 App 工作方式
                 </Button>
                 <span className="text-[11px] text-muted-foreground">
-                  {MOBILE_APP_BUILD_LABEL}
+                  {MOBILE_APP_WEB_LABEL}
                 </span>
               </div>
             </div>

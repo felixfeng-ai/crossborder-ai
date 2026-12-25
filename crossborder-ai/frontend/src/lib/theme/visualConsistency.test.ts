@@ -40,7 +40,9 @@ describe('工作台视觉一致性契约', () => {
     expect(mark).not.toContain('stroke="#FFFFFF"')
     expect(mark).toContain('stroke="currentColor"')
     expect(mark).toContain('fill="#E7A33A"')
-    expect(mobileAssets).toContain('brand/sign-in-mark@3x.png')
+    // Metro 会根据基础文件名自动选择 @2x/@3x，显式写 @3x 会破坏 Expo Web 解析。
+    expect(mobileAssets).toContain('brand/sign-in-mark.png')
+    expect(mobileAssets).not.toContain('brand/sign-in-mark@3x.png')
     expect(mobileAssets).not.toContain('brand/star-ark.png')
   })
 

@@ -9,8 +9,10 @@ import asyncio
 import base64
 import json
 import shutil
+import time
 import uuid
 from dataclasses import dataclass
+from enum import Enum
 from typing import Any
 
 import httpx
@@ -18,23 +20,22 @@ import httpx
 from app.core.config import settings
 from app.services import provider_config
 from app.services.language_service import detect_language
+from app.services.speech_context import STATIC_BUSINESS_HOTWORDS
 
 
-# 静态热词只覆盖高频平台和业务字段；店铺名、商品名等动态上下文后续按请求注入。
-DOUBAO_HOTWORDS = (
-    "Shopify",
-    "Temu",
-    "TikTok Shop",
-    "Amazon",
-    "1688",
-    "SKU",
-    "ASIN",
-    "FBA",
-    "FBM",
-    "listing",
-    "妥投",
-    "履约",
-)
+# 保留历史常量供旧调用读取；动态业务热词由 speech_context 注入。
+DOUBAO_HOTWORDS = STATIC_BUSINESS_HOTWORDS
+
+
+class SpeechErrorCode(str, Enum):
+    """移动端可稳定判断的转写错误码。"""
+
+    AUDIO_INVALID = "AUDIO_INVALID"
+    AUDIO_TOO_LARGE = "AUDIO_TOO_LARGE"
+    NO_SPEECH = "NO_SPEECH"
+    ASR_NOT_CONFIGURED = "ASR_NOT_CONFIGURED"
+    ASR_UNAVAILABLE = "ASR_UNAVAILABLE"
+    AUDIO_STORAGE_UNAVAILABLE = "AUDIO_STORAGE_UNAVAILABLE"
 
 
 class SpeechTranscriptionError(RuntimeError):
@@ -44,9 +45,80 @@ class SpeechTranscriptionError(RuntimeError):
     保持为 ``False``，避免把同一段无效录音重复发送给另一家供应商。
     """
 
-    def __init__(self, message: str, *, allow_fallback: bool = False):
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: SpeechErrorCode = SpeechErrorCode.ASR_UNAVAILABLE,
+        http_status: int = 503,
+        retryable: bool = False,
+        allow_fallback: bool = False,
+    ):
         super().__init__(message)
+        self.code = code
+        self.http_status = http_status
+        self.retryable = retryable
         self.allow_fallback = allow_fallback
+
+
+class SpeechProviderCircuitBreaker:
+    """进程内 Provider 熔断器，避免权限失败后每次都重复调用主服务。"""
+
+    def __init__(
+        self,
+        *,
+        failure_threshold: int | None = None,
+        cooldown_seconds: float | None = None,
+        clock=time.monotonic,
+    ):
+        self._failure_threshold = failure_threshold
+        self._cooldown_seconds = cooldown_seconds
+        self._clock = clock
+        self._failures: dict[str, int] = {}
+        self._open_until: dict[str, float] = {}
+
+    def _threshold(self) -> int:
+        return max(
+            1,
+            self._failure_threshold
+            if self._failure_threshold is not None
+            else settings.DOUBAO_ASR_CIRCUIT_FAILURE_THRESHOLD,
+        )
+
+    def _cooldown(self) -> float:
+        return max(
+            1.0,
+            self._cooldown_seconds
+            if self._cooldown_seconds is not None
+            else settings.DOUBAO_ASR_CIRCUIT_COOLDOWN_SECONDS,
+        )
+
+    def is_open(self, provider: str) -> bool:
+        until = self._open_until.get(provider)
+        if until is None:
+            return False
+        if self._clock() < until:
+            return True
+        self._open_until.pop(provider, None)
+        self._failures.pop(provider, None)
+        return False
+
+    def record_success(self, provider: str) -> None:
+        self._failures.pop(provider, None)
+        self._open_until.pop(provider, None)
+
+    def record_failure(self, provider: str) -> None:
+        failures = self._failures.get(provider, 0) + 1
+        self._failures[provider] = failures
+        if failures >= self._threshold():
+            self._open_until[provider] = self._clock() + self._cooldown()
+
+    def reset(self) -> None:
+        self._failures.clear()
+        self._open_until.clear()
+
+
+_speech_circuit = SpeechProviderCircuitBreaker()
 
 
 @dataclass(frozen=True)
@@ -85,9 +157,19 @@ class AliyunSpeechTranscriber:
         filename: str,
     ) -> SpeechTranscriptionResult:
         if not self.api_key:
-            raise SpeechTranscriptionError("语音转写服务尚未配置")
+            raise SpeechTranscriptionError(
+                "语音转写服务尚未配置",
+                code=SpeechErrorCode.ASR_NOT_CONFIGURED,
+                http_status=503,
+                retryable=False,
+            )
         if not audio:
-            raise SpeechTranscriptionError("没有收到有效语音")
+            raise SpeechTranscriptionError(
+                "没有收到有效语音",
+                code=SpeechErrorCode.AUDIO_INVALID,
+                http_status=400,
+                retryable=False,
+            )
 
         mime = (
             content_type
@@ -128,21 +210,54 @@ class AliyunSpeechTranscriber:
             )
         except httpx.HTTPError:
             raise SpeechTranscriptionError(
-                "语音识别服务暂时不可用，请稍后重试"
+                "语音识别服务暂时不可用，请稍后重试",
+                code=SpeechErrorCode.ASR_UNAVAILABLE,
+                http_status=503,
+                retryable=True,
             ) from None
         finally:
             if owns_client:
                 await client.aclose()
 
         if response.status_code >= 400:
-            raise SpeechTranscriptionError("语音识别失败，请重新录制")
+            if response.status_code in {401, 403}:
+                raise SpeechTranscriptionError(
+                    "语音转写服务配置无效，请联系管理员",
+                    code=SpeechErrorCode.ASR_NOT_CONFIGURED,
+                    http_status=503,
+                    retryable=False,
+                )
+            if response.status_code in {400, 415, 422}:
+                raise SpeechTranscriptionError(
+                    "录音格式无效，请重新录制",
+                    code=SpeechErrorCode.AUDIO_INVALID,
+                    http_status=400,
+                    retryable=False,
+                )
+            raise SpeechTranscriptionError(
+                "语音识别失败，请重新录制",
+                code=SpeechErrorCode.ASR_UNAVAILABLE,
+                http_status=503,
+                retryable=response.status_code == 429
+                or response.status_code >= 500,
+            )
         try:
             body = response.json()
         except ValueError as exc:
-            raise SpeechTranscriptionError("语音识别结果格式异常") from exc
+            raise SpeechTranscriptionError(
+                "语音识别结果格式异常",
+                code=SpeechErrorCode.ASR_UNAVAILABLE,
+                http_status=503,
+                retryable=True,
+            ) from exc
         transcript = _extract_transcript(body).strip()
         if not transcript:
-            raise SpeechTranscriptionError("没有识别到清晰的语音内容")
+            raise SpeechTranscriptionError(
+                "没有识别到清晰的语音内容",
+                code=SpeechErrorCode.NO_SPEECH,
+                http_status=422,
+                retryable=False,
+            )
         return SpeechTranscriptionResult(
             transcript=transcript,
             language=detect_language(transcript),
@@ -177,19 +292,31 @@ class DoubaoSpeechTranscriber:
         audio: bytes,
         content_type: str,
         filename: str,
+        hotwords: tuple[str, ...] | list[str] | None = None,
     ) -> SpeechTranscriptionResult:
         if not self.api_key:
             raise SpeechTranscriptionError(
                 "语音转写服务尚未配置",
+                code=SpeechErrorCode.ASR_NOT_CONFIGURED,
+                http_status=503,
+                retryable=False,
                 allow_fallback=True,
             )
         if not self.resource_id:
             raise SpeechTranscriptionError(
                 "豆包语音识别资源尚未配置",
+                code=SpeechErrorCode.ASR_NOT_CONFIGURED,
+                http_status=503,
+                retryable=False,
                 allow_fallback=True,
             )
         if not audio:
-            raise SpeechTranscriptionError("没有收到有效语音")
+            raise SpeechTranscriptionError(
+                "没有收到有效语音",
+                code=SpeechErrorCode.AUDIO_INVALID,
+                http_status=400,
+                retryable=False,
+            )
 
         normalized_audio, audio_format = await _prepare_doubao_audio(
             audio,
@@ -199,7 +326,8 @@ class DoubaoSpeechTranscriber:
         context = json.dumps(
             {
                 "hotwords": [
-                    {"word": word} for word in DOUBAO_HOTWORDS
+                    {"word": word}
+                    for word in (hotwords or DOUBAO_HOTWORDS)
                 ]
             },
             ensure_ascii=False,
@@ -234,11 +362,17 @@ class DoubaoSpeechTranscriber:
         except httpx.TimeoutException:
             raise SpeechTranscriptionError(
                 "豆包语音识别超时",
+                code=SpeechErrorCode.ASR_UNAVAILABLE,
+                http_status=503,
+                retryable=True,
                 allow_fallback=True,
             ) from None
         except httpx.HTTPError:
             raise SpeechTranscriptionError(
                 "豆包语音识别暂时不可用",
+                code=SpeechErrorCode.ASR_UNAVAILABLE,
+                http_status=503,
+                retryable=True,
                 allow_fallback=True,
             ) from None
         finally:
@@ -251,11 +385,19 @@ class DoubaoSpeechTranscriber:
         except ValueError as exc:
             raise SpeechTranscriptionError(
                 "豆包语音识别结果格式异常",
+                code=SpeechErrorCode.ASR_UNAVAILABLE,
+                http_status=503,
+                retryable=True,
                 allow_fallback=True,
             ) from exc
         transcript = _extract_doubao_transcript(body).strip()
         if not transcript:
-            raise SpeechTranscriptionError("没有识别到清晰的语音内容")
+            raise SpeechTranscriptionError(
+                "没有识别到清晰的语音内容",
+                code=SpeechErrorCode.NO_SPEECH,
+                http_status=422,
+                retryable=False,
+            )
         return SpeechTranscriptionResult(
             transcript=transcript,
             language=detect_language(transcript),
@@ -281,7 +423,12 @@ async def _prepare_doubao_audio(
         or converted[:4] != b"RIFF"
         or converted[8:12] != b"WAVE"
     ):
-        raise SpeechTranscriptionError("无法读取录音内容")
+        raise SpeechTranscriptionError(
+            "无法读取录音内容",
+            code=SpeechErrorCode.AUDIO_INVALID,
+            http_status=400,
+            retryable=False,
+        )
     return converted, "wav"
 
 
@@ -298,6 +445,9 @@ def _ffmpeg_executable() -> str:
     except (ImportError, RuntimeError):
         raise SpeechTranscriptionError(
             "服务器缺少音频转换组件",
+            code=SpeechErrorCode.ASR_UNAVAILABLE,
+            http_status=503,
+            retryable=True,
             allow_fallback=True,
         ) from None
 
@@ -328,6 +478,9 @@ async def _transcode_audio_to_wav(audio: bytes, content_type: str) -> bytes:
     except OSError as exc:
         raise SpeechTranscriptionError(
             "音频转换组件暂时不可用",
+            code=SpeechErrorCode.ASR_UNAVAILABLE,
+            http_status=503,
+            retryable=True,
             allow_fallback=True,
         ) from exc
     try:
@@ -338,10 +491,21 @@ async def _transcode_audio_to_wav(audio: bytes, content_type: str) -> bytes:
     except asyncio.TimeoutError as exc:
         process.kill()
         await process.wait()
-        raise SpeechTranscriptionError("音频转换超时，请重新录制") from exc
+        raise SpeechTranscriptionError(
+            "音频转换超时，请重新录制",
+            code=SpeechErrorCode.ASR_UNAVAILABLE,
+            http_status=503,
+            retryable=True,
+            allow_fallback=True,
+        ) from exc
     if process.returncode != 0 or not stdout:
         # FFmpeg 无法解码通常意味着文件损坏或伪装了 MIME，不做供应商重试。
-        raise SpeechTranscriptionError("录音格式无效，请重新录制")
+        raise SpeechTranscriptionError(
+            "录音格式无效，请重新录制",
+            code=SpeechErrorCode.AUDIO_INVALID,
+            http_status=400,
+            retryable=False,
+        )
     return stdout
 
 
@@ -353,8 +517,16 @@ def _raise_for_doubao_response_error(response: httpx.Response) -> None:
             response.status_code in {401, 403, 408, 425, 429}
             or response.status_code >= 500
         )
+        configured_error = response.status_code in {401, 403}
         raise SpeechTranscriptionError(
             "豆包语音识别暂时不可用",
+            code=(
+                SpeechErrorCode.ASR_NOT_CONFIGURED
+                if configured_error
+                else SpeechErrorCode.ASR_UNAVAILABLE
+            ),
+            http_status=503,
+            retryable=not configured_error,
             allow_fallback=allow_fallback,
         )
 
@@ -362,17 +534,33 @@ def _raise_for_doubao_response_error(response: httpx.Response) -> None:
     if not status_code or status_code == "20000000":
         return
     if status_code in {"20000003", "45000002"}:
-        raise SpeechTranscriptionError("没有检测到清晰的人声")
+        raise SpeechTranscriptionError(
+            "没有检测到清晰的人声",
+            code=SpeechErrorCode.NO_SPEECH,
+            http_status=422,
+            retryable=False,
+        )
     if status_code in {"45000001", "45000151"}:
-        raise SpeechTranscriptionError("录音格式或识别参数无效")
+        raise SpeechTranscriptionError(
+            "录音格式或识别参数无效",
+            code=SpeechErrorCode.AUDIO_INVALID,
+            http_status=400,
+            retryable=False,
+        )
     if status_code.startswith("550") or status_code.startswith("500"):
         raise SpeechTranscriptionError(
             "豆包语音识别暂时不可用",
+            code=SpeechErrorCode.ASR_UNAVAILABLE,
+            http_status=503,
+            retryable=True,
             allow_fallback=True,
         )
     # 未知业务错误以可恢复处理，确保语音入口不会因单个供应商变更而中断。
     raise SpeechTranscriptionError(
         "豆包语音识别暂时不可用",
+        code=SpeechErrorCode.ASR_UNAVAILABLE,
+        http_status=503,
+        retryable=True,
         allow_fallback=True,
     )
 
@@ -433,49 +621,84 @@ async def transcribe_mobile_audio(
     audio: bytes,
     content_type: str,
     filename: str,
+    hotwords: list[str] | tuple[str, ...] | None = None,
 ) -> SpeechTranscriptionResult:
     """用运行时配置优先转写，并在供应商级故障时安全降级。"""
 
-    doubao_api_key = provider_config.get("doubao_asr", "api_key")
-    if doubao_api_key.strip():
-        doubao = DoubaoSpeechTranscriber(
-            api_key=doubao_api_key,
-            base_url=provider_config.get(
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + max(1.0, settings.ASR_TOTAL_TIMEOUT_SECONDS)
+    try:
+        async with asyncio.timeout(
+            max(1.0, settings.ASR_TOTAL_TIMEOUT_SECONDS)
+        ):
+            doubao_api_key = provider_config.get(
                 "doubao_asr",
-                "base_url",
-                settings.DOUBAO_ASR_BASE_URL,
-            ),
-            resource_id=provider_config.get(
-                "doubao_asr",
-                "resource_id",
-                settings.DOUBAO_ASR_RESOURCE_ID,
-            ),
-        )
-        try:
-            return await doubao.transcribe(
+                "api_key",
+            )
+            if (
+                doubao_api_key.strip()
+                and not _speech_circuit.is_open("doubao_asr")
+            ):
+                remaining = max(1.0, deadline - loop.time())
+                doubao = DoubaoSpeechTranscriber(
+                    api_key=doubao_api_key,
+                    base_url=provider_config.get(
+                        "doubao_asr",
+                        "base_url",
+                        settings.DOUBAO_ASR_BASE_URL,
+                    ),
+                    resource_id=provider_config.get(
+                        "doubao_asr",
+                        "resource_id",
+                        settings.DOUBAO_ASR_RESOURCE_ID,
+                    ),
+                    timeout_seconds=min(
+                        settings.DOUBAO_ASR_TIMEOUT_SECONDS,
+                        remaining,
+                    ),
+                )
+                try:
+                    result = await doubao.transcribe(
+                        audio=audio,
+                        content_type=content_type,
+                        filename=filename,
+                        hotwords=hotwords,
+                    )
+                    _speech_circuit.record_success("doubao_asr")
+                    return result
+                except SpeechTranscriptionError as exc:
+                    if exc.allow_fallback:
+                        _speech_circuit.record_failure("doubao_asr")
+                    if not exc.allow_fallback:
+                        raise
+
+            remaining = max(1.0, deadline - loop.time())
+            transcriber = AliyunSpeechTranscriber(
+                api_key=provider_config.get("aliyun", "api_key"),
+                base_url=provider_config.get(
+                    "aliyun",
+                    "asr_base_url",
+                    settings.ALIYUN_ASR_BASE_URL,
+                ),
+                model=provider_config.get(
+                    "aliyun",
+                    "asr_model",
+                    settings.ALIYUN_ASR_MODEL,
+                ),
+                timeout_seconds=min(
+                    settings.ALIYUN_ASR_TIMEOUT_SECONDS,
+                    remaining,
+                ),
+            )
+            return await transcriber.transcribe(
                 audio=audio,
                 content_type=content_type,
                 filename=filename,
             )
-        except SpeechTranscriptionError as exc:
-            if not exc.allow_fallback:
-                raise
-
-    transcriber = AliyunSpeechTranscriber(
-        api_key=provider_config.get("aliyun", "api_key"),
-        base_url=provider_config.get(
-            "aliyun",
-            "asr_base_url",
-            settings.ALIYUN_ASR_BASE_URL,
-        ),
-        model=provider_config.get(
-            "aliyun",
-            "asr_model",
-            settings.ALIYUN_ASR_MODEL,
-        ),
-    )
-    return await transcriber.transcribe(
-        audio=audio,
-        content_type=content_type,
-        filename=filename,
-    )
+    except TimeoutError as exc:
+        raise SpeechTranscriptionError(
+            "语音识别超时，请稍后重试",
+            code=SpeechErrorCode.ASR_UNAVAILABLE,
+            http_status=503,
+            retryable=True,
+        ) from exc

@@ -17,4 +17,13 @@ describe("idempotent media upload retry", () => {
     expect(shouldRetryIdempotentUpload({ status: 409 }, 0)).toBe(false);
     expect(shouldRetryIdempotentUpload(new TypeError("Network request failed"), 1)).toBe(false);
   });
+
+  it("服务端明确返回 retryable 时优先遵循服务端分类", () => {
+    expect(
+      shouldRetryIdempotentUpload({ status: 503, retryable: false }, 0),
+    ).toBe(false);
+    expect(
+      shouldRetryIdempotentUpload({ status: 422, retryable: true }, 0),
+    ).toBe(true);
+  });
 });

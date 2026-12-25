@@ -53,6 +53,7 @@ import {
   customerIntentLabel,
   customerRiskLabel,
 } from "@/features/customer/risk-labels";
+import { clockOf, dateTimeText } from "@/features/time/relative";
 import { resolveQueryState } from "@/features/query-state/query-state";
 import {
   saveVideoToDevice,
@@ -877,10 +878,7 @@ export default function WorkItemScreen() {
               </Text>
               <Text style={styles.sectionMeta}>
                 任务 {workItemId.slice(0, 8).toUpperCase()} · 失败于{" "}
-                {new Date(item.updated_at).toLocaleTimeString("zh-CN", {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {clockOf(item.updated_at) ?? "--:--"}
               </Text>
             </View>
             <View style={styles.sectionCard}>
@@ -998,12 +996,7 @@ export default function WorkItemScreen() {
               <Text style={styles.infoTitle}>时间要求</Text>
               <Text style={styles.infoText}>
                 {item.due_at
-                  ? new Date(item.due_at).toLocaleString("zh-CN", {
-                      month: "numeric",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })
+                  ? (dateTimeText(item.due_at) ?? "没有硬性截止时间")
                   : "没有硬性截止时间"}
               </Text>
             </View>

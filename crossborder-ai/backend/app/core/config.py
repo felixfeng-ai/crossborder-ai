@@ -176,13 +176,30 @@ class Settings(BaseSettings):
         "https://dashscope.aliyuncs.com/compatible-mode/v1"
     )
     ALIYUN_ASR_MODEL: str = "qwen3-asr-flash"
-    ALIYUN_ASR_TIMEOUT_SECONDS: float = 60.0
+    ALIYUN_ASR_TIMEOUT_SECONDS: float = 18.0
     # 豆包语音识别优先复用即梦 Ark Key；独立 Key 只用于跨项目隔离部署。
     DOUBAO_ASR_API_KEY: Optional[str] = None
     DOUBAO_ASR_BASE_URL: str = "https://openspeech.bytedance.com/api/v3"
     DOUBAO_ASR_RESOURCE_ID: str = "volc.bigasr.auc_turbo"
-    DOUBAO_ASR_TIMEOUT_SECONDS: float = 60.0
+    DOUBAO_ASR_TIMEOUT_SECONDS: float = 20.0
     DOUBAO_ASR_TRANSCODE_TIMEOUT_SECONDS: float = 20.0
+    ASR_TOTAL_TIMEOUT_SECONDS: float = 45.0
+    DOUBAO_ASR_CIRCUIT_FAILURE_THRESHOLD: int = 3
+    DOUBAO_ASR_CIRCUIT_COOLDOWN_SECONDS: float = 300.0
+    # 第二阶段流式语音识别：与文件极速版资源分开配置，未开通时自动回退批处理。
+    MOBILE_VOICE_STREAMING_ENABLED: bool = True
+    DOUBAO_STREAM_ASR_API_KEY: Optional[str] = None
+    DOUBAO_STREAM_ASR_APP_KEY: Optional[str] = None
+    DOUBAO_STREAM_ASR_ACCESS_KEY: Optional[str] = None
+    DOUBAO_STREAM_ASR_WS_URL: str = (
+        "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"
+    )
+    DOUBAO_STREAM_ASR_RESOURCE_ID: str = "volc.seedasr.sauc.concurrent"
+    DOUBAO_STREAM_ASR_MODEL: str = "bigmodel"
+    VOICE_STREAM_TICKET_TTL_SECONDS: int = 60
+    VOICE_STREAM_IDLE_TIMEOUT_SECONDS: float = 10.0
+    VOICE_STREAM_FINAL_TIMEOUT_SECONDS: float = 5.0
+    VOICE_STREAM_CHUNK_MS: int = 100
     # 商品图片工作台的本地素材目录；上传后统一转码并去除原始元数据。
     IMAGE_STORAGE_DIR: str = "./storage/images"
     MAX_IMAGE_UPLOAD_BYTES: int = 12 * 1024 * 1024
@@ -193,6 +210,8 @@ class Settings(BaseSettings):
     AUDIO_STORAGE_DIR: str = "./storage/audio"
     AUDIO_OBJECT_PREFIX: str = "private/audio"
     MAX_AUDIO_UPLOAD_BYTES: int = 25 * 1024 * 1024
+    MOBILE_VOICE_MAX_BYTES: int = 10 * 1024 * 1024
+    MOBILE_VOICE_MAX_DURATION_MS: int = 60_000
     AUDIO_RETENTION_HOURS: int = 24
     S3_BUCKET: str = ""
     S3_REGION: str = ""

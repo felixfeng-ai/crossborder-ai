@@ -10,6 +10,8 @@ export function shouldRetryIdempotentUpload(
   if (attempt >= 1) return false;
   if (error instanceof TypeError) return true;
   if (!error || typeof error !== "object") return false;
+  const retryable = (error as { retryable?: unknown }).retryable;
+  if (typeof retryable === "boolean") return retryable;
   const status = (error as { status?: unknown }).status;
   return (
     typeof status === "number" &&

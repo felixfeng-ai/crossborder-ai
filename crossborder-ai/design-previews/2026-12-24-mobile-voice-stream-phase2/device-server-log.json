@@ -1,0 +1,149 @@
+{
+  "startedAt": "2026-12-24T18:25:15.265Z",
+  "loginRequests": [],
+  "ticketRequests": [
+    {
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/audio/stream-tickets",
+      "authorization": "Bearer device-access-token"
+    }
+  ],
+  "websocket": [
+    {
+      "path": "/ws/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/audio/stream",
+      "offeredProtocols": "veyaship.voice.v1,ticket.device-stream-ticket",
+      "selectedProtocol": "veyaship.voice.v1",
+      "binaryFrames": 0,
+      "pcmBytes": 0,
+      "partialSent": false,
+      "audioEnd": true,
+      "finalSent": true,
+      "receivedControl": [
+        "audio.end"
+      ]
+    }
+  ],
+  "agentTurnRequests": [],
+  "transcriptionRequests": [],
+  "otherRequests": [
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/timeline"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/timeline"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/bootstrap"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/timeline"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/daily-plan"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/commerce-stores"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    },
+    {
+      "method": "GET",
+      "path": "/api/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/stream"
+    }
+  ]
+}

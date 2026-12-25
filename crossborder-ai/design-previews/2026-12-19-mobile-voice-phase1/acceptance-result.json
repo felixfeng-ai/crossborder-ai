@@ -1,0 +1,76 @@
+{
+  "capturedAt": "2026-12-24T15:09:26.970Z",
+  "appUrl": "http://127.0.0.1:8081/",
+  "viewport": "390x844@2x",
+  "checks": {
+    "draftShown": true,
+    "rawTranscriptApplied": true,
+    "editedTranscriptApplied": true,
+    "didNotAutoCreateTurn": true,
+    "transcriptionUploaded": true,
+    "transcriptionHadFilePart": true,
+    "transcriptionHadDurationPart": true,
+    "transcriptionUsedBearerToken": true,
+    "transcriptionHadIdempotencyKey": true,
+    "oneAgentTurnCreated": true,
+    "turnInputTypeVoice": true,
+    "turnUsedEditedText": true,
+    "turnKeptAudioAssetId": true,
+    "turnUsedBearerToken": true,
+    "turnHadIdempotencyKey": true,
+    "noConsoleErrors": true
+  },
+  "requests": {
+    "transcription": {
+      "headers": {
+        "content-type": "multipart/form-data; boundary=----WebKitFormBoundaryXNpMpD1EJe6GLHn2",
+        "origin": "http://127.0.0.1:8081",
+        "referer": "http://127.0.0.1:8081/",
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.0.0 Safari/537.36",
+        "accept": "application/json",
+        "authorization": "Bearer e2e-access-token",
+        "idempotency-key": "voice-asset-1798124962912-8nvcfzpm",
+        "sec-ch-ua": "\"Google Chrome\";v=\"161\", \"Chromium\";v=\"161\", \"Not;A=Brand\";v=\"24\"",
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": "\"Windows\""
+      },
+      "hasFilePart": true,
+      "hasDurationPart": true,
+      "bodyBytes": 2959
+    },
+    "agentTurn": {
+      "headers": {
+        "origin": "http://127.0.0.1:8081",
+        "referer": "http://127.0.0.1:8081/",
+        "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.0.0 Safari/537.36",
+        "accept": "application/json",
+        "authorization": "Bearer e2e-access-token",
+        "content-type": "application/json",
+        "idempotency-key": "voice-1798124966082-mi6gmylj",
+        "sec-ch-ua": "\"Google Chrome\";v=\"161\", \"Chromium\";v=\"161\", \"Not;A=Brand\";v=\"24\"",
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": "\"Windows\""
+      },
+      "body": {
+        "input_type": "voice",
+        "text": "帮我看看今天的订单，有超时的先处理，优先退款",
+        "audio_asset_id": "88888888-8888-4888-8888-888888888888"
+      }
+    }
+  },
+  "counts": {
+    "transcription": 1,
+    "agentTurn": 1,
+    "agentTurnBeforeConfirm": 0,
+    "agentTurnBeforeSend": 0
+  },
+  "consoleErrors": [],
+  "screenshots": [
+    "mobile-home-390.png",
+    "mobile-recording-390.png",
+    "mobile-transcript-draft-390.png",
+    "mobile-transcript-edited-390.png",
+    "desktop-transcript-draft-1440.png",
+    "mobile-voice-sent-390.png"
+  ]
+}

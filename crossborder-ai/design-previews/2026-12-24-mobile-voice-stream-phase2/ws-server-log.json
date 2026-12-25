@@ -1,0 +1,12 @@
+[
+  {
+    "path": "/ws/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/audio/stream",
+    "offered_protocols": "veyaship.voice.v1, ticket.e2e-stream-ticket",
+    "selected_protocol": "veyaship.voice.v1",
+    "binary_frames": 6,
+    "pcm_bytes": 24576,
+    "audio_end": true,
+    "partial_sent": true,
+    "final_sent": true
+  }
+]

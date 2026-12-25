@@ -7,6 +7,7 @@ import json
 import httpx
 import pytest
 
+from app.core.config import settings
 from app.services.speech_transcription import (
     AliyunSpeechTranscriber,
     SpeechTranscriptionError,
@@ -461,6 +462,148 @@ async def test_aliyun_transcriber_rejects_missing_key_and_audio():
             content_type="audio/wav",
             filename="voice.wav",
         )
+
+
+@pytest.mark.asyncio
+async def test_speech_errors_carry_stable_code_status_and_retryability():
+    from app.services.speech_transcription import SpeechErrorCode
+
+    with pytest.raises(SpeechTranscriptionError) as missing:
+        await AliyunSpeechTranscriber(
+            api_key="",
+            base_url="https://dashscope.example/v1",
+            model="qwen3-asr-flash",
+        ).transcribe(
+            audio=b"audio",
+            content_type="audio/wav",
+            filename="voice.wav",
+        )
+    assert missing.value.code == SpeechErrorCode.ASR_NOT_CONFIGURED
+    assert missing.value.http_status == 503
+    assert missing.value.retryable is False
+
+    def silent_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            headers={"x-api-status-code": "20000003"},
+            json={"result": {"text": ""}},
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(silent_handler),
+    ) as client:
+        transcriber = speech_transcription.DoubaoSpeechTranscriber(
+            api_key="ark-key",
+            base_url="https://openspeech.example/api/v3",
+            resource_id="volc.bigasr.auc_turbo",
+            client=client,
+        )
+        with pytest.raises(SpeechTranscriptionError) as silence:
+            await transcriber.transcribe(
+                audio=WAV_AUDIO,
+                content_type="audio/wav",
+                filename="voice.wav",
+            )
+    assert silence.value.code == SpeechErrorCode.NO_SPEECH
+    assert silence.value.http_status == 422
+    assert silence.value.retryable is False
+
+
+def test_provider_circuit_opens_after_repeated_failures():
+    from app.services.speech_transcription import SpeechProviderCircuitBreaker
+
+    now = [100.0]
+    circuit = SpeechProviderCircuitBreaker(
+        failure_threshold=2,
+        cooldown_seconds=60,
+        clock=lambda: now[0],
+    )
+    assert circuit.is_open("doubao_asr") is False
+    circuit.record_failure("doubao_asr")
+    assert circuit.is_open("doubao_asr") is False
+    circuit.record_failure("doubao_asr")
+    assert circuit.is_open("doubao_asr") is True
+    now[0] = 160.01
+    assert circuit.is_open("doubao_asr") is False
+
+
+@pytest.mark.asyncio
+async def test_mobile_transcriber_skips_primary_during_circuit_cooldown(
+    monkeypatch,
+):
+    calls: list[str] = []
+    speech_transcription._speech_circuit.reset()
+    monkeypatch.setattr(
+        settings,
+        "DOUBAO_ASR_CIRCUIT_FAILURE_THRESHOLD",
+        2,
+    )
+    monkeypatch.setattr(
+        settings,
+        "DOUBAO_ASR_CIRCUIT_COOLDOWN_SECONDS",
+        300.0,
+    )
+
+    def fake_get(provider: str, field: str, default: str | None = None):
+        values = {
+            ("doubao_asr", "api_key"): "ark-key",
+            ("doubao_asr", "base_url"): "https://openspeech.example/api/v3",
+            ("doubao_asr", "resource_id"): "volc.bigasr.auc_turbo",
+            ("aliyun", "api_key"): "dashscope-key",
+            ("aliyun", "asr_base_url"): "https://dashscope.example/v1",
+            ("aliyun", "asr_model"): "qwen3-asr-flash",
+        }
+        return values.get((provider, field), default or "")
+
+    class FailingDoubao:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def transcribe(self, **_kwargs):
+            calls.append("doubao")
+            raise SpeechTranscriptionError(
+                "豆包权限不足",
+                code=speech_transcription.SpeechErrorCode.ASR_NOT_CONFIGURED,
+                http_status=503,
+                retryable=False,
+                allow_fallback=True,
+            )
+
+    class HealthyAliyun:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def transcribe(self, **_kwargs):
+            calls.append("aliyun")
+            return SpeechTranscriptionResult(
+                transcript="检查订单",
+                language="zh",
+                provider="aliyun",
+                model="qwen3-asr-flash",
+            )
+
+    monkeypatch.setattr(provider_config, "get", fake_get)
+    monkeypatch.setattr(
+        speech_transcription,
+        "DoubaoSpeechTranscriber",
+        FailingDoubao,
+    )
+    monkeypatch.setattr(
+        speech_transcription,
+        "AliyunSpeechTranscriber",
+        HealthyAliyun,
+    )
+    try:
+        for _ in range(3):
+            result = await transcribe_mobile_audio(
+                audio=WAV_AUDIO,
+                content_type="audio/wav",
+                filename="voice.wav",
+            )
+            assert result.provider == "aliyun"
+        assert calls == ["doubao", "aliyun", "doubao", "aliyun", "aliyun"]
+    finally:
+        speech_transcription._speech_circuit.reset()
 
 
 @pytest.mark.asyncio

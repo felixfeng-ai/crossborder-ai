@@ -2,6 +2,165 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.10.2 - 2026-12-25
+
+### 交付主题
+
+独立模拟器 Preview APK 二次视觉复验，以及首页缩略图、剩余中文日期展示的生产体验修复。
+
+### 业务变化
+
+- 首页“新品 Listing 已准备”的预览缩略图在原生 APK 中正常显示耳机、水瓶和绿植，不再出现空白圆角方框；带缩略图的行优先完整显示摘要，避免被截成“· 1…”，相对时间仍保留在无障碍标签中。
+- 合规报告列表、合规详情、出海验证详情与离线缓存提示统一显示确定性中文时间，例如“12月19日 10:10”，不再回落为 `12/19, 10:10 AM`。
+- 在独立只读 Android 15 模拟器上使用 `mobile-mcp` 复验首页、今日计划、任务详情、全部功能六分组、素材库、营销活动、通知、店铺、账号、合规、出海验证、投放状态与评价候选订单页面；确认入口完整、中文时间一致、无文字重叠。
+
+### 技术与数据
+
+- 新增 `features/commerce/preview-thumbnail-data.ts`，把 Preview 专用三张缩略图转为内嵌 data URI；`QuietTaskRow.tsx` 增加 `thumbnailSource`，优先匹配预览资源，再兼容生产绝对 URL 与 API 同源相对路径。
+- `features/activity/task-row-copy.ts` 增加可选 `includeRelativeTime` 参数；`QuietTaskRow` 可见文本使用紧凑摘要，无障碍标签保留完整时间。
+- `app/compliance.tsx`、`app/compliance/[reportId].tsx`、`app/validation/[experimentId].tsx`、`components/OfflineReadNotice.tsx` 改用 `dateTimeText`，不再调用依赖设备 locale 的日期格式化。
+- 新增 `quiet-task-row-contract.test.ts`、`locale-format-contract.test.ts`，扩展 `task-row-copy.test.ts` 回归覆盖面。
+- 无后端、数据库或 Web 改动；不影响现有 Web 平台功能。
+
+### 验证
+
+- 移动端全量覆盖率：`45 files / 148 tests passed`；语句 88.47%、分支 78.16%、函数 91.86%、行 90.86%。
+- 移动端 `npm run typecheck`、`npm run lint`、`git diff --check` 通过。
+- 当前工作区 Preview APK 重打包并使用 `apksigner verify` 通过 v2/v3 签名校验；在 `emulator-5556` 安装启动后完成真实页面与截图复验，证据保存于 `design-previews/2026-12-25-mobile-e2e-visual-recheck/`。
+- 后端本轮未改动，全量回归沿用前序结果：`1345 passed, 4 skipped`。
+
+### 当前边界
+
+- 本轮为 Preview 数据构建下的真机视觉与交互复验，未重复连接生产账号、外部平台 API、真实推送或对象存储；相关链路沿用前序版本验证结果。
+- 本轮未重复验证原生麦克风采集与真实豆包 ASR 音频帧，环境限制见 `v1.10.0`。
+- 为避免干扰另一会话，本轮使用独立 `emulator-5556` 只读实例；未修改或回退另一会话的工作区与安装包。
+
+## v1.10.1 - 2026-12-25
+
+### 交付主题
+
+模拟器端到端走查后的移动端体验修复：任务中文时间格式、无障碍朗读文案、长语音转写草稿多行展示和全部功能分组回归护栏。
+
+### 业务变化
+
+- 任务详情的截止时间改为确定性中文格式（如 `12月25日 13:42`），不再依赖设备 locale 的 `Intl` 数据；失败时间统一为 `HH:mm`。
+- 首页/计划中的普通任务行无障碍标签与可见文本复用同一份清洗后的描述，去掉摘要末尾标点，消除“回复草稿已写好。，4 小时前”这类重复标点朗读。
+- 语音转写草稿确认时，输入框自动增高为多行（42–108px），长语音指令开头不再被单行横向滚动截断；取消、重录或发送后恢复单行高度。
+- 全部功能分组增加回归测试，锁定商品、客户、订单、出海验证与投放、合规与风险、计划与设置六个分组及合规入口，避免后续构建缺失入口。
+
+### 技术与数据
+
+- `features/time/relative.ts` 新增 `dateTimeText`；`app/task/[workItemId].tsx` 替换 `toLocaleString/toLocaleTimeString` 的截止和失败时间展示。
+- 新增 `features/activity/task-row-copy.ts`，`QuietTaskRow` 统一生成可见文本和无障碍标签。
+- `Composer.tsx` 在 `voiceTranscript` 状态启用 `multiline`、`onContentSizeChange` 和高度夹取；保留文字输入单行发送行为。
+- 新增 `relative.test.ts`、`task-row-copy.test.ts`，扩展 `catalog.test.ts` 与 `voice-composer-contract.test.ts`。
+- 无后端和数据库改动。
+
+### 验证
+
+- 专项测试：`4 files / 16 tests passed`。
+- 移动端全量覆盖率：`43 files / 145 tests passed`；语句 88.47%、分支 78.16%、函数 91.86%、行 90.86%。
+- 移动端 `npm run typecheck`、`npm run lint`、`git diff --check` 通过。
+- 后端全量回归沿用本版本前一次结果：`1345 passed, 4 skipped`（本轮未改后端）。
+- 验收证据保存在 `design-previews/2026-12-25-mobile-e2e-functional/`。
+
+### 当前边界
+
+- 本轮修复基于真实模拟器走查结论和单测回归；由于另一个会话同时占用同一模拟器，修复后的 APK 尚未做二次真机视觉复核。
+- 当前安装的其它构建中“全部功能”未展示出海验证/投放/合规分组，本工作区目录模型和回归测试已包含这些分组，需要用本工作区重新构建后确认入口可见。
+- 生产测试账号会话在当前只读模拟器曾回退登录页，可能由 token 过期、其它会话登出或并发测试导致，仍需独立账号验证 refresh 流程。
+
+## v1.10.0 - 2026-12-24
+
+### 交付主题
+
+App 主对话语音输入第二阶段：流式转写、临时字幕、松手快速定稿与第一阶段批处理自动兜底。
+
+### 业务变化
+
+- 按住说话时，原生 App 边说边显示临时字幕；松手后快速替换为最终文本，继续进入可编辑草稿确认，不自动创建 Agent Turn。
+- 流式票据、WebSocket 连接、Provider 连接或定稿失败时，自动把同时录制的本地 WAV 交给第一阶段 `/audio/transcriptions`，卖家不需要重新说话。
+- 无清晰人声、音频格式无效、超过 60 秒等终态错误不重复上传，直接展示与第一阶段一致的提示。
+- 上滑取消、主动取消、切后台、切工作区或页面卸载会关闭流式连接、停止音频采集并清理临时录音，不创建 `AudioAsset` 或任务。
+- 最终定稿的音频写入现有 `AudioAsset`，审计继续保存 ASR 原始转写和卖家确认文本，不改变 `AgentTurnInput` 与后续 Agent 链路。
+
+### 技术与数据
+
+- 新增移动端流式 BFF：`POST /api/mobile/v1/workspaces/{workspace_id}/audio/stream-tickets` 签发 60 秒 `voice_stream` 作用域临时票据；`/ws/mobile/v1/workspaces/{workspace_id}/audio/stream` 使用 `Sec-WebSocket-Protocol` 携带票据，不把长期 access token 放进 URL。
+- 新增 `speech_stream_provider.py`：按火山引擎大模型流式 ASR 二进制协议实现 `bigmodel_async` 适配，使用 gzip payload、header/message type/sequence 解析，并支持热词 `corpus.context`。
+- 新增 `speech_streaming.py`：累计 PCM16 单声道 16kHz 音频，限制 60 秒/大小上限，按 250ms 节流推送带 revision 的临时文本，定稿封装 WAV 写入私有对象存储并创建 `AudioAsset`。
+- 新增 `routers/mobile_voice_stream.py` 路由与 `schemas/mobile_voice_stream.py` 响应模型，接入现有工作区角色鉴权、限流、热词上下文和 Nginx 现有 `/ws/` 代理。
+- 新增配置：`MOBILE_VOICE_STREAMING_ENABLED`、`DOUBAO_STREAM_ASR_*`、`VOICE_STREAM_TICKET_TTL_SECONDS`、`VOICE_STREAM_IDLE_TIMEOUT_SECONDS`、`VOICE_STREAM_FINAL_TIMEOUT_SECONDS`、`VOICE_STREAM_CHUNK_MS`；流式票据每分钟 12 次、每日 240 次限流；`requirements.txt` 显式声明 `websockets`。
+- 移动端新增 `voice-stream-client.ts`，负责 subprotocol 建连、二进制音频帧发送、revision 去重、定稿等待、取消、超时和错误归一化。
+- 移动端新增 `voice-stream-recorder.ts`：原生使用 SDK 58 已内置的 `expo-audio` `useAudioStream` 输出 int16 PCM，同时 `startFileRecordingAsync` 写 WAV 兜底；Web 预览使用 Web Audio `ScriptProcessor` 输出同格式 PCM，便于真实浏览器验收。
+- `Composer.tsx` 增加流式临时字幕条、流式录音分支与批处理静默回退；`app/index.tsx` 复用 `VoiceTranscriptDraft`，仍由用户确认后创建 Agent Turn；`api/client.ts` 增加票据请求与 WebSocket URL 解析。
+- 修复 Android 首次麦克风授权/权限请求期间 `AppState` 短暂离开 `active` 导致录音会话被误取消的问题：权限请求期间豁免后台清理，权限返回后再次校验 `AppState.currentState`。
+- 无数据库迁移；复用 `AudioAsset` 与现有 `/audio/transcriptions` 兜底接口。
+
+### 验证
+
+- 后端流式专项：`14 passed`（流式协议、票据、取消、超时、错误映射、存储失败与落库）。
+- 后端逻辑层覆盖率：`speech_stream_provider.py` 87%、`speech_streaming.py` 80%，合计 83%。
+- 后端全量：`1345 passed, 4 skipped`。
+- 移动端全量覆盖率：`41 files / 140 tests passed`；语句 88.47%、分支 78.16%、函数 91.86%、行 90.86%；`voice-stream-client.ts` 语句覆盖率 81.42%。
+- 移动端 `npm run typecheck`、`npm run lint`、`git diff --check` 通过。
+- 真实页面验收（Expo Web + 无头 Chrome + 假麦克风 + 本地流式 WebSocket 测试服务）：14 项检查全部通过；流式 trace 收到 6 个二进制音频帧、24576 bytes PCM、partial 与 final 均送达；关闭流式服务后自动调用批处理接口并显示兜底草稿；编辑后发送请求为 `input_type=voice`、编辑文本和原音频素材 ID。
+- 验收截图、WebSocket trace 和结果保存在 `design-previews/2026-12-24-mobile-voice-stream-phase2/`；可重复脚本为 `mobile/scripts/verify-voice-stream-phase2.mjs`、`mobile/scripts/voice-stream-test-server.py`。
+- Android 15 模拟器真机链路（`mobile-mcp 1.0.24` + `emulator-5554`）：通过 mobile-mcp 完成登录、进入语音模式、长按说话；票据请求携带 Bearer Token，WebSocket 使用 `veyaship.voice.v1 + ticket.device-stream-ticket` subprotocol，服务端收到 `audio.end` 并下发 `transcript.final`，App 展示“语音已转写，可修改后发送”和最终文本，截图保存在 `device-mobile-mcp-draft.png`，trace 保存在 `device-server-log.json`。
+- 真机模拟验证发现并修复权限弹窗引发的 AppState 误取消问题；复测中已授权场景可完成 ticket → WebSocket → final → 草稿。当前无头模拟器音频 HAL 报 `pcm_readi failed: cannot read/write stream data: I/O error`，导致 `binaryFrames=0`，原生 PCM 帧内容与真实 ASR 转写仍需在带麦克风的真机或有音频输入的模拟器复验。
+
+### 当前边界
+
+- 本机未调用真实豆包流式账号；生产需配置 `DOUBAO_STREAM_ASR_API_KEY`（或旧版 `DOUBAO_STREAM_ASR_APP_KEY + ACCESS_KEY`）及对应流式 `resource_id`。未配置或资源不可用时票据返回 `ASR_STREAM_NOT_CONFIGURED`，App 自动走第一阶段批处理。
+- 原生 `AudioStream` 的无头模拟器音频帧投递受音频 HAL I/O error 限制，尚未以真实 PCM 内容完成验证；需在真机或有可用音频输入的模拟器上复验原生采集与批处理兜底。Web 预览端已用假麦克风完成端到端验证。
+- 本轮未接入 TTS、连续语音对话、随时打断或端侧识别；未执行 `git commit`、`git push` 和生产部署。
+
+## v1.9.12 - 2026-12-24
+
+### 交付主题
+
+App 主对话语音输入第一阶段生产加固：录音状态机、转写草稿确认、结构化错误与限流防护、动态业务热词和真实页面验收。
+
+### 业务变化
+
+- 卖家松手后先看到可编辑的转写草稿，不再自动创建 Agent 任务；可取消、重新录制，或修改文字后手动发送。
+- 按住说话会展示准备、录音计时和停止状态；上滑 48px 或主动取消会丢弃本次录音，60 秒自动停止，录音或转写期间切到后台、切工作区或离开页面会中止任务并恢复音频模式。
+- 转写失败按原因给出明确中文提示：未检测到人声、录音格式无效、语音过长或过大、服务未配置、服务暂时不可用、请求过于频繁、超时或取消。
+- 只有网络抖动、超时或明确的临时服务故障才自动重试一次，并沿用同一个幂等键；静音、格式错误、配置错误和限流不会重复上传同一段录音。
+- 转写确认后发送的 Agent Turn 使用卖家修改后的文本，同时保留原音频素材 ID；服务端审计记录同时保存 ASR 原始转写和卖家确认文本。
+- 语音识别热词会注入当前工作区店铺名、近期商品名、SKU、平台授权账号名和当前活动标题，并过滤邮箱、电话和 URL。
+- 语音入口增加每分钟 6 次、每日 60 次的服务端限流，以及 60 秒、10MB 上传边界；旧客户端的上传协议保持兼容。
+
+### 技术与数据
+
+- 移动端新增纯录音状态机 `voice-capture-state.ts` 和转写草稿模型 `voice-transcript.ts`，拒绝准备期间早松手后迟到的录音启动事件，避免偷偷录音和重复提交。
+- `Composer.tsx` 接入状态机、取消手势、自动停止、后台清理与转写确认条；`app/index.tsx` 将转写和确认发送拆开，提交失败时保留转写稿和音频素材 ID。
+- `api/client.ts` 增加 45 秒转写超时、`AbortController` 取消、结构化错误码解析和 `retryable` 字段；`upload-retry.ts` 优先遵循服务端可重试分类。
+- 后端 `speech_transcription.py` 新增稳定错误码、HTTP 状态映射、总超时预算和豆包 Provider 进程内熔断器；豆包不可用时降级到 Qwen3-ASR-Flash。
+- 新增 `speech_context.py` 构建最多 32 个去重动态热词；语音接口注入可选活动上下文，并校验文件签名、大小、时长和限流。
+- `RateLimit` 增加可选结构化错误码参数，语音接口返回 `429 + code=RATE_LIMITED`，不改变其他接口原有字符串错误格式。
+- 复用现有 `AudioAsset` 与 `AgentTurnInput` 的 `transcript`、`text_content` 字段，不新增数据库迁移。
+- 修复 Web 预览中 `voiceSubmitError` 空字符串被当作裸文本节点导致的运行时报错，以及 Expo Web 无法解析显式 `@3x` 资源路径的问题。
+
+### 验证
+
+- 后端语音专项：`tests/test_speech_transcription.py`、`tests/test_speech_context.py` 共 `40 passed`；移动语音接口专项 `7 passed`；合计 `47 passed`。
+- 后端逻辑层覆盖率：`speech_transcription.py` 92%、`speech_context.py` 98%，合计 93%。
+- 后端全量：`1331 passed, 4 skipped`。
+- 移动端全量覆盖率：`40 files / 136 tests passed`；语句 92.06%、分支 85.89%、函数 96.87%、行 94.59%。
+- 移动端 `npm run typecheck`、`npm run lint` 通过；`git diff --check` 通过。
+- 真实页面验收（Expo Web + CDP 无头 Chrome + 假麦克风）：按住录音、松手转写、草稿不自动创建 Turn、编辑文本、确认发送共 16 项检查全部通过，控制台零错误。
+- 验收请求体确认：转写请求包含 `file`、`duration_ms`、Bearer Token 和 `Idempotency-Key`；Agent Turn 请求包含 `input_type=voice`、编辑后的 `text` 和原始 `audio_asset_id`。
+- 验收截图与结果保存在 `design-previews/2026-12-19-mobile-voice-phase1/`，可重复执行脚本为 `mobile/scripts/verify-voice-phase1.mjs`。
+
+### 当前边界
+
+- 本轮不接入实时流式 ASR、WebSocket、TTS、连续语音对话或端侧语音识别模型。
+- 豆包熔断器当前为单进程内存实现，多 worker 部署时各 worker 独立计数；如需全局共享可后续迁移到 Redis。
+- 真实豆包和 Qwen 外部调用未在本机执行，页面验收使用受控 mock 响应；上线前仍需配置真实密钥并做一次供应商冒烟验证。
+- 真机 iOS/Android 麦克风权限与音频格式转换未在本机执行，Web 端已使用假麦克风完成端到端交互验证。
+- 本轮未执行 `git commit`、`git push` 和生产部署。
+
 ## v1.9.11 - 2026-12-19
 
 ### 交付主题

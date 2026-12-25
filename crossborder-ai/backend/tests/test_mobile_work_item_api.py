@@ -1092,6 +1092,195 @@ async def test_voice_upload_rejects_forged_audio_content(
 
 
 @pytest.mark.asyncio
+async def test_voice_upload_maps_no_speech_to_422_without_retry(
+    client,
+    db_session,
+    tmp_path,
+    monkeypatch,
+):
+    from app.services.speech_transcription import (
+        SpeechErrorCode,
+        SpeechTranscriptionError,
+    )
+
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-voice-no-speech@example.com",
+        username="mobile-voice-no-speech",
+    )
+    monkeypatch.setattr(settings, "AUDIO_STORAGE_DIR", str(tmp_path))
+
+    async def fake_transcribe(*_args, **_kwargs):
+        raise SpeechTranscriptionError(
+            "没有听清，请重新录制",
+            code=SpeechErrorCode.NO_SPEECH,
+            http_status=422,
+            retryable=False,
+        )
+
+    monkeypatch.setattr(
+        "app.routers.mobile.transcribe_mobile_audio",
+        fake_transcribe,
+    )
+    response = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/audio/transcriptions",
+        headers={**headers, "Idempotency-Key": "voice-no-speech-route-1"},
+        files={
+            "file": (
+                "voice.m4a",
+                b"\x00\x00\x00\x18ftypmp42fake-audio",
+                "audio/mp4",
+            )
+        },
+        data={"duration_ms": "2100"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {
+        "code": "NO_SPEECH",
+        "message": "没有听清，请重新录制",
+        "retryable": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_voice_upload_passes_dynamic_hotwords_and_enforces_60_seconds(
+    client,
+    db_session,
+    tmp_path,
+    monkeypatch,
+):
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-voice-hotwords@example.com",
+        username="mobile-voice-hotwords",
+    )
+    monkeypatch.setattr(settings, "AUDIO_STORAGE_DIR", str(tmp_path))
+    captured: dict = {}
+
+    async def fake_hotwords(*_args, **_kwargs):
+        return ["Shopify", "Summer Water Fountain", "SKU-001"]
+
+    async def fake_transcribe(**kwargs):
+        captured.update(kwargs)
+        return SpeechTranscriptionResult(
+            transcript="检查夏季饮水机库存",
+            language="zh",
+            provider="doubao_asr",
+            model="volc.bigasr.auc_turbo",
+        )
+
+    monkeypatch.setattr(
+        "app.routers.mobile.build_speech_hotwords",
+        fake_hotwords,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "app.routers.mobile.transcribe_mobile_audio",
+        fake_transcribe,
+    )
+    response = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/audio/transcriptions",
+        headers={**headers, "Idempotency-Key": "voice-hotwords-route-1"},
+        files={
+            "file": (
+                "voice.m4a",
+                b"\x00\x00\x00\x18ftypmp42fake-audio",
+                "audio/mp4",
+            )
+        },
+        data={"duration_ms": "3000", "campaign_id": str(uuid.uuid4())},
+    )
+
+    assert response.status_code == 201
+    assert captured["hotwords"] == [
+        "Shopify",
+        "Summer Water Fountain",
+        "SKU-001",
+    ]
+
+    too_long = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/audio/transcriptions",
+        headers={**headers, "Idempotency-Key": "voice-too-long-route-1"},
+        files={
+            "file": (
+                "voice.m4a",
+                b"\x00\x00\x00\x18ftypmp42fake-audio",
+                "audio/mp4",
+            )
+        },
+        data={"duration_ms": "60001"},
+    )
+    assert too_long.status_code == 400
+    assert too_long.json()["detail"]["code"] == "AUDIO_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_voice_upload_is_rate_limited_per_authenticated_user(
+    client,
+    db_session,
+    tmp_path,
+    monkeypatch,
+):
+    from app.core import rate_limit
+
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-voice-rate-limit@example.com",
+        username="mobile-voice-rate-limit",
+    )
+    monkeypatch.setattr(settings, "AUDIO_STORAGE_DIR", str(tmp_path))
+    monkeypatch.setattr(rate_limit, "RATE_LIMIT_DISABLED", False)
+    rate_limit._rate_store.clear()
+
+    async def fake_transcribe(**_kwargs):
+        return SpeechTranscriptionResult(
+            transcript="检查今天的订单",
+            language="zh",
+            provider="doubao_asr",
+            model="volc.bigasr.auc_turbo",
+        )
+
+    monkeypatch.setattr(
+        "app.routers.mobile.transcribe_mobile_audio",
+        fake_transcribe,
+    )
+    try:
+        responses = []
+        for index in range(7):
+            responses.append(
+                await client.post(
+                    f"/api/mobile/v1/workspaces/{workspace.id}/audio/transcriptions",
+                    headers={
+                        **headers,
+                        "Idempotency-Key": f"voice-rate-{index}",
+                    },
+                    files={
+                        "file": (
+                            "voice.m4a",
+                            b"\x00\x00\x00\x18ftypmp42fake-audio",
+                            "audio/mp4",
+                        )
+                    },
+                    data={"duration_ms": "1200"},
+                )
+            )
+        assert [item.status_code for item in responses[:6]] == [201] * 6
+        assert responses[6].status_code == 429
+        detail = responses[6].json()["detail"]
+        assert detail == {
+            "code": "RATE_LIMITED",
+            "message": "请求过于频繁，请稍后重试",
+            "retryable": True,
+        }
+    finally:
+        rate_limit._rate_store.clear()
+
+
+@pytest.mark.asyncio
 async def test_voice_agent_turn_keeps_raw_and_edited_transcript(
     client,
     db_session,

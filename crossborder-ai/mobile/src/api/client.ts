@@ -24,6 +24,7 @@ import type {
   ReplyDraft,
   TimelineResponse,
   VoiceTranscriptionResponse,
+  VoiceStreamTicketResponse,
   WorkItemDetail,
   UserProfile,
   AdLaunchDraftListResponse,
@@ -60,12 +61,19 @@ export type AuthTokens = {
 export class ApiError extends Error {
   status: number;
   code?: string;
+  retryable?: boolean;
 
-  constructor(message: string, status: number, code?: string) {
+  constructor(
+    message: string,
+    status: number,
+    code?: string,
+    retryable?: boolean,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
     this.code = code;
+    this.retryable = retryable;
   }
 }
 
@@ -108,14 +116,28 @@ async function request<T>(
         ? "上传文件超过服务器允许大小，请压缩后重试。"
         : "请求失败，请稍后重试";
     let code: string | undefined;
+    let retryable: boolean | undefined;
     try {
       const payload = await response.json();
-      message = payload.detail || payload.error?.message || message;
-      code = payload.error?.code;
+      const detail = payload.detail;
+      if (typeof detail === "string") {
+        message = detail;
+      } else if (detail && typeof detail === "object") {
+        message =
+          detail.message || payload.error?.message || message;
+        code = detail.code || payload.error?.code;
+        retryable =
+          typeof detail.retryable === "boolean"
+            ? detail.retryable
+            : undefined;
+      } else {
+        message = payload.error?.message || message;
+        code = payload.error?.code;
+      }
     } catch {
       // Keep the user-safe fallback.
     }
-    throw new ApiError(message, response.status, code);
+    throw new ApiError(message, response.status, code, retryable);
   }
 
   if (response.status === 204) return undefined as T;
@@ -865,6 +887,11 @@ export async function transcribeVoiceAsset(
   workspaceId: string,
   source: UploadAudioSource,
   idempotencyKey: string,
+  options: {
+    campaignId?: string;
+    timeoutMs?: number;
+    signal?: AbortSignal;
+  } = {},
 ) {
   const buildForm = async () => {
     const form = new FormData();
@@ -872,6 +899,9 @@ export async function transcribeVoiceAsset(
       "duration_ms",
       String(Math.max(0, Math.round(source.durationMs))),
     );
+    if (options.campaignId) {
+      form.append("campaign_id", options.campaignId);
+    }
     if (Platform.OS === "web" && !source.file) {
       const audioResponse = await fetch(source.uri);
       if (!audioResponse.ok) {
@@ -885,6 +915,18 @@ export async function transcribeVoiceAsset(
   };
 
   for (let attempt = 0; ; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      Math.max(1_000, options.timeoutMs ?? 45_000),
+    );
+    const abortFromCaller = () => controller.abort();
+    if (options.signal?.aborted) controller.abort();
+    else {
+      options.signal?.addEventListener("abort", abortFromCaller, {
+        once: true,
+      });
+    }
     try {
       // 每次重试重新创建 FormData，避免原生文件体被首次请求消费。
       return await request<VoiceTranscriptionResponse>(
@@ -892,15 +934,52 @@ export async function transcribeVoiceAsset(
         {
           method: "POST",
           headers: { "Idempotency-Key": idempotencyKey },
+          signal: controller.signal,
           body: await buildForm(),
         },
         token,
       );
     } catch (error) {
+      if (controller.signal.aborted) {
+        if (options.signal?.aborted) {
+          throw new ApiError("已取消语音识别", 0, "CANCELLED", false);
+        }
+        throw new ApiError(
+          "语音识别超时，请稍后重试",
+          0,
+          "TIMEOUT",
+          false,
+        );
+      }
       if (!shouldRetryIdempotentUpload(error, attempt)) {
         throw error;
       }
       await new Promise((resolve) => setTimeout(resolve, 350));
+    } finally {
+      clearTimeout(timeout);
+      options.signal?.removeEventListener("abort", abortFromCaller);
     }
   }
+}
+
+export async function createVoiceStreamTicket(
+  token: string,
+  workspaceId: string,
+  campaignId?: string,
+) {
+  const query = campaignId
+    ? `?campaign_id=${encodeURIComponent(campaignId)}`
+    : "";
+  return request<VoiceStreamTicketResponse>(
+    `/api/mobile/v1/workspaces/${workspaceId}/audio/stream-tickets${query}`,
+    { method: "POST" },
+    token,
+  );
+}
+
+export function resolveVoiceStreamUrl(wsPath: string) {
+  const base = new URL(API_BASE_URL);
+  base.protocol = base.protocol === "https:" ? "wss:" : "ws:";
+  const path = wsPath.startsWith("/") ? wsPath : `/${wsPath}`;
+  return `${base.protocol}//${base.host}${path}`;
 }

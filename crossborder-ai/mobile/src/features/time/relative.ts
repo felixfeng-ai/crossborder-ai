@@ -40,6 +40,21 @@ export function clockOf(value?: string | null): string | null {
 }
 
 /**
+ * 「12月25日 13:42」。任务截止时间使用确定性中文格式，避免 Android Hermes
+ * 或设备 locale 缺失 Intl 数据时回落成英文 `12/25, 1:42 PM`。
+ */
+export function dateTimeText(value?: string | null): string | null {
+  const date = parseDate(value);
+  if (!date) return null;
+  const now = new Date();
+  const datePart =
+    date.getFullYear() === now.getFullYear()
+      ? `${date.getMonth() + 1}月${date.getDate()}日`
+      : `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`;
+  return `${datePart} ${clockOf(value)}`;
+}
+
+/**
  * 过去的相对时间。未来时间（数据时钟异常或计划尚未开始）退回时刻，
  * 绝不显示「-3 分钟前」这类负值。
  */

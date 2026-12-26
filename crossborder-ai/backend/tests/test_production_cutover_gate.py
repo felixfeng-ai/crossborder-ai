@@ -191,6 +191,7 @@ async def test_collect_cutover_snapshot_reports_schema_and_counts(
         "workspace_id",
         "plan_credits",
         "purchased_credits",
+        "reserved_credits",
         "credit_period_start",
         "updated_at",
     }

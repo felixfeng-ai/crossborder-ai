@@ -31,6 +31,7 @@
 - `agent_quote` 增加工作区报价；`workspace_billing` 增加预留、释放和消费能力；移动端、Web 和后台执行器共用同一计费服务。
 - 合并主线 `092_execution_quotes`、`093_quote_settlement_links` 与当前 `094_mobile_credit_reservations`，形成 `091 → 092 → 093 → 094` 单一正式迁移链；Agent 任务同时保留 `execution_quote_id` 与 `reserved_credits`，扣费流水透传报价引用供后台核对未关联扣费。
 - 移动端合并语音流式输入与 P0 报价确认：语音草稿先确认积分与文本，再创建带预留的 Agent 任务；取消、失败和部分完成会释放预留，Web 报价消费与移动端预留不会重复扣费。
+- `093_quote_settlement_links` 增加历史表存在性与列存在性保护，避免被错误 stamp 到旧版本且缺少 `agent_tasks` 等表的数据库在升级时中断；旧 revision 快照测试同步记录工作区钱包的 `reserved_credits` 列。
 - 新增 `workspace_time` 服务，统一解析和写入工作区业务时区；移动端时间线与每日计划忽略设备 `timezone` 查询参数。
 - 新增一次性密码重置令牌和可选 Resend 邮件投递；密码变更后令牌自动失效，重置和改密会撤销旧会话与设备推送。
 - App 离线缓存升级为 `veyaship.cache.v2`，增加账号/工作区作用域、会话级 bootstrap 缓存和离线状态存储。
@@ -51,6 +52,7 @@
 - 合并后后端分批回归：工作区计费与语音流 67 项、Agent 与工作区隔离 62 项、营销活动与投放 11 项通过；最终合并基线的对账与移动端组合 53 项通过。
 - 合并后 App：`npm run typecheck`、`npm run lint`、`npm test -- --run`（51 files / 168 tests）全部通过。
 - 合并后 Web：`npm test -- --run`（103 files / 381 tests）、两套 TypeScript 检查、Vite 生产构建与首屏预算检查全部通过；落地页首屏 `249 KB gzip`，工作台首屏 `209 KB gzip`。
+- 后端全量首跑 `1365 passed, 4 skipped`，定位 3 个兼容问题；修复后迁移漂移、旧 revision 快照与公共图片发布三个测试文件共 16 项全部通过。
 - 原生 Maestro 自动化矩阵尚未在本机执行，仍保留为真机/模拟器发布门禁。
 
 ### 当前边界

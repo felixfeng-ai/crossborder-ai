@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
   CheckCircle2,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react'
 
 import apiClient from '@/api/client'
+import ConfirmDialog from '@/components/common/ConfirmDialog'
 import {
   AdminError,
   AdminLoading,
@@ -53,6 +54,24 @@ type QuoteAuditItem = {
   cancelled_at: string | null
 }
 
+type UnlinkedDeduction = {
+  id: string
+  user_id: string
+  user_email: string
+  workspace_id: string | null
+  feature: string
+  reference_type: string | null
+  reference_id: string | null
+  deducted_credits: number
+  balance_after: number
+  description: string
+  created_at: string | null
+  refunded: boolean
+  refunded_credits: number
+  refund_transaction_id: string | null
+  refunded_at: string | null
+}
+
 type QuoteAuditList = {
   range_days: number
   generated_at: string
@@ -75,6 +94,14 @@ type QuoteAuditList = {
   capabilities: string[]
   items: QuoteAuditItem[]
   total_filtered: number
+  unlinked_summary: {
+    count: number
+    deducted_credits: number
+    refunded_count: number
+    unrefunded_count: number
+    refunded_credits: number
+  }
+  unlinked_deductions: UnlinkedDeduction[]
 }
 
 type QuoteAuditDetail = {
@@ -194,11 +221,15 @@ function AnomalyBadge({ finding }: { finding: AnomalyFinding }) {
 }
 
 export default function AdminExecutionQuotesPage() {
+  const queryClient = useQueryClient()
   const [days, setDays] = useState(30)
   const [status, setStatus] = useState('')
   const [capability, setCapability] = useState('')
   const [anomaly, setAnomaly] = useState('')
   const [selectedId, setSelectedId] = useState('')
+  const [refundTarget, setRefundTarget] = useState<UnlinkedDeduction | null>(
+    null,
+  )
 
   const query = useQuery<QuoteAuditList>({
     queryKey: [
@@ -233,6 +264,26 @@ export default function AdminExecutionQuotesPage() {
         `/admin/execution-quotes/${selectedId}`,
       )
       return response.data
+    },
+  })
+
+  const refundMutation = useMutation({
+    mutationFn: async (target: UnlinkedDeduction) => {
+      const response = await apiClient.post(
+        (
+          '/admin/execution-quotes/unlinked-transactions/' +
+          `${target.id}/refund`
+        ),
+        { note: '管理员确认历史无报价扣款补偿' },
+      )
+      return response.data
+    },
+    onSuccess: () => {
+      setRefundTarget(null)
+      void queryClient.invalidateQueries({
+        queryKey: ['admin-execution-quotes'],
+      })
+      void queryClient.invalidateQueries({ queryKey: ['admin-audits'] })
     },
   })
 
@@ -353,6 +404,91 @@ export default function AdminExecutionQuotesPage() {
                   ))}
                 </div>
               </button>
+            ))}
+          </div>
+        )}
+      </AdminPanel>
+
+      <AdminPanel
+        title="未关联报价扣款"
+        description="旧版页面或历史客户端遗留的付费扣款，确认后可幂等补偿积分"
+        action={
+          <span className="metric-number text-xs text-muted-foreground">
+            待补偿 {data.unlinked_summary.unrefunded_count} 笔 ·{' '}
+            {data.unlinked_summary.unrefunded_count > 0
+              ? `${formatNumber(
+                  data.unlinked_summary.deducted_credits -
+                    data.unlinked_summary.refunded_credits,
+                )} 积分`
+              : '0 积分'}
+          </span>
+        }
+      >
+        {refundMutation.isError && (
+          <p
+            role="alert"
+            className="border-b border-border px-4 py-2 text-xs text-[var(--factory-coral)]"
+          >
+            补偿失败，请检查流水状态后重试。
+          </p>
+        )}
+        {data.unlinked_deductions.length === 0 ? (
+          <div className="flex items-center gap-2 px-4 py-6 text-sm text-muted-foreground">
+            <CheckCircle2 className="h-4 w-4 text-[var(--factory-mint)]" />
+            当前筛选周期内没有未关联报价的付费扣款。
+          </div>
+        ) : (
+          <div className="divide-y divide-border">
+            {data.unlinked_deductions.map((deduction) => (
+              <div
+                key={deduction.id}
+                className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_140px_120px]"
+              >
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-sm font-medium text-foreground">
+                      -{deduction.deducted_credits} 积分
+                    </p>
+                    <AdminStatusPill
+                      tone={deduction.refunded ? 'good' : 'warning'}
+                    >
+                      {deduction.refunded ? '已补偿' : '待补偿'}
+                    </AdminStatusPill>
+                  </div>
+                  <p className="mt-1 truncate text-xs text-foreground">
+                    {deduction.description || deduction.feature}
+                  </p>
+                  <p className="mt-1 truncate text-[11px] text-muted-foreground">
+                    {deduction.user_email || deduction.user_id}
+                    {deduction.reference_type
+                      ? ` · ${deduction.reference_type} / ${deduction.reference_id || '-'}`
+                      : ''}
+                  </p>
+                </div>
+                <div className="text-xs">
+                  <p className="text-muted-foreground">功能与时间</p>
+                  <p className="mt-1 text-foreground">{deduction.feature}</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    {formatDateTime(deduction.created_at)}
+                  </p>
+                </div>
+                <div className="flex items-center sm:justify-end">
+                  {deduction.refunded ? (
+                    <span className="text-[11px] text-muted-foreground">
+                      {formatDateTime(deduction.refunded_at)}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="h-8 border border-border px-3 text-xs font-medium text-foreground transition-colors hover:bg-secondary disabled:opacity-50"
+                      disabled={refundMutation.isPending}
+                      onClick={() => setRefundTarget(deduction)}
+                    >
+                      补偿 {deduction.deducted_credits} 积分
+                    </button>
+                  )}
+                </div>
+              </div>
             ))}
           </div>
         )}
@@ -756,6 +892,28 @@ export default function AdminExecutionQuotesPage() {
           )}
         </AdminPanel>
       </div>
+      <ConfirmDialog
+        open={Boolean(refundTarget)}
+        title="补偿历史无报价扣款"
+        description={
+          refundTarget
+            ? `将向 ${refundTarget.user_email || refundTarget.user_id} 补偿 ${refundTarget.deducted_credits} 积分，并写入管理员审计日志。`
+            : ''
+        }
+        confirmLabel={
+          refundTarget
+            ? `确认补偿 ${refundTarget.deducted_credits} 积分`
+            : '确认补偿'
+        }
+        pending={refundMutation.isPending}
+        destructive={false}
+        onCancel={() => {
+          if (!refundMutation.isPending) setRefundTarget(null)
+        }}
+        onConfirm={() => {
+          if (refundTarget) refundMutation.mutate(refundTarget)
+        }}
+      />
     </div>
   )
 }

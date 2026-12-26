@@ -112,5 +112,8 @@ describe('管理员运营后台契约', () => {
     expect(page).toContain('积分流水')
     expect(page).toContain('关联任务')
     expect(page).toContain('脱敏报价快照与业务参数')
+    expect(page).toContain('未关联报价扣款')
+    expect(page).toContain('unlinked-transactions')
+    expect(page).toContain('ConfirmDialog')
   })
 })

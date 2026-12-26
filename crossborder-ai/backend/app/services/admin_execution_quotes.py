@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.action_run import ActionRun
@@ -25,6 +25,8 @@ from app.models.image_generation_task import ImageGenerationTask
 from app.models.marketing_video import MarketingVideoProject
 from app.models.user import User
 from app.models.video_generation_task import VideoGenerationTask
+from app.services.admin_audit import record_admin_action
+from app.services.credit_service import add_credits
 from app.services.execution_quote_service import serialize_execution_quote
 
 
@@ -48,6 +50,17 @@ _REFERENCE_MODELS = {
 
 _SUCCESS_STATUSES = {"succeeded", "completed", "processed", "executed"}
 _FAILED_STATUSES = {"failed", "canceled", "cancelled"}
+_UNLINKED_CHARGE_FEATURES = frozenset(
+    {
+        "ai_image",
+        "ai_video",
+        "marketing_video",
+        "batch_listing",
+        "agent_run",
+        "agent_workflow",
+    }
+)
+_UNLINKED_REFUND_FEATURE = "quote_unlinked_refund"
 _SENSITIVE_KEY_PARTS = (
     "token",
     "secret",
@@ -452,6 +465,219 @@ def _summarize(items: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+async def _load_unlinked_deductions(
+    db: AsyncSession,
+    *,
+    cutoff: datetime,
+    user_id: str = "",
+    limit: int = 100,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """查询缺少 quote_id 的付费扣款及对应补偿流水。"""
+
+    query = select(CreditTransaction).where(
+        CreditTransaction.quote_id.is_(None),
+        CreditTransaction.delta < 0,
+        CreditTransaction.feature.in_(_UNLINKED_CHARGE_FEATURES),
+        CreditTransaction.created_at >= cutoff,
+    )
+    normalized_user_id = str(user_id or "").strip()
+    if normalized_user_id:
+        target_user_id = _parse_uuid(normalized_user_id)
+        if target_user_id is None:
+            return [], {
+                "count": 0,
+                "deducted_credits": 0,
+                "refunded_count": 0,
+                "unrefunded_count": 0,
+                "refunded_credits": 0,
+            }
+        query = query.where(CreditTransaction.user_id == target_user_id)
+    rows = (
+        await db.execute(
+            query.order_by(desc(CreditTransaction.created_at)).limit(200)
+        )
+    ).scalars().all()
+    if not rows:
+        return [], {
+            "count": 0,
+            "deducted_credits": 0,
+            "refunded_count": 0,
+            "unrefunded_count": 0,
+            "refunded_credits": 0,
+        }
+
+    row_ids = {str(row.id) for row in rows}
+    refund_rows = (
+        await db.execute(
+            select(CreditTransaction)
+            .where(
+                CreditTransaction.feature == _UNLINKED_REFUND_FEATURE,
+                CreditTransaction.reference_type == "credit_transaction",
+                CreditTransaction.reference_id.in_(list(row_ids)),
+                CreditTransaction.delta > 0,
+            )
+            .order_by(desc(CreditTransaction.created_at))
+        )
+    ).scalars().all()
+    refund_by_original: dict[str, CreditTransaction] = {}
+    for refund in refund_rows:
+        if refund.reference_id and refund.reference_id not in refund_by_original:
+            refund_by_original[refund.reference_id] = refund
+
+    user_ids = {row.user_id for row in rows}
+    users = (
+        await db.execute(select(User).where(User.id.in_(user_ids)))
+    ).scalars().all()
+    user_by_id = {user.id: user for user in users}
+
+    items: list[dict[str, Any]] = []
+    for row in rows[:limit]:
+        refund = refund_by_original.get(str(row.id))
+        user = user_by_id.get(row.user_id)
+        items.append(
+            {
+                "id": str(row.id),
+                "user_id": str(row.user_id),
+                "user_email": str(user.email) if user else "",
+                "workspace_id": str(row.workspace_id) if row.workspace_id else None,
+                "feature": row.feature,
+                "reference_type": row.reference_type,
+                "reference_id": row.reference_id,
+                "deducted_credits": abs(int(row.delta or 0)),
+                "balance_after": int(row.balance_after or 0),
+                "description": row.description,
+                "created_at": _iso(row.created_at),
+                "refunded": refund is not None,
+                "refunded_credits": (
+                    int(refund.delta or 0) if refund is not None else 0
+                ),
+                "refund_transaction_id": str(refund.id) if refund else None,
+                "refunded_at": _iso(refund.created_at) if refund else None,
+            }
+        )
+    summary = {
+        "count": len(rows),
+        "deducted_credits": sum(abs(int(row.delta or 0)) for row in rows),
+        "refunded_count": len(refund_by_original),
+        "unrefunded_count": len(rows) - len(refund_by_original),
+        "refunded_credits": sum(
+            int(refund.delta or 0) for refund in refund_by_original.values()
+        ),
+    }
+    return items, summary
+
+
+def _unlinked_deduction_response(
+    original: CreditTransaction,
+    refund: CreditTransaction | None,
+    *,
+    already_refunded: bool,
+) -> dict[str, Any]:
+    return {
+        "id": str(original.id),
+        "transaction_id": str(original.id),
+        "amount": abs(int(original.delta or 0)),
+        "feature": original.feature,
+        "refund_transaction_id": str(refund.id) if refund else None,
+        "refunded": refund is not None,
+        "already_refunded": already_refunded,
+        "balance_after": int(refund.balance_after or 0) if refund else None,
+    }
+
+
+async def refund_unlinked_credit_deduction(
+    db: AsyncSession,
+    *,
+    transaction_id: UUID,
+    admin: User,
+    note: str = "",
+) -> dict[str, Any]:
+    """对无报价历史扣款做一次性积分补偿，并写入管理员审计日志。"""
+
+    original = (
+        await db.execute(
+            select(CreditTransaction)
+            .where(CreditTransaction.id == transaction_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if original is None:
+        raise LookupError("积分扣款流水不存在")
+    if (
+        original.quote_id is not None
+        or int(original.delta or 0) >= 0
+        or original.feature not in _UNLINKED_CHARGE_FEATURES
+    ):
+        raise ValueError("仅支持补偿未关联执行报价的付费扣款")
+
+    existing = (
+        await db.execute(
+            select(CreditTransaction).where(
+                CreditTransaction.feature == _UNLINKED_REFUND_FEATURE,
+                CreditTransaction.reference_type == "credit_transaction",
+                CreditTransaction.reference_id == str(original.id),
+                CreditTransaction.delta > 0,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return _unlinked_deduction_response(
+            original,
+            existing,
+            already_refunded=True,
+        )
+
+    user = await db.get(User, original.user_id)
+    if user is None:
+        raise ValueError("原始扣款用户不存在，无法补偿")
+    amount = abs(int(original.delta or 0))
+    clean_note = (note or "").strip()[:300]
+    description = "历史无报价扣款补偿"
+    if clean_note:
+        description = f"{description}：{clean_note}"
+    await add_credits(
+        db,
+        user,
+        amount,
+        feature=_UNLINKED_REFUND_FEATURE,
+        reference_type="credit_transaction",
+        reference_id=str(original.id),
+        description=description,
+    )
+    refund = (
+        await db.execute(
+            select(CreditTransaction)
+            .where(
+                CreditTransaction.feature == _UNLINKED_REFUND_FEATURE,
+                CreditTransaction.reference_type == "credit_transaction",
+                CreditTransaction.reference_id == str(original.id),
+                CreditTransaction.delta > 0,
+            )
+            .order_by(desc(CreditTransaction.created_at))
+            .limit(1)
+        )
+    ).scalar_one()
+    await record_admin_action(
+        db,
+        admin,
+        action="execution_quote.unlinked_charge.refund",
+        target_type="credit_transaction",
+        target_id=str(original.id),
+        changes={
+            "credits": amount,
+            "feature": original.feature,
+            "refund_transaction_id": str(refund.id),
+            "note": clean_note,
+        },
+    )
+    await db.flush()
+    return _unlinked_deduction_response(
+        original,
+        refund,
+        already_refunded=False,
+    )
+
+
 async def build_execution_quote_audit(
     db: AsyncSession,
     *,
@@ -479,6 +705,12 @@ async def build_execution_quote_audit(
     related = await _load_related_rows(db, list(quotes))
     ledger = await _load_ledger_rows(db, [quote.id for quote in quotes])
     users = await _load_users(db, list(quotes))
+    unlinked_deductions, unlinked_summary = await _load_unlinked_deductions(
+        db,
+        cutoff=cutoff,
+        user_id=user_id,
+        limit=safe_limit,
+    )
 
     all_items = [
         _serialize_item(
@@ -530,6 +762,8 @@ async def build_execution_quote_audit(
         "capabilities": capabilities,
         "items": filtered_items[:safe_limit],
         "total_filtered": len(filtered_items),
+        "unlinked_summary": unlinked_summary,
+        "unlinked_deductions": unlinked_deductions,
     }
 
 

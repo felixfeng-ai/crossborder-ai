@@ -3,6 +3,7 @@
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -11,10 +12,17 @@ from app.models.user import User
 from app.services.admin_execution_quotes import (
     build_execution_quote_audit,
     get_execution_quote_audit_detail,
+    refund_unlinked_credit_deduction,
 )
 
 
 router = APIRouter(prefix="/admin/execution-quotes", tags=["管理员报价审计"])
+
+
+class UnlinkedChargeRefundRequest(BaseModel):
+    """补偿历史无报价扣款时记录管理员说明。"""
+
+    note: str = Field(default="", max_length=300)
 
 
 @router.get("")
@@ -60,3 +68,33 @@ async def read_execution_quote_audit(
     if detail is None:
         raise HTTPException(status_code=404, detail="执行报价不存在")
     return detail
+
+
+@router.post("/unlinked-transactions/{transaction_id}/refund")
+async def refund_unlinked_charge(
+    transaction_id: str,
+    payload: UnlinkedChargeRefundRequest,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """对无报价历史扣款执行幂等积分补偿并写入管理员审计。"""
+
+    try:
+        parsed_transaction_id = UUID(transaction_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="无效的积分流水 ID") from exc
+    try:
+        result = await refund_unlinked_credit_deduction(
+            db,
+            transaction_id=parsed_transaction_id,
+            admin=admin,
+            note=payload.note,
+        )
+        await db.commit()
+        return result
+    except LookupError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

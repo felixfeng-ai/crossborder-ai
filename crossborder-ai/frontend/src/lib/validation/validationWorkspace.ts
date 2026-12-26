@@ -33,6 +33,23 @@ export interface ValidationWorkflowInput {
   latest_decision?: { decision: string } | null
 }
 
+export interface LandingDisplayCopyInput {
+  language: string
+  market: string
+  productName: string
+  title: string
+  headline: string
+  description: string
+}
+
+export interface LandingDisplayCopy {
+  localized: boolean
+  title: string
+  productName: string
+  headline: string
+  description: string
+}
+
 export interface ValidationWorkflowStep {
   id: string
   label: string
@@ -208,8 +225,16 @@ export function buildDefaultLandingPagePayload(
     experiment.language,
   )
   const productName = experiment.product_name.trim() || copy.productSnapshot
-  const headline = landingHeadline(locale, productName)
-  const description = landingDescription(locale, productName, marketLabel)
+  const canEmbedProductName = landingProductNameFitsLocale(
+    productName,
+    locale,
+  )
+  const headline = canEmbedProductName
+    ? landingHeadline(locale, productName)
+    : genericLandingHeadline(locale)
+  const description = canEmbedProductName
+    ? landingDescription(locale, productName, marketLabel)
+    : genericLandingDescription(locale, marketLabel)
   return {
     title: productName,
     headline,
@@ -228,6 +253,125 @@ export function buildDefaultLandingPagePayload(
       language: experiment.language,
       hero_image_url: experiment.product_image_url || '',
     },
+  }
+}
+
+const HAN_TEXT_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/
+
+/** 判断文本是否含汉字，用于阻止拉丁语页面嵌入未翻译的中文。 */
+export function containsHanText(value: string): boolean {
+  return HAN_TEXT_RE.test(value)
+}
+
+function landingProductNameFitsLocale(
+  productName: string,
+  locale: ValidationLocale,
+): boolean {
+  if (!containsHanText(productName)) return true
+  // 中文和日文可以自然容纳汉字商品名；英德法西页面不能直接拼接中文。
+  return locale === 'zh' || locale === 'ja'
+}
+
+function genericLandingProductName(locale: ValidationLocale): string {
+  switch (locale) {
+    case 'zh':
+      return '这款新产品'
+    case 'de':
+      return 'Neues Produkt'
+    case 'ja':
+      return '新商品'
+    case 'fr':
+      return 'Nouveau produit'
+    case 'es':
+      return 'Nuevo producto'
+    default:
+      return 'New product'
+  }
+}
+
+function genericLandingHeadline(locale: ValidationLocale): string {
+  switch (locale) {
+    case 'zh':
+      return '抢先了解这款新产品'
+    case 'de':
+      return 'Früher Zugang zu diesem neuen Produkt'
+    case 'ja':
+      return 'この新商品の先行案内を受け取る'
+    case 'fr':
+      return 'Découvrez ce nouveau produit en avant-première'
+    case 'es':
+      return 'Conoce este nuevo producto antes que nadie'
+    default:
+      return 'Get early access to this new product'
+  }
+}
+
+function genericLandingDescription(
+  locale: ValidationLocale,
+  marketName: string,
+): string {
+  switch (locale) {
+    case 'zh':
+      return `这款新产品正在面向${marketName}市场准备首批体验。留下联系方式后，我们会先与你确认价格、交付时间和相关条款，再决定是否继续。`
+    case 'de':
+      return `Dieses neue Produkt wird für einen frühen Marktstart im Markt ${marketName} vorbereitet. Hinterlassen Sie Ihre Daten; wir bestätigen Preis, Zeitplan und Bedingungen, bevor Sie sich entscheiden.`
+    case 'ja':
+      return `この新商品は${marketName}市場での先行提供を準備しています。ご連絡先をお知らせいただければ、価格・提供時期・条件を確認したうえでご案内します。`
+    case 'fr':
+      return `Ce nouveau produit se prépare pour une première disponibilité sur le marché ${marketName}. Laissez vos coordonnées : nous confirmerons le prix, le délai et les conditions avant tout engagement.`
+    case 'es':
+      return `Este nuevo producto se está preparando para un lanzamiento inicial en el mercado de ${marketName}. Déjanos tus datos y confirmaremos precio, plazo y condiciones antes de que decidas.`
+    default:
+      return `This new product is being prepared for an early release in the ${marketName} market. Leave your details and we will confirm price, timing, and terms before you commit.`
+  }
+}
+
+/**
+ * 对已保存的旧验证页做展示层兼容：目标语言为非中文时，
+ * 把历史默认文案中的中文商品名替换为目标语言通用表达，不改写人工填写的英文内容。
+ */
+export function resolveLandingDisplayCopy(
+  input: LandingDisplayCopyInput,
+): LandingDisplayCopy {
+  const locale = resolveValidationLocale(input.language)
+  const productName = input.productName.trim()
+  const localeAllowsHan = locale === 'zh' || locale === 'ja'
+  const hasMixedHan =
+    containsHanText(productName) ||
+    containsHanText(input.title) ||
+    containsHanText(input.headline) ||
+    containsHanText(input.description)
+  if (localeAllowsHan || !hasMixedHan) {
+    return {
+      localized: false,
+      title: input.title,
+      productName,
+      headline: input.headline,
+      description: input.description,
+    }
+  }
+  const genericName = genericLandingProductName(locale)
+  const marketName = getMarketDisplayName(input.market, input.language)
+  const title = containsHanText(input.title) ? genericName : input.title
+  const displayProductName = containsHanText(productName)
+    ? genericName
+    : productName
+  const headline = containsHanText(input.headline)
+    ? genericLandingHeadline(locale)
+    : input.headline
+  const description = containsHanText(input.description)
+    ? genericLandingDescription(locale, marketName)
+    : input.description
+  return {
+    localized:
+      title !== input.title ||
+      displayProductName !== productName ||
+      headline !== input.headline ||
+      description !== input.description,
+    title,
+    productName: displayProductName,
+    headline,
+    description,
   }
 }
 

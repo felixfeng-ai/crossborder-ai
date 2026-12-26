@@ -325,6 +325,15 @@ class DailyPlanResponse(BaseModel):
     items: list[DailyPlanItemSummary]
 
 
+class InitialWorkbenchResponse(BaseModel):
+    """Web 工作台首次进入所需的聚合数据。"""
+
+    bootstrap: BootstrapResponse
+    workspace_id: UUID | None = None
+    daily_plan: DailyPlanResponse | None = None
+    timeline: TimelineResponse | None = None
+
+
 class DeviceRegistrationRequest(BaseModel):
     expo_push_token: str = Field(min_length=10, max_length=500)
     platform: Literal["ios", "android", "web"]
@@ -465,6 +474,7 @@ class AgentTurnRequest(BaseModel):
     conversation_id: UUID | None = None
     # 营销 Agent 必须显式绑定活动，避免模型脱离真实活动事实。
     campaign_id: UUID | None = None
+    execution_quote_id: str | None = Field(default=None, max_length=64)
 
 
 class AgentTurnResponse(BaseModel):

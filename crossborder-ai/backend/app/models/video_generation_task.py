@@ -93,6 +93,12 @@ class VideoGenerationTask(Base):
     credits_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     credits_charged: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     credits_refunded: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    execution_quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("execution_quotes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     estimated_cost_micros: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     idempotency_key: Mapped[str | None] = mapped_column(String(100), nullable=True)
     cancel_requested: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

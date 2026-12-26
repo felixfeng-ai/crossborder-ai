@@ -1,21 +1,23 @@
 import { motion } from 'framer-motion'
+import type { ComponentType } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
   BookOpenText,
-  Bot,
   CheckCircle2,
   CircleDollarSign,
   Images,
   ListChecks,
   Package,
   Rocket,
+  ShieldCheck,
   Smartphone,
   Store,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DownloadAppDialog } from '@/components/layout/DownloadAppDialog'
-import { MOBILE_APP_BUILD_LABEL } from '@/lib/mobileDownload'
+import { AssistantMark } from '@/components/brand/AssistantMark'
+import { MOBILE_APP_WEB_LABEL } from '@/lib/mobileDownload'
 import {
   TUTORIAL_APP_MODE_POINTS,
   TUTORIAL_QUICK_LINKS,
@@ -24,10 +26,12 @@ import {
   type TutorialStepId,
 } from '@/lib/tutorial/content'
 
-const STEP_ICONS: Record<TutorialStepId, typeof Package> = {
+/** 教程步骤图标统一支持 Lucide 与小 Veya 标识。 */
+const STEP_ICONS: Record<TutorialStepId, ComponentType<{ className?: string }>> = {
   product: Package,
-  assistant: Bot,
+  assistant: AssistantMark,
   listing: ListChecks,
+  compliance: ShieldCheck,
   media: Images,
   publish: Store,
   account: CircleDollarSign,
@@ -46,11 +50,11 @@ export default function TutorialPage() {
       <header className="border-b border-border pb-8">
         <div className="flex items-center gap-2 text-xs font-medium text-[var(--factory-accent)]">
           <BookOpenText className="h-4 w-4" />
-          Web + App / 6 steps
+          Web + App / {TUTORIAL_STEPS.length} steps
         </div>
         <h1 className="page-title mt-3">VeyaShip 使用教程</h1>
         <p className="mt-3 max-w-3xl text-sm leading-7 text-muted-foreground">
-          从商品事实开始，依次完成 AI 判断、Listing 与合规、图片视频、素材沉淀和渠道发布。
+          从商品事实开始，依次完成 AI 判断、Listing、直接内容合规校验、图片视频、素材沉淀和渠道发布。
           复杂配置在 Web 完成，离开电脑后由 App 接住今日计划、语音指令和未完成任务。
         </p>
         <div className="mt-6 flex flex-wrap gap-2">
@@ -63,11 +67,11 @@ export default function TutorialPage() {
             onClick={() => navigate('/app/agent')}
             className="h-10 gap-2"
           >
-            <Bot className="h-4 w-4" />
+            <AssistantMark className="h-4 w-4" />
             打开 AI 决策助手
           </Button>
           <DownloadAppDialog
-            triggerLabel="下载 Android 内测版"
+            triggerLabel="打开手机版"
             triggerClassName="h-10 gap-2 px-4"
           />
         </div>
@@ -100,16 +104,16 @@ export default function TutorialPage() {
 
         <div className="flex flex-col justify-between gap-5 border-t border-border pt-5 md:border-l md:border-t-0 md:pl-6 md:pt-0">
           <div>
-            <p className="text-[11px] font-medium text-muted-foreground">当前内测包</p>
+            <p className="text-[11px] font-medium text-muted-foreground">手机版状态</p>
             <p className="mt-1 text-sm font-medium text-foreground">
-              {MOBILE_APP_BUILD_LABEL}
+              {MOBILE_APP_WEB_LABEL}
             </p>
             <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-              Android 手机扫码或直接下载安装；iOS 版本仍在准备中。
+              扫描二维码即可在手机浏览器打开；需要 Android 安装包时可在弹层内下载。
             </p>
           </div>
           <DownloadAppDialog
-            triggerLabel="打开下载二维码"
+            triggerLabel="打开手机版二维码"
             triggerClassName="h-11 w-full gap-2 px-4"
             triggerVariant="default"
           />

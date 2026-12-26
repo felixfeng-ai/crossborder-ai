@@ -3,8 +3,8 @@
 @tailwind utilities;
 
 /*
- * 字体与 drama-outline 保持同一事实：
- * 中文优先系统栈，Inter 只负责西文与普通数字，JetBrains Mono 负责标识与数值。
+ * 中文优先使用系统苹方、微软雅黑和 Android 系统字体；仅在缺少系统中文的平台按需加载 Noto；
+ * Inter 只负责西文与普通数字，JetBrains Mono 负责标识与数值。
  */
 @font-face {
   font-family: "Inter";
@@ -24,9 +24,8 @@
 
 @layer base {
   :root {
-    --font-cjk: "Noto Sans SC", "MiSans", "HarmonyOS Sans SC",
-      "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
-      "Hiragino Sans GB", sans-serif;
+    --font-cjk: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC",
+      "MiSans", "HarmonyOS Sans SC", "Hiragino Sans GB", sans-serif;
     --font-latin: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
     --font-ui: var(--font-latin), var(--font-cjk), sans-serif;
     --font-data: var(--font-latin);
@@ -215,6 +214,7 @@
     letter-spacing: 0;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
+    font-optical-sizing: auto;
     font-synthesis: none;
     font-feature-settings: "kern" 1, "calt" 1;
   }

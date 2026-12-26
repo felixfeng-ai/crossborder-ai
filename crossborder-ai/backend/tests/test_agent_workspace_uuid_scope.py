@@ -16,6 +16,7 @@ from app.models.user import User
 from app.models.workspace import Workspace, WorkspaceMember
 from app.services.ai.agent_orchestrator import AgentOrchestrator
 from app.services import agent_task_executor
+from app.services.workspace_billing import activate_workspace_plan
 from app.services.workspaces import ensure_personal_workspace
 
 
@@ -123,6 +124,13 @@ async def test_agent_idempotency_key_is_scoped_by_workspace(
     user, _personal, team = await _workspace_pair(db_session)
     user.plan = "standard"
     user.credits = 10
+    # 新版 Agent 报价按当前工作区计算资格；团队工作区也需要独立开通套餐。
+    await activate_workspace_plan(
+        db_session,
+        workspace=team,
+        plan="standard",
+        payer_user_id=user.id,
+    )
     await db_session.commit()
     common_headers = {
         **auth_headers,

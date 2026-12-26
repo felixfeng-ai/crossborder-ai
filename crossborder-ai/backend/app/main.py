@@ -27,10 +27,11 @@ from app.models.user import InsufficientCreditsError
 from app.services.workspace_billing_reconciliation import (
     BillingSpendingBlockedError,
 )
-from app.routers import auth, users, products, content, images, videos, marketing_videos, marketing_campaigns, marketing_copy, marketing_creative_trends, marketing_distribution, ad_launches, youtube_ads, market_validations, public_validations, marketing_analytics, marketing_profit, marketing_attribution, billing, shopify, batch, radar, ledger, analytics, agent, listings, platforms, product_variants, catalog, operations, voc, ip_risk, platform_policies, compliance, releases
+from app.routers import auth, users, products, content, images, videos, marketing_videos, marketing_campaigns, marketing_copy, marketing_creative_trends, marketing_distribution, ad_launches, youtube_ads, market_validations, public_validations, marketing_analytics, marketing_profit, marketing_attribution, billing, shopify, batch, radar, ledger, analytics, agent, listings, platforms, product_variants, catalog, operations, voc, ip_risk, platform_policies, compliance, releases, execution_quotes
 from app.routers import (
     telemetry,
     admin_analytics,
+    admin_execution_quotes,
     feedback,
     admin_feedback,
     admin_plans,
@@ -38,6 +39,7 @@ from app.routers import (
 )
 from app.routers import settings as settings_router
 from app.routers import mobile as mobile_router
+from app.routers import mobile_voice_stream as mobile_voice_stream_router
 from app.routers import ops_metrics as ops_metrics_router
 from app.api.v1.endpoints import payments as payments_router
 
@@ -255,6 +257,7 @@ app.include_router(radar.router, prefix=API_PREFIX)
 app.include_router(ledger.router, prefix=API_PREFIX)
 app.include_router(analytics.router, prefix=API_PREFIX)
 app.include_router(agent.router, prefix=API_PREFIX)
+app.include_router(execution_quotes.router, prefix=API_PREFIX)
 app.include_router(listings.router, prefix=API_PREFIX)
 app.include_router(platforms.router, prefix=API_PREFIX)
 app.include_router(product_variants.router, prefix=API_PREFIX)
@@ -267,12 +270,15 @@ app.include_router(compliance.router, prefix=API_PREFIX)
 app.include_router(releases.router, prefix=API_PREFIX)
 app.include_router(telemetry.router, prefix=API_PREFIX)
 app.include_router(admin_analytics.router, prefix=API_PREFIX)
+app.include_router(admin_execution_quotes.router, prefix=API_PREFIX)
 app.include_router(feedback.router, prefix=API_PREFIX)
 app.include_router(admin_feedback.router, prefix=API_PREFIX)
 app.include_router(admin_plans.router, prefix=API_PREFIX)
 app.include_router(admin_audit.router, prefix=API_PREFIX)
 app.include_router(ops_metrics_router.router, prefix=API_PREFIX)
 app.include_router(mobile_router.router)
+app.include_router(mobile_voice_stream_router.http_router)
+app.include_router(mobile_voice_stream_router.ws_router)
 
 
 # --- Health Check ---

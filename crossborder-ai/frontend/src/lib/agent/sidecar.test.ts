@@ -88,4 +88,18 @@ describe('agent sidecar context', () => {
     expect(buildSidecarPlaceholder(imageContext)).toContain('当前图片')
     expect(buildSidecarPlaceholder(videoContext)).toContain('当前视频')
   })
+
+  it('把商品 360 上下文和快捷动作带入全局助手', () => {
+    const productContext = {
+      route: '/app/products/product-1',
+      page: '商品 360',
+      details: ['商品：便携咖啡杯', '1688 货源', 'Listing 2 条'],
+      product_id: 'product-1',
+    }
+
+    expect(buildSidecarIntro(productContext)).toContain('当前商品')
+    expect(buildSidecarQuickActions(productContext).map((item) => item.label))
+      .toEqual(['诊断当前商品', '规划 Listing', '规划商品素材', '检查发布就绪'])
+    expect(buildSidecarPlaceholder(productContext)).toContain('当前商品')
+  })
 })

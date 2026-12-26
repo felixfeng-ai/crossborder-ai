@@ -4,7 +4,7 @@ from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -18,6 +18,7 @@ from app.services.compliance_service import (
     get_workspace_report,
     list_compliance_candidates,
     list_workspace_reports,
+    manual_input_from_report,
     review_compliance_report,
     serialize_workspace_report,
 )
@@ -29,8 +30,24 @@ router = APIRouter(prefix="/compliance", tags=["Compliance"])
 class CreateComplianceReportRequest(BaseModel):
     """统一合规检查目标。"""
 
-    subject_type: Literal["listing", "marketing_copy"]
-    subject_id: UUID
+    subject_type: Literal["listing", "marketing_copy", "manual_text"]
+    subject_id: UUID | None = None
+    content: str | None = Field(default=None, max_length=20000)
+    platform: str | None = Field(default=None, max_length=40)
+
+    @model_validator(mode="after")
+    def validate_target(self):
+        """直接输入必须有正文；已有对象仍必须提供主体标识。"""
+
+        if self.subject_type == "manual_text":
+            normalized = (self.content or "").strip()
+            if not normalized:
+                raise ValueError("请输入要检查的内容")
+            self.content = normalized
+            self.platform = (self.platform or "general").strip().lower()
+        elif self.subject_id is None:
+            raise ValueError("请选择要检查的对象")
+        return self
 
 
 class ReviewComplianceReportRequest(BaseModel):
@@ -124,6 +141,8 @@ async def create_compliance_report(
             db,
             subject_type=payload.subject_type,
             subject_id=payload.subject_id,
+            content=payload.content,
+            platform=payload.platform,
             context=context,
             current_user=current_user,
         )
@@ -151,10 +170,16 @@ async def recheck_compliance_report(
     if report is None:
         raise HTTPException(status_code=404, detail="合规报告不存在")
     try:
+        content = None
+        platform = None
+        if report.subject_type == "manual_text":
+            content, platform = manual_input_from_report(report)
         result = await build_compliance_report(
             db,
             subject_type=report.subject_type,
             subject_id=report.subject_id,
+            content=content,
+            platform=platform,
             context=context,
             current_user=current_user,
         )

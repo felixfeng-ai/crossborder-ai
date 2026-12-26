@@ -10,6 +10,20 @@ from pydantic_settings import BaseSettings
 from pydantic import model_validator
 import json
 
+TRUSTED_FIRST_PARTY_CORS_ORIGINS = [
+    "https://veyaship.com",
+    "https://www.veyaship.com",
+    "https://veyaship-agent.expo.app",
+]
+
+DEFAULT_BACKEND_CORS_ORIGINS = [
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "http://localhost",
+    "https://localhost",
+    *TRUSTED_FIRST_PARTY_CORS_ORIGINS,
+]
+
 
 class Settings(BaseSettings):
     """Application settings loaded from environment variables."""
@@ -111,22 +125,33 @@ class Settings(BaseSettings):
     BILLING_OBSERVATION_BATCH_SIZE: int = 500
 
     # --- CORS ---
-    BACKEND_CORS_ORIGINS: List[str] = [
-        "http://localhost:5173",
-        "http://localhost:3000",
-        "http://localhost",
-        "https://localhost",
-    ]
+    BACKEND_CORS_ORIGINS: List[str] = list(DEFAULT_BACKEND_CORS_ORIGINS)
 
     @model_validator(mode="before")
     @classmethod
     def parse_cors_origins(cls, values: dict) -> dict:
         origins = values.get("BACKEND_CORS_ORIGINS")
+        parsed: List[str]
         if isinstance(origins, str):
             try:
-                values["BACKEND_CORS_ORIGINS"] = json.loads(origins)
+                loaded = json.loads(origins)
+                parsed = (
+                    [str(origin).strip() for origin in loaded if str(origin).strip()]
+                    if isinstance(loaded, list)
+                    else [str(loaded).strip()]
+                )
             except json.JSONDecodeError:
-                values["BACKEND_CORS_ORIGINS"] = [origins]
+                parsed = [origins]
+        elif isinstance(origins, list):
+            parsed = [str(origin).strip() for origin in origins if str(origin).strip()]
+        else:
+            parsed = list(DEFAULT_BACKEND_CORS_ORIGINS)
+        # 第一方 Web 与 Expo Web 生产域名始终受信，避免部署环境变量覆盖后
+        # 手机网页版登录、上传和实时接口被浏览器 CORS 拦截。
+        for origin in TRUSTED_FIRST_PARTY_CORS_ORIGINS:
+            if origin not in parsed:
+                parsed.append(origin)
+        values["BACKEND_CORS_ORIGINS"] = parsed
         return values
 
     @model_validator(mode="after")
@@ -176,13 +201,30 @@ class Settings(BaseSettings):
         "https://dashscope.aliyuncs.com/compatible-mode/v1"
     )
     ALIYUN_ASR_MODEL: str = "qwen3-asr-flash"
-    ALIYUN_ASR_TIMEOUT_SECONDS: float = 60.0
+    ALIYUN_ASR_TIMEOUT_SECONDS: float = 18.0
     # 豆包语音识别优先复用即梦 Ark Key；独立 Key 只用于跨项目隔离部署。
     DOUBAO_ASR_API_KEY: Optional[str] = None
     DOUBAO_ASR_BASE_URL: str = "https://openspeech.bytedance.com/api/v3"
     DOUBAO_ASR_RESOURCE_ID: str = "volc.bigasr.auc_turbo"
-    DOUBAO_ASR_TIMEOUT_SECONDS: float = 60.0
+    DOUBAO_ASR_TIMEOUT_SECONDS: float = 20.0
     DOUBAO_ASR_TRANSCODE_TIMEOUT_SECONDS: float = 20.0
+    ASR_TOTAL_TIMEOUT_SECONDS: float = 45.0
+    DOUBAO_ASR_CIRCUIT_FAILURE_THRESHOLD: int = 3
+    DOUBAO_ASR_CIRCUIT_COOLDOWN_SECONDS: float = 300.0
+    # 第二阶段流式语音识别：与文件极速版资源分开配置，未开通时自动回退批处理。
+    MOBILE_VOICE_STREAMING_ENABLED: bool = True
+    DOUBAO_STREAM_ASR_API_KEY: Optional[str] = None
+    DOUBAO_STREAM_ASR_APP_KEY: Optional[str] = None
+    DOUBAO_STREAM_ASR_ACCESS_KEY: Optional[str] = None
+    DOUBAO_STREAM_ASR_WS_URL: str = (
+        "wss://openspeech.bytedance.com/api/v3/sauc/bigmodel_async"
+    )
+    DOUBAO_STREAM_ASR_RESOURCE_ID: str = "volc.seedasr.sauc.concurrent"
+    DOUBAO_STREAM_ASR_MODEL: str = "bigmodel"
+    VOICE_STREAM_TICKET_TTL_SECONDS: int = 60
+    VOICE_STREAM_IDLE_TIMEOUT_SECONDS: float = 10.0
+    VOICE_STREAM_FINAL_TIMEOUT_SECONDS: float = 5.0
+    VOICE_STREAM_CHUNK_MS: int = 100
     # 商品图片工作台的本地素材目录；上传后统一转码并去除原始元数据。
     IMAGE_STORAGE_DIR: str = "./storage/images"
     MAX_IMAGE_UPLOAD_BYTES: int = 12 * 1024 * 1024
@@ -193,6 +235,8 @@ class Settings(BaseSettings):
     AUDIO_STORAGE_DIR: str = "./storage/audio"
     AUDIO_OBJECT_PREFIX: str = "private/audio"
     MAX_AUDIO_UPLOAD_BYTES: int = 25 * 1024 * 1024
+    MOBILE_VOICE_MAX_BYTES: int = 10 * 1024 * 1024
+    MOBILE_VOICE_MAX_DURATION_MS: int = 60_000
     AUDIO_RETENTION_HOURS: int = 24
     S3_BUCKET: str = ""
     S3_REGION: str = ""

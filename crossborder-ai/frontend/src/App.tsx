@@ -4,6 +4,7 @@ import { RouteFallback } from '@/components/common/RouteFallback'
 import { useAuthStore } from '@/stores/authStore'
 import { AdminGuard } from '@/pages/admin/AdminGuard'
 import { lazyWithRetry } from '@/lib/performance/lazyLoad'
+import { Toaster } from '@/components/ui/Toaster'
 
 const PUBLIC_LEGAL_PATHS = [
   '/terms',
@@ -70,6 +71,9 @@ const AdminAnalyticsPage = lazyWithRetry(() => import('@/pages/admin/AdminAnalyt
 const AdminPerformancePage = lazyWithRetry(() => import('@/pages/admin/AdminPerformancePage'))
 const AdminPlansPage = lazyWithRetry(() => import('@/pages/admin/AdminPlansPage'))
 const AdminFeedbackPage = lazyWithRetry(() => import('@/pages/admin/AdminFeedbackPage'))
+const AdminExecutionQuotesPage = lazyWithRetry(
+  () => import('@/pages/admin/AdminExecutionQuotesPage'),
+)
 const AdminAuditPage = lazyWithRetry(() => import('@/pages/admin/AdminAuditPage'))
 const AdminProvidersPage = lazyWithRetry(() => import('@/pages/admin/AdminProvidersPage'))
 const AdminPoliciesPage = lazyWithRetry(() => import('@/pages/admin/AdminPoliciesPage'))
@@ -83,8 +87,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 export default function App() {
   return (
-    <Suspense fallback={<RouteFallback fullScreen />}>
-      <Routes>
+    <>
+      <Suspense fallback={<RouteFallback fullScreen />}>
+        <Routes>
       {/* 公开页面 */}
       <Route path="/" element={<LandingPage />} />
       <Route path="/v/:publicId" element={<PublicValidationPage />} />
@@ -114,6 +119,7 @@ export default function App() {
         <Route path="plans" element={<AdminPlansPage />} />
         <Route path="orders" element={<AdminUpgradesPage />} />
         <Route path="feedback" element={<AdminFeedbackPage />} />
+        <Route path="execution-quotes" element={<AdminExecutionQuotesPage />} />
         <Route path="audit" element={<AdminAuditPage />} />
         <Route path="providers" element={<AdminProvidersPage />} />
         <Route path="policies" element={<AdminPoliciesPage />} />
@@ -173,8 +179,10 @@ export default function App() {
       </Route>
 
       {/* 未匹配 → 跳首页 */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </Suspense>
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+      <Toaster />
+    </>
   )
 }

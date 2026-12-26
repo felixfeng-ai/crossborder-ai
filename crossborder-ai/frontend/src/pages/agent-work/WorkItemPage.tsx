@@ -125,7 +125,7 @@ export default function WorkItemPage() {
             onClick={() => navigate('/app/today')}
           >
             <ArrowLeft className="mr-2 h-4 w-4" />
-            今日 Agent
+            今日工作
           </Button>
           <div className="flex items-center gap-2">
             <Badge variant={statusVariant(status.tone)}>{status.label}</Badge>

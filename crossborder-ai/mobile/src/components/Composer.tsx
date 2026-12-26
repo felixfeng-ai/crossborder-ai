@@ -20,13 +20,16 @@ import {
   Keyboard,
   Link2,
   Plus,
+  RotateCcw,
   ScanLine,
+  X,
 } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import type { ElementRef } from "react";
 import {
   Alert,
   ActivityIndicator,
+  AppState,
   Modal,
   Platform,
   Pressable,
@@ -39,8 +42,27 @@ import type { TextStyle } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { colors, fonts } from "@/design/tokens";
+import { resolveVoiceStreamUrl } from "@/api/client";
+import type {
+  VoiceStreamTicketResponse,
+  VoiceTranscriptionResponse,
+} from "@/api/types";
 import { shouldShowSendButton } from "./composer-state";
 import { describeVoiceFailure } from "@/features/media/voice-errors";
+import {
+  initialVoiceCaptureState,
+  reduceVoiceCapture,
+  type VoiceCaptureEvent,
+} from "@/features/media/voice-capture-state";
+import type { VoiceTranscriptDraft } from "@/features/media/voice-transcript";
+import {
+  VoiceStreamClient,
+  shouldFallbackVoiceStream,
+} from "@/features/media/voice-stream-client";
+import {
+  useVoiceStreamRecorder,
+  type VoiceStreamFallbackAsset,
+} from "@/features/media/voice-stream-recorder";
 
 const webInputStyle =
   Platform.OS === "web"
@@ -62,9 +84,17 @@ export type AudioRecordingAsset = {
 type Props = {
   sending?: boolean;
   voiceProcessing?: boolean;
+  voiceTranscript?: VoiceTranscriptDraft | null;
+  voiceSubmitting?: boolean;
+  voiceSubmitError?: string;
   onSendText: (text: string) => Promise<boolean | void> | boolean | void;
   onPickedImage?: (asset: ImagePickerAsset) => void;
   onRecorded?: (asset: AudioRecordingAsset) => Promise<void> | void;
+  requestVoiceStreamTicket?: () => Promise<VoiceStreamTicketResponse>;
+  onVoiceStreamFinal?: (transcription: VoiceTranscriptionResponse) => void;
+  onSubmitVoiceDraft?: (text: string) => Promise<boolean>;
+  onVoiceTranscriptChange?: (text: string) => void;
+  onCancelVoiceDraft?: () => void;
   draft?: { id: number; text: string } | null;
   onDraftApplied?: (id: number) => void;
 };
@@ -90,24 +120,94 @@ function audioFileDescriptor(uri: string) {
 export function Composer({
   sending,
   voiceProcessing,
+  voiceTranscript,
+  voiceSubmitting,
+  voiceSubmitError,
   onSendText,
   onPickedImage,
   onRecorded,
+  requestVoiceStreamTicket,
+  onVoiceStreamFinal,
+  onSubmitVoiceDraft,
+  onVoiceTranscriptChange,
+  onCancelVoiceDraft,
   draft,
   onDraftApplied,
 }: Props) {
   const [value, setValue] = useState("");
-  const [recording, setRecording] = useState(false);
+  const [capture, setCapture] = useState(initialVoiceCaptureState);
+  const [cancelArmed, setCancelArmed] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(false);
   const [voiceMode, setVoiceMode] = useState(false);
+  const [streamPartialText, setStreamPartialText] = useState("");
+  const [streamFinalizing, setStreamFinalizing] = useState(false);
+  const [voiceDraftInputHeight, setVoiceDraftInputHeight] = useState(42);
   const [inputMode, setInputMode] = useState<"default" | "link" | "order">(
     "default",
   );
-  const started = useRef(false);
+  const captureRef = useRef(initialVoiceCaptureState);
+  const recorderActiveRef = useRef(false);
+  const stoppingRef = useRef(false);
+  const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  const pressStartYRef = useRef(0);
+  const cancelArmedRef = useRef(false);
+  const appliedVoiceAssetRef = useRef<string | null>(null);
+  const recordingSessionRef = useRef(0);
   const inputRef = useRef<ElementRef<typeof TextInput>>(null);
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(recorder, 250);
+  const streamSessionRef = useRef<{
+    client: VoiceStreamClient;
+    sessionId: string;
+  } | null>(null);
+  const streamRecordingRef = useRef(false);
+  const streamErrorRef = useRef<unknown>(null);
+  const permissionPendingRef = useRef(false);
+  const voiceStreamRecorder = useVoiceStreamRecorder({
+    onChunk: (chunk) => {
+      const session = streamSessionRef.current;
+      if (
+        !session ||
+        !streamRecordingRef.current ||
+        session.sessionId !== captureRef.current.sessionId
+      ) {
+        return;
+      }
+      try {
+        session.client.sendAudio(chunk);
+      } catch (reason) {
+        streamErrorRef.current = reason;
+      }
+    },
+  });
+  const streamRecorderRef = useRef(voiceStreamRecorder);
+  const onVoiceStreamFinalRef = useRef(onVoiceStreamFinal);
+  useEffect(() => {
+    streamRecorderRef.current = voiceStreamRecorder;
+    onVoiceStreamFinalRef.current = onVoiceStreamFinal;
+  });
+  const recording = capture.phase === "recording";
+  const starting = capture.phase === "starting";
+  const processingVoice = Boolean(voiceProcessing || streamFinalizing);
+  const busyWithVoice =
+    processingVoice || capture.phase === "stopping";
+
+  const transition = (event: VoiceCaptureEvent) => {
+    const next = reduceVoiceCapture(captureRef.current, event);
+    captureRef.current = next;
+    setCapture(next);
+    return next;
+  };
+
+  const clearAutoStop = () => {
+    if (autoStopTimerRef.current) {
+      clearTimeout(autoStopTimerRef.current);
+      autoStopTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (!draft?.text) return;
@@ -120,10 +220,67 @@ export function Composer({
     return () => clearTimeout(timer);
   }, [draft, onDraftApplied]);
 
+  useEffect(() => {
+    if (!voiceTranscript) {
+      appliedVoiceAssetRef.current = null;
+      return;
+    }
+    if (appliedVoiceAssetRef.current === voiceTranscript.assetId) return;
+    appliedVoiceAssetRef.current = voiceTranscript.assetId;
+    setValue(voiceTranscript.transcript);
+    setVoiceMode(false);
+    setInputMode("default");
+    const timer = setTimeout(() => inputRef.current?.focus(), 120);
+    return () => clearTimeout(timer);
+  }, [voiceTranscript]);
+
+  useEffect(() => {
+    const stopOnBackground = (nextState: string) => {
+      if (nextState === "active") return;
+      if (nextState !== "unmount" && permissionPendingRef.current) return;
+      clearAutoStop();
+      captureRef.current = initialVoiceCaptureState;
+      setCapture(initialVoiceCaptureState);
+      setCancelArmed(false);
+      cancelArmedRef.current = false;
+      stoppingRef.current = false;
+      streamRecordingRef.current = false;
+      streamSessionRef.current?.client.cancel();
+      streamSessionRef.current = null;
+      void streamRecorderRef.current.cancel().catch(() => undefined);
+      setStreamPartialText("");
+      setStreamFinalizing(false);
+      if (recorderActiveRef.current) {
+        recorderActiveRef.current = false;
+        void recorder.stop().catch(() => undefined);
+        void setAudioModeAsync({ allowsRecording: false }).catch(
+          () => undefined,
+        );
+      }
+    };
+    const subscription = AppState.addEventListener(
+      "change",
+      stopOnBackground,
+    );
+    return () => {
+      subscription.remove();
+      stopOnBackground("unmount");
+    };
+  }, [recorder]);
+
   const submit = async () => {
     const text = value.trim();
     if (!text || sending) return;
     setInputMode("default");
+    if (voiceTranscript) {
+      if (!onSubmitVoiceDraft) return;
+      const submitted = await onSubmitVoiceDraft(text);
+      if (!submitted) return;
+      appliedVoiceAssetRef.current = null;
+      setVoiceDraftInputHeight(42);
+      setValue("");
+      return;
+    }
     const accepted = await onSendText(text);
     // 报价取消、余额不足或发送失败时保留原文，避免用户重新输入。
     if (accepted !== false) setValue("");
@@ -175,37 +332,154 @@ export function Composer({
     setTimeout(() => inputRef.current?.focus(), 220);
   };
 
-  const startRecording = async () => {
-    if (recording) return;
-    const permission = await requestRecordingPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert("无法录音", "请在系统设置中允许麦克风权限。");
-      return;
-    }
-    await setAudioModeAsync({
-      allowsRecording: true,
-      playsInSilentMode: true,
-    });
-    await recorder.prepareToRecordAsync();
-    recorder.record({ forDuration: 60 });
-    started.current = true;
-    setRecording(true);
+  const restoreAudioMode = async () => {
+    await setAudioModeAsync({ allowsRecording: false }).catch(
+      () => undefined,
+    );
   };
 
-  const finishRecording = async () => {
-    if (!started.current) return;
-    started.current = false;
+  async function cancelStreamSession(sessionId?: string) {
+    const session = streamSessionRef.current;
+    if (session && (!sessionId || session.sessionId === sessionId)) {
+      streamSessionRef.current = null;
+      session.client.cancel();
+      streamRecordingRef.current = false;
+      await streamRecorderRef.current.cancel().catch(() => undefined);
+      setStreamPartialText("");
+      setStreamFinalizing(false);
+    }
+  }
+
+  async function finishStreamRecording(
+    sessionId: string,
+    session: { client: VoiceStreamClient; sessionId: string },
+  ) {
+    setStreamFinalizing(true);
+    streamRecordingRef.current = false;
+    let fallbackAsset: VoiceStreamFallbackAsset | null = null;
+    try {
+      fallbackAsset = await streamRecorderRef.current
+        .stop()
+        .catch(() => null);
+      await restoreAudioMode();
+      if (streamErrorRef.current) {
+        throw streamErrorRef.current;
+      }
+      const transcription = await session.client.finish();
+      streamSessionRef.current = null;
+      streamErrorRef.current = null;
+      setStreamPartialText("");
+      transition({ type: "recording_stopped", sessionId });
+      onVoiceStreamFinalRef.current?.(transcription);
+    } catch (reason) {
+      streamSessionRef.current = null;
+      if (
+        shouldFallbackVoiceStream(reason) &&
+        fallbackAsset &&
+        onRecorded
+      ) {
+        try {
+          await onRecorded({
+            uri: fallbackAsset.uri,
+            name: fallbackAsset.name,
+            type: fallbackAsset.type,
+            durationMs: fallbackAsset.durationMs,
+            file: fallbackAsset.file,
+          });
+          streamErrorRef.current = null;
+          setStreamPartialText("");
+          transition({ type: "recording_stopped", sessionId });
+          return;
+        } catch (fallbackReason) {
+          streamErrorRef.current = null;
+          transition({ type: "cancel_requested" });
+          Alert.alert(
+            "语音识别失败",
+            describeVoiceFailure(fallbackReason),
+          );
+          return;
+        }
+      }
+      const code = (reason as { code?: string } | null)?.code;
+      streamErrorRef.current = null;
+      transition({ type: "cancel_requested" });
+      if (code !== "CANCELLED") {
+        Alert.alert("语音识别失败", describeVoiceFailure(reason));
+      }
+    } finally {
+      await streamRecorderRef.current
+        .discardFallback()
+        .catch(() => undefined);
+      setStreamFinalizing(false);
+      setStreamPartialText("");
+      await restoreAudioMode();
+    }
+  }
+
+  async function cancelActiveRecording() {
+    clearAutoStop();
+    transition({ type: "cancel_requested" });
+    setCancelArmed(false);
+    cancelArmedRef.current = false;
+    stoppingRef.current = false;
+    if (streamSessionRef.current || streamRecordingRef.current) {
+      await cancelStreamSession();
+    }
+    if (recorderActiveRef.current) {
+      recorderActiveRef.current = false;
+      await recorder.stop().catch(() => undefined);
+    }
+    await restoreAudioMode();
+  }
+
+  async function finishRecording() {
+    const current = captureRef.current;
+    if (
+      current.phase === "idle" ||
+      current.phase === "stopping" ||
+      !current.sessionId
+    ) {
+      return;
+    }
+    if (cancelArmedRef.current) {
+      await cancelActiveRecording();
+      return;
+    }
+    const sessionId = current.sessionId;
+    const next = transition({
+      type: "stop_requested",
+      sessionId,
+    });
+    clearAutoStop();
+    setCancelArmed(false);
+    cancelArmedRef.current = false;
+    if (next.phase === "idle") {
+      await restoreAudioMode();
+      return;
+    }
+    if (stoppingRef.current) return;
+    stoppingRef.current = true;
+    const streamSession = streamSessionRef.current;
+    if (streamSession && streamSession.sessionId === sessionId) {
+      try {
+        await finishStreamRecording(sessionId, streamSession);
+      } finally {
+        stoppingRef.current = false;
+      }
+      return;
+    }
     const durationMs = Math.max(
       500,
-      Math.round(recorderState.durationMillis),
+      Math.min(60_000, Math.round(recorderState.durationMillis || 0)),
     );
-    setRecording(false);
-    await recorder.stop();
-    await setAudioModeAsync({ allowsRecording: false });
-    const uri = recorder.uri;
-    if (!uri) return;
-    const descriptor = audioFileDescriptor(uri);
     try {
+      await recorder.stop();
+      recorderActiveRef.current = false;
+      await restoreAudioMode();
+      transition({ type: "recording_stopped", sessionId });
+      const uri = recorder.uri;
+      if (!uri) return;
+      const descriptor = audioFileDescriptor(uri);
       if (onRecorded) {
         await onRecorded({
           uri,
@@ -219,26 +493,224 @@ export function Composer({
         );
       }
     } catch (reason) {
+      transition({ type: "cancel_requested" });
       Alert.alert(
         "语音识别失败",
         describeVoiceFailure(reason),
       );
+    } finally {
+      stoppingRef.current = false;
     }
+  }
+
+  async function startRecording() {
+    if (
+      captureRef.current.phase !== "idle" ||
+      sending ||
+      processingVoice
+    ) {
+      return;
+    }
+    recordingSessionRef.current += 1;
+    const sessionId = `voice-${recordingSessionRef.current}`;
+    transition({ type: "start_requested", sessionId });
+    try {
+      permissionPendingRef.current = true;
+      let permission;
+      try {
+        permission = await requestRecordingPermissionsAsync();
+      } finally {
+        permissionPendingRef.current = false;
+      }
+      if (!permission.granted) {
+        transition({ type: "cancel_requested" });
+        Alert.alert(
+          "无法录音",
+          "请在系统设置中允许麦克风权限。",
+        );
+        return;
+      }
+      if (captureRef.current.sessionId !== sessionId) {
+        return;
+      }
+      if (AppState.currentState !== "active") {
+        transition({ type: "cancel_requested" });
+        await restoreAudioMode();
+        return;
+      }
+      await setAudioModeAsync({
+        allowsRecording: true,
+        playsInSilentMode: true,
+      });
+      if (captureRef.current.sessionId !== sessionId) {
+        await restoreAudioMode();
+        return;
+      }
+      if (
+        requestVoiceStreamTicket &&
+        onVoiceStreamFinal &&
+        voiceStreamRecorder.supported
+      ) {
+        try {
+          const ticket = await requestVoiceStreamTicket();
+          if (captureRef.current.sessionId !== sessionId) {
+            await restoreAudioMode();
+            return;
+          }
+          const client = new VoiceStreamClient({
+            url: resolveVoiceStreamUrl(ticket.ws_path),
+            ticket: ticket.ticket,
+            subprotocol: ticket.subprotocol,
+            onPartial: (text) => {
+              if (captureRef.current.sessionId === sessionId) {
+                setStreamPartialText(text);
+              }
+            },
+          });
+          streamSessionRef.current = { client, sessionId };
+          streamErrorRef.current = null;
+          setStreamPartialText("");
+          await client.connect();
+          if (captureRef.current.sessionId !== sessionId) {
+            await cancelStreamSession(sessionId);
+            await restoreAudioMode();
+            return;
+          }
+          streamRecordingRef.current = true;
+          await streamRecorderRef.current.start();
+          if (captureRef.current.sessionId !== sessionId) {
+            streamRecordingRef.current = false;
+            await cancelStreamSession(sessionId);
+            await restoreAudioMode();
+            return;
+          }
+          transition({ type: "recording_started", sessionId });
+          autoStopTimerRef.current = setTimeout(() => {
+            void finishRecording();
+          }, 60_000);
+          return;
+        } catch {
+          streamRecordingRef.current = false;
+          await cancelStreamSession(sessionId);
+          streamErrorRef.current = null;
+          setStreamPartialText("");
+          if (captureRef.current.sessionId !== sessionId) {
+            await restoreAudioMode();
+            return;
+          }
+          // 流式能力不可用时静默回退第一阶段批处理录音。
+        }
+      }
+      await recorder.prepareToRecordAsync();
+      if (captureRef.current.sessionId !== sessionId) {
+        await restoreAudioMode();
+        return;
+      }
+      recorder.record({ forDuration: 61 });
+      recorderActiveRef.current = true;
+      transition({ type: "recording_started", sessionId });
+      autoStopTimerRef.current = setTimeout(() => {
+        void finishRecording();
+      }, 60_000);
+    } catch (reason) {
+      recorderActiveRef.current = false;
+      transition({ type: "cancel_requested" });
+      await restoreAudioMode();
+      Alert.alert("无法录音", describeVoiceFailure(reason));
+    }
+  }
+
+  const cancelVoiceTranscript = () => {
+    appliedVoiceAssetRef.current = null;
+    setVoiceDraftInputHeight(42);
+    onCancelVoiceDraft?.();
+    setValue("");
+    setVoiceMode(false);
   };
 
-  const placeholder = voiceProcessing
+  const rerecordVoice = () => {
+    appliedVoiceAssetRef.current = null;
+    setVoiceDraftInputHeight(42);
+    onCancelVoiceDraft?.();
+    setValue("");
+    setVoiceMode(true);
+    setInputMode("default");
+  };
+
+  const placeholder = processingVoice
     ? "正在识别语音"
-    : recording
-    ? `正在录音 ${Math.ceil(recorderState.durationMillis / 1000)} 秒`
-    : inputMode === "link"
-      ? "粘贴商品或订单链接"
-      : inputMode === "order"
-        ? "输入订单号或物流单号"
-        : "告诉小 Veya 要做什么";
+    : voiceTranscript
+      ? "语音已转写，可以直接修改"
+      : recording
+        ? `正在录音 ${Math.ceil(recorderState.durationMillis / 1000)} 秒`
+        : inputMode === "link"
+          ? "粘贴商品或订单链接"
+          : inputMode === "order"
+            ? "输入订单号或物流单号"
+            : "告诉小 Veya 要做什么";
   const showSendButton = shouldShowSendButton({ value, voiceMode });
 
   return (
     <View style={styles.outer}>
+      {(streamFinalizing || streamPartialText) && !voiceTranscript ? (
+        <View style={styles.streamPartialBar}>
+          <AudioLines
+            color={colors.mutedStrong}
+            size={15}
+            strokeWidth={1.8}
+          />
+          <Text style={styles.streamPartialText} numberOfLines={2}>
+            {streamFinalizing ? "正在整理语音…" : streamPartialText}
+          </Text>
+        </View>
+      ) : null}
+      {voiceTranscript && (
+        <View style={styles.voiceTranscriptBar}>
+          <View style={styles.voiceTranscriptCopy}>
+            <AudioLines
+              color={colors.inkSoft}
+              size={16}
+              strokeWidth={1.8}
+            />
+            <Text style={styles.voiceTranscriptLabel}>
+              语音已转写，可修改后发送
+            </Text>
+          </View>
+          <View style={styles.voiceTranscriptActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="重新录制语音"
+              disabled={sending}
+              onPress={rerecordVoice}
+              style={({ pressed }) => [
+                styles.voiceTranscriptClose,
+                pressed && styles.pressed,
+              ]}
+            >
+              <RotateCcw
+                color={colors.inkSoft}
+                size={16}
+                strokeWidth={1.8}
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="取消语音转写"
+              disabled={sending}
+              onPress={cancelVoiceTranscript}
+              style={({ pressed }) => [
+                styles.voiceTranscriptClose,
+                pressed && styles.pressed,
+              ]}
+            >
+              <X color={colors.mutedStrong} size={16} strokeWidth={1.9} />
+            </Pressable>
+          </View>
+        </View>
+      )}
+      {voiceSubmitError ? (
+        <Text style={styles.voiceSubmitError}>{voiceSubmitError}</Text>
+      ) : null}
       <View style={styles.composer}>
         <Pressable
           accessibilityRole="button"
@@ -255,18 +727,48 @@ export function Composer({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="按住说话"
-            onLongPress={startRecording}
-            onPressOut={finishRecording}
-            disabled={sending}
+            accessibilityState={{
+              busy: busyWithVoice || starting || recording,
+            }}
+            onPressIn={(event) => {
+              pressStartYRef.current = event.nativeEvent.pageY;
+              cancelArmedRef.current = false;
+              setCancelArmed(false);
+            }}
+            onTouchMove={(event) => {
+              if (
+                captureRef.current.phase !== "recording" &&
+                captureRef.current.phase !== "starting"
+              ) {
+                return;
+              }
+              const movedUp =
+                pressStartYRef.current - event.nativeEvent.pageY;
+              const armed = movedUp >= 48;
+              if (armed !== cancelArmedRef.current) {
+                cancelArmedRef.current = armed;
+                setCancelArmed(armed);
+              }
+            }}
+            onLongPress={() => void startRecording()}
+            onPressOut={() => {
+              if (cancelArmedRef.current) {
+                void cancelActiveRecording();
+              } else {
+                void finishRecording();
+              }
+            }}
+            disabled={sending || voiceSubmitting || processingVoice}
             delayLongPress={180}
             style={({ pressed }) => [
               styles.voiceHold,
               recording && styles.voiceHoldActive,
-              voiceProcessing && styles.voiceHoldProcessing,
+              cancelArmed && styles.voiceHoldCancel,
+              processingVoice && styles.voiceHoldProcessing,
               pressed && styles.voiceHoldPressed,
             ]}
           >
-            {voiceProcessing ? (
+            {processingVoice ? (
               <ActivityIndicator color={colors.mutedStrong} size="small" />
             ) : (
               <AudioLines
@@ -279,13 +781,18 @@ export function Composer({
               style={[
                 styles.voiceHoldText,
                 recording && styles.voiceHoldTextActive,
+                cancelArmed && styles.voiceHoldTextActive,
               ]}
             >
-              {voiceProcessing
+              {processingVoice
                 ? "正在识别语音"
-                : recording
-                  ? "松开结束"
-                  : "按住 说话"}
+                : cancelArmed
+                  ? "松手取消"
+                  : recording
+                    ? "松开结束"
+                    : starting
+                      ? "正在准备录音"
+                      : "按住 说话"}
             </Text>
           </Pressable>
         ) : (
@@ -293,20 +800,44 @@ export function Composer({
             ref={inputRef}
             accessibilityLabel="给 Veya 发消息"
             value={value}
-            onChangeText={setValue}
-            onSubmitEditing={submit}
-            editable={!recording && !voiceProcessing && !sending}
+            multiline={Boolean(voiceTranscript)}
+            onContentSizeChange={(event) => {
+              if (!voiceTranscript) return;
+              const nextHeight = Math.max(
+                42,
+                Math.min(108, Math.ceil(event.nativeEvent.contentSize.height + 16)),
+              );
+              setVoiceDraftInputHeight(nextHeight);
+            }}
+            onChangeText={(nextValue) => {
+              setValue(nextValue);
+              if (voiceTranscript) {
+                onVoiceTranscriptChange?.(nextValue);
+              }
+            }}
+            onSubmitEditing={voiceTranscript ? undefined : submit}
+            editable={
+              !recording &&
+              !processingVoice &&
+              !voiceSubmitting &&
+              !sending
+            }
             placeholder={placeholder}
             placeholderTextColor={colors.muted}
-            returnKeyType="send"
-            style={[styles.input, webInputStyle]}
+            returnKeyType={voiceTranscript ? "default" : "send"}
+            style={[
+              styles.input,
+              webInputStyle,
+              voiceTranscript && styles.voiceDraftInput,
+              voiceTranscript && { height: voiceDraftInputHeight },
+            ]}
           />
         )}
         {showSendButton ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="发送"
-            disabled={sending}
+            disabled={sending || voiceSubmitting}
             onPress={() => void submit()}
             style={({ pressed }) => [
               styles.sendButton,
@@ -324,10 +855,15 @@ export function Composer({
             accessibilityRole="button"
             accessibilityLabel={voiceMode ? "切换到文字输入" : "语音输入"}
             onPress={() => {
+              if (voiceTranscript) {
+                cancelVoiceTranscript();
+                setVoiceMode(true);
+                return;
+              }
               setVoiceMode((current) => !current);
               setInputMode("default");
             }}
-            disabled={sending || recording}
+            disabled={sending || recording || starting || voiceSubmitting}
             style={({ pressed }) => [
               styles.voiceIconButton,
               pressed && styles.pressed,
@@ -451,6 +987,70 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     backgroundColor: colors.background,
   },
+  streamPartialBar: {
+    marginBottom: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.cardBorder,
+    backgroundColor: colors.card,
+  },
+  streamPartialText: {
+    minWidth: 0,
+    flex: 1,
+    color: colors.inkSoft,
+    fontFamily: fonts.regular,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  voiceTranscriptBar: {
+    minHeight: 44,
+    marginBottom: 8,
+    paddingLeft: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.cardBorder,
+    backgroundColor: colors.card,
+  },
+  voiceTranscriptCopy: {
+    minWidth: 0,
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  voiceTranscriptLabel: {
+    color: colors.inkSoft,
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  voiceTranscriptActions: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  voiceTranscriptClose: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  voiceSubmitError: {
+    marginBottom: 7,
+    paddingHorizontal: 4,
+    color: colors.danger,
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    lineHeight: 18,
+  },
   composer: {
     minHeight: 58,
     paddingVertical: 6,
@@ -504,6 +1104,10 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 13.5,
   },
+  voiceDraftInput: {
+    paddingVertical: 8,
+    textAlignVertical: "top",
+  },
   voiceIconButton: {
     width: 42,
     height: 42,
@@ -523,6 +1127,9 @@ const styles = StyleSheet.create({
   },
   voiceHoldActive: {
     backgroundColor: colors.ink,
+  },
+  voiceHoldCancel: {
+    backgroundColor: colors.danger,
   },
   voiceHoldProcessing: {
     backgroundColor: colors.surfaceQuiet,

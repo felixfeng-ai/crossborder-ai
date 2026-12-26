@@ -9,12 +9,14 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  X,
 } from "lucide-react-native";
 import { useState } from "react";
 import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
   Pressable,
   StyleSheet,
   Text,
@@ -39,6 +41,7 @@ import { QueryErrorState } from "@/components/QueryErrorState";
 import { colors, fonts, radii, type as typeScale } from "@/design/tokens";
 import { resolveQueryState } from "@/features/query-state/query-state";
 import { moveVisibleAsset } from "@/features/library/library-order";
+import { describeImageUploadFailure } from "@/features/media/image-upload-errors";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 
@@ -55,6 +58,20 @@ const categoryLabels: Record<ImageCategory, string> = {
   photography: "摄影",
   other: "未分类",
 };
+
+function formatAssetDimension(asset: ImageAsset) {
+  if (asset.width && asset.height) {
+    return `${asset.width}×${asset.height}`;
+  }
+  return asset.content_type.replace("image/", "").toUpperCase();
+}
+
+function formatAssetMeta(asset: ImageAsset) {
+  const dimension = formatAssetDimension(asset);
+  return asset.category && asset.category !== "other"
+    ? `${categoryLabels[asset.category]} · ${dimension}`
+    : dimension;
+}
 
 const previewAssets: ImageAsset[] = [
   {
@@ -106,7 +123,11 @@ async function pickImage() {
   }
   const result = await ImagePicker.launchImageLibraryAsync({
     mediaTypes: ["images"],
-    quality: 1,
+    allowsMultipleSelection: false,
+    preferredAssetRepresentationMode:
+      ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+    quality: 0.9,
+    selectionLimit: 1,
   });
   return result.canceled ? null : result.assets[0];
 }
@@ -118,6 +139,7 @@ export default function AssetsScreen() {
   );
   const queryClient = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const workspaceId = activeWorkspaceId;
   const queryKey = ["mobile", "image-assets", workspaceId];
 
@@ -137,6 +159,18 @@ export default function AssetsScreen() {
   const selectedAsset = currentAssets.find(
     (asset) => asset.id === selectedId,
   );
+  const previewAsset = currentAssets.find((asset) => asset.id === previewId);
+
+  const resolveAssetSource = (asset: ImageAsset) => {
+    if (!asset.url) return undefined;
+    return {
+      uri: /^https?:\/\//i.test(asset.url)
+        ? asset.url
+        : `${API_BASE_URL}${asset.url}`,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    };
+  };
+  const previewSource = previewAsset ? resolveAssetSource(previewAsset) : undefined;
 
   const invalidateAssets = async () => {
     await queryClient.invalidateQueries({ queryKey });
@@ -170,8 +204,10 @@ export default function AssetsScreen() {
         await invalidateAssets();
       }
     },
-    onError: () => {
-      Alert.alert("上传失败", "图片没有加入素材库，请稍后重试。");
+    onError: (reason) => {
+      console.error("素材库图片上传失败", reason);
+      const feedback = describeImageUploadFailure(reason, "upload");
+      Alert.alert(feedback.title, feedback.message);
     },
   });
 
@@ -189,8 +225,10 @@ export default function AssetsScreen() {
       });
     },
     onSuccess: invalidateAssets,
-    onError: () => {
-      Alert.alert("替换失败", "原图片没有受影响，请稍后重试。");
+    onError: (reason) => {
+      console.error("素材库图片替换失败", reason);
+      const feedback = describeImageUploadFailure(reason, "replace");
+      Alert.alert(feedback.title, feedback.message);
     },
   });
 
@@ -388,30 +426,17 @@ export default function AssetsScreen() {
         }
         renderItem={({ item }) => {
           const selected = item.id === selectedId;
-          const source = item.url
-            ? {
-                uri: /^https?:\/\//i.test(item.url)
-                  ? item.url
-                  : `${API_BASE_URL}${item.url}`,
-                headers: token
-                  ? { Authorization: `Bearer ${token}` }
-                  : undefined,
-              }
-            : undefined;
-          const dimension =
-            item.width && item.height
-              ? `${item.width}×${item.height}`
-              : item.content_type.replace("image/", "").toUpperCase();
-          const meta =
-            item.category && item.category !== "other"
-              ? `${categoryLabels[item.category]} · ${dimension}`
-              : dimension;
+          const source = resolveAssetSource(item);
+          const meta = formatAssetMeta(item);
           return (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`选择 ${item.name}`}
-              accessibilityHint="长按可以改分类"
-              onPress={() => setSelectedId(selected ? null : item.id)}
+              accessibilityLabel={`预览 ${item.name}`}
+              accessibilityHint="点击放大预览，长按可以改分类"
+              onPress={() => {
+                setSelectedId(item.id);
+                setPreviewId(item.id);
+              }}
               onLongPress={() => confirmCategorize(item)}
               style={({ pressed }) => [
                 styles.card,
@@ -516,6 +541,58 @@ export default function AssetsScreen() {
             <Text style={[styles.toolLabel, styles.toolLabelDanger]}>删除</Text>
           </Pressable>
         </View>
+      )}
+
+      {previewAsset && (
+        <Modal
+          transparent
+          visible
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setPreviewId(null)}
+        >
+          <View style={styles.previewBackdrop}>
+            <SafeAreaView
+              style={styles.previewSafe}
+              edges={["top", "bottom", "left", "right"]}
+            >
+              <View style={styles.previewHeader}>
+                <View style={styles.previewTitleGroup}>
+                  <Text numberOfLines={1} style={styles.previewTitle}>
+                    {previewAsset.name}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.previewMeta}>
+                    {formatAssetMeta(previewAsset)}
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="关闭图片预览"
+                  hitSlop={8}
+                  onPress={() => setPreviewId(null)}
+                  style={({ pressed }) => [
+                    styles.previewClose,
+                    pressed && styles.previewPressed,
+                  ]}
+                >
+                  <X color={colors.white} size={21} strokeWidth={1.9} />
+                </Pressable>
+              </View>
+              <View style={styles.previewCanvas}>
+                {previewSource ? (
+                  <Image
+                    accessibilityLabel={`${previewAsset.name} 放大预览`}
+                    contentFit="contain"
+                    source={previewSource}
+                    style={styles.previewImage}
+                  />
+                ) : (
+                  <View style={styles.previewEmpty} />
+                )}
+              </View>
+            </SafeAreaView>
+          </View>
+        </Modal>
       )}
     </SafeAreaView>
   );
@@ -715,6 +792,68 @@ const styles = StyleSheet.create({
     height: 18,
     marginHorizontal: 3,
     backgroundColor: colors.line,
+  },
+  previewBackdrop: {
+    flex: 1,
+    backgroundColor: colors.ink,
+  },
+  previewSafe: {
+    flex: 1,
+  },
+  previewHeader: {
+    minHeight: 64,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  previewTitleGroup: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  previewTitle: {
+    color: colors.white,
+    fontFamily: fonts.medium,
+    fontSize: typeScale.body,
+    lineHeight: 21,
+  },
+  previewMeta: {
+    color: "rgba(255, 255, 255, 0.66)",
+    fontFamily: fonts.inter,
+    fontSize: typeScale.caption,
+    lineHeight: 16,
+  },
+  previewClose: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 20,
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+  },
+  previewCanvas: {
+    flex: 1,
+    paddingHorizontal: 18,
+    paddingBottom: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  previewImage: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.04)",
+  },
+  previewEmpty: {
+    width: "100%",
+    height: "100%",
+    borderRadius: 12,
+    backgroundColor: "rgba(255, 255, 255, 0.06)",
+  },
+  previewPressed: {
+    opacity: 0.6,
   },
   pressed: {
     opacity: 0.58,

@@ -315,6 +315,7 @@ async def schedule_product_image_task(
     provider: str = "auto",
     reference_asset_ids: list[str] | None = None,
     idempotency_key: str | None = None,
+    execution_quote_id: UUID | None = None,
 ) -> ImageGenerationTask:
     """创建持久图片任务，由调度器异步消费。"""
     if not check_feature_access(user, "ai_image"):
@@ -426,6 +427,7 @@ async def schedule_product_image_task(
         ),
         idempotency_key=idempotency_key,
         credits_cost=credits_cost,
+        execution_quote_id=execution_quote_id,
         status="pending",
         attempts=0,
         image_urls="[]",
@@ -501,6 +503,7 @@ async def create_product_video_task(
     ratio: str = "9:16",
     reserve_credits: int = 0,
     campaign_id: str | None = None,
+    execution_quote_id: UUID | None = None,
 ) -> VideoGenerationTask:
     """校验权限、积分和首帧后提交商品图生视频任务。"""
     if not check_feature_access(user, "ai_video"):
@@ -577,6 +580,7 @@ async def create_product_video_task(
         prompt=final_prompt,
         status="queued",
         credits_cost=credits_cost,
+        execution_quote_id=execution_quote_id,
         estimated_cost_micros=estimated_cost_micros,
     )
     db.add(task)
@@ -601,6 +605,7 @@ async def create_product_video_task(
             feature="ai_video",
             reference_type="video_task",
             reference_id=str(task.id),
+            quote_id=execution_quote_id,
             description="Agent 提交商品图生视频",
         )
         task.credits_charged = credits_cost

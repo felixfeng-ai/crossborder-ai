@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
+import { PageHeader } from '@/components/layout/PageHeader'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import RemoteImage from '@/components/common/RemoteImage'
 import apiClient from '@/api/client'
@@ -290,16 +291,11 @@ export default function ProductsPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-      {/* 标题 + 操作栏 */}
-      <div className="flex items-center justify-between flex-wrap gap-2">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <Package className="h-6 w-6 text-primary" />
-            商品库
-          </h1>
-          <p className="text-muted-foreground text-sm">1688 链接自动抓取，或录入图片、成本、库存完整的自有货源商品</p>
-        </div>
-        <div className="flex gap-2">
+      <PageHeader
+        title="商品库"
+        description="1688 链接自动抓取，或录入图片、成本、库存完整的自有货源商品"
+        actions={
+          <>
           {selected.size > 0 && (
             <>
               <span className="text-sm text-muted-foreground self-center">已选 {selected.size} 个</span>
@@ -319,8 +315,9 @@ export default function ProductsPage() {
           <Button variant="outline" size="sm" onClick={() => setEntryMode('own')}>
             <FileInput className="mr-1 h-4 w-4" />录入自有商品
           </Button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       <div className="grid overflow-hidden border border-border bg-[var(--factory-panel)] sm:grid-cols-2">
         <button

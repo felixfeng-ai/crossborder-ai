@@ -42,6 +42,12 @@ class ActionRun(Base):
         nullable=False,
         index=True,
     )
+    execution_quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("execution_quotes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     agent_turn_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("agent_turns.id", ondelete="SET NULL"),

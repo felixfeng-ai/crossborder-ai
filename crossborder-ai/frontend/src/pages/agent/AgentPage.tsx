@@ -18,7 +18,6 @@ import {
   Megaphone,
   TrendingUp,
   BookOpenCheck,
-  Plus,
   RotateCcw,
   type LucideIcon,
 } from 'lucide-react'
@@ -32,6 +31,10 @@ import {
   MarketingCampaignPlanCard,
   type MarketingCampaignPlan,
 } from '@/components/agent/MarketingCampaignPlanCard'
+import MarketingVideoPlanCard from '@/components/agent/MarketingVideoPlanCard'
+import AgentCostQuoteCard from '@/components/agent/AgentCostQuoteCard'
+import { AgentConversationControl } from '@/components/agent/AgentConversationControl'
+import { AgentWelcome } from '@/components/agent/AgentWelcome'
 import MarketingCreativeTrendCard from '@/components/agent/MarketingCreativeTrendCard'
 import { AssistantMark } from '@/components/brand/AssistantMark'
 import { UserAvatar as AccountUserAvatar } from '@/components/account/UserAvatar'
@@ -43,11 +46,14 @@ import type {
 } from '@/types'
 import type { CreativeTrendReport } from '@/types/marketingCreativeTrends'
 import apiClient, { API_BASE } from '@/api/client'
-import { MarketingCampaignBar } from '@/components/agent/MarketingCampaignBar'
+import { AgentContextHeader } from '@/components/agent/AgentContextHeader'
 import { readSseUntil, TaskTimeoutError } from '@/api/sse'
 import { toErrorMessage } from '@/utils/errorMessage'
 import { getActionLabel } from '@/lib/agent/actionLabels'
-import { splitAgentMessageSteps } from '@/lib/agent/messageSteps'
+import {
+  shouldCollapseAgentText,
+  splitAgentMessageSteps,
+} from '@/lib/agent/messageSteps'
 import {
   agentWorkspaceCopy,
   type AgentActionIcon,
@@ -220,7 +226,9 @@ export default function AgentPage({
   const [activeTaskId, setActiveTaskId] = useState('')
   const [taskActionError, setTaskActionError] = useState('')
   const activeTaskIdRef = useRef('')
+  const chatScrollRef = useRef<HTMLDivElement>(null)
   const chatEndRef = useRef<HTMLDivElement>(null)
+  const historyScrollPendingRef = useRef(false)
 
   // 侧栏可能在页面上下文就绪前挂载；尚无用户消息时同步更新引导语。
   useEffect(() => {
@@ -275,6 +283,7 @@ export default function AgentPage({
   // 对话历史加载后更新消息列表
   useEffect(() => {
     if (convData?.messages && convData.messages.length > 0) {
+      historyScrollPendingRef.current = true
       setMessages(convData.messages.map((m: any) => ({
         role: m.role,
         content: m.content,
@@ -284,9 +293,26 @@ export default function AgentPage({
     }
   }, [convData])
 
-  // 自动滚动到底部
+  // 历史对话优先定位最新结构化结果起点；实时任务继续跟随到底部。
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    if (historyScrollPendingRef.current) {
+      historyScrollPendingRef.current = false
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          const starts = chatScrollRef.current?.querySelectorAll(
+            '[data-agent-result-start="true"]',
+          )
+          const latest = starts?.[starts.length - 1] as HTMLElement | undefined
+          const target = latest || chatEndRef.current
+          target?.scrollIntoView({
+            block: latest ? 'start' : 'end',
+            behavior: 'auto',
+          })
+        })
+      })
+      return
+    }
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages])
 
   useEffect(() => {
@@ -521,18 +547,27 @@ export default function AgentPage({
   // 渲染消息
   const renderMessage = (msg: Message, i: number) => {
     const isUser = msg.role === 'user'
-    // 报告卡片步骤：所有带结构化数据的步骤都渲染为数据卡（品类分析 + 选品可并存）；
-    // 历史消息的完整报告折叠为"文字版"
+    const actionResults = msg.actionResults || []
     const {
       planSteps,
+      videoPlanSteps,
       reportSteps,
       policySteps,
       creativeTrendSteps,
+      quoteSteps,
       plainSteps,
-    } = splitAgentMessageSteps(msg.actionResults || [])
-    const hasReportCard = reportSteps.length > 0
-    const hasCreativeTrendCard = creativeTrendSteps.length > 0
-    const collapseText = hasReportCard && msg.content.length > 400
+      hasStructuredResults,
+    } = splitAgentMessageSteps(actionResults)
+    const collapseText = !isUser && shouldCollapseAgentText(msg.content, actionResults)
+    const isWelcome =
+      !isUser &&
+      i === 0 &&
+      messages.length === 1 &&
+      !hasStructuredResults &&
+      msg.content === workspace.intro
+    if (isWelcome) {
+      return <AgentWelcome key={i} workspace={workspace} />
+    }
     return (
       <motion.div
         key={i}
@@ -549,87 +584,86 @@ export default function AgentPage({
 
         {/* 消息内容 */}
         <div
-          className={`min-w-0 flex-1 space-y-2 ${
-            hasCreativeTrendCard
-              ? 'max-w-[92%] sm:max-w-[80%]'
-              : 'max-w-[80%] max-md:max-w-[calc(100%-3rem)]'
-          } ${isUser ? 'items-end' : ''}`}
+          className={`min-w-0 flex-1 space-y-3 ${
+            isUser ? 'flex flex-col items-end' : ''
+          }`}
         >
-          {collapseText ? (
-            // 长报告折叠：独立浅色容器承载文字版，避免灰色气泡上灰上加灰看不清
-            <details className="group rounded-xl bg-background border border-primary/10 px-4 py-3">
-              <summary className="cursor-pointer select-none text-xs text-primary flex items-center gap-1">
-                <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
-                查看文字版报告
-              </summary>
-              <div className="mt-3 pt-3 border-t border-border/60">
-                <Markdown content={msg.content} />
-              </div>
-            </details>
-          ) : (
-            <div className={`rounded-2xl px-4 py-3 text-sm ${
-              isUser
-                ? 'bg-primary text-primary-foreground rounded-tr-[4px]'
-                : 'bg-muted rounded-tl-[4px]'
-            }`}>
-              {/* inverted：主色底气泡内链接须用反色，否则 text-primary 与背景同色不可见 */}
-              <Markdown content={msg.content} inverted={isUser} />
+          {/* 结构化结果优先展示，文字说明只作为补充或兜底。 */}
+          {!isUser && hasStructuredResults && (
+            <div data-agent-result-start="true" className="w-full space-y-3">
+              {reportSteps.map((step, idx) =>
+                step.action === 'find_1688_sources' ? (
+                  <SourceSupplierCard
+                    key={`source-report-${idx}`}
+                    report={step.data!.structured as unknown as SourcingSearchReport}
+                    onUseSource={handleUseSource}
+                  />
+                ) : (
+                  <ProductReportCard
+                    key={`product-report-${idx}`}
+                    report={step.data!.structured!}
+                    mode={
+                      step.action === 'analyze_category' ? 'category' : 'select'
+                    }
+                    onFindSources={handleFindSources}
+                  />
+                ),
+              )}
+
+              {planSteps.map((step, idx) => (
+                <div key={`marketing-plan-${idx}`} className="space-y-2">
+                  <MarketingCampaignPlanCard
+                    plan={step.data!.plan as unknown as MarketingCampaignPlan}
+                  />
+                  <StepLinks step={step} primary />
+                </div>
+              ))}
+
+              {videoPlanSteps.map((step, idx) => (
+                <MarketingVideoPlanCard
+                  key={`marketing-video-plan-${idx}`}
+                  step={step}
+                />
+              ))}
+
+              {policySteps.map((step, idx) => (
+                <PolicyEvidenceCard key={`policy-${idx}`} step={step} />
+              ))}
+
+              {creativeTrendSteps.map((step, idx) => (
+                <MarketingCreativeTrendCard
+                  key={`creative-trend-${idx}`}
+                  report={step.data!.creative_trends as CreativeTrendReport}
+                />
+              ))}
+
+              {quoteSteps.map((step, idx) => (
+                <AgentCostQuoteCard
+                  key={`cost-quote-${idx}`}
+                  step={step}
+                  onConfirm={() => {
+                    submitInstruction(`确认执行：${getActionLabel(step.action)}`)
+                  }}
+                />
+              ))}
             </div>
           )}
 
-          {/* 结构化报告卡片（品类分析 + 选品可并存，逐张渲染） */}
-          {reportSteps.map((step, idx) =>
-            step.action === 'find_1688_sources' ? (
-              <SourceSupplierCard
-                key={idx}
-                report={step.data!.structured as unknown as SourcingSearchReport}
-                onUseSource={handleUseSource}
-              />
-            ) : (
-              <ProductReportCard
-                key={idx}
-                report={step.data!.structured!}
-                mode={
-                  step.action === 'analyze_category' ? 'category' : 'select'
-                }
-                onFindSources={handleFindSources}
-              />
-            ),
-          )}
-
-          {planSteps.map((step, idx) => (
-            <MarketingCampaignPlanCard
-              key={`marketing-plan-${idx}`}
-              plan={step.data!.plan as unknown as MarketingCampaignPlan}
-            />
-          ))}
-
-          {policySteps.map((step, idx) => (
-            <PolicyEvidenceCard key={idx} step={step} />
-          ))}
-
-          {creativeTrendSteps.map((step, idx) => (
-            <MarketingCreativeTrendCard
-              key={idx}
-              report={step.data!.creative_trends as CreativeTrendReport}
-            />
-          ))}
-
           {/* 执行步骤（非报告步骤） */}
-          {plainSteps.length > 0 && (
+          {!isUser && plainSteps.length > 0 && (
             <Card className="p-3 space-y-2 text-sm bg-background border">
               {plainSteps.map((step, j) => (
                 <div key={j} className="flex items-start gap-2">
                   {step.status === 'success' ? (
-                    <CheckCircle2 className="h-4 w-4 text-[var(--factory-success)] mt-0.5 shrink-0" />
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--factory-mint)]" />
                   ) : step.status === 'failed' ? (
                     <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
                   ) : (
                     <Loader2 className="h-4 w-4 animate-spin mt-0.5 shrink-0" />
                   )}
-                  <div>
-                    <span className="font-medium text-xs">{getActionLabel(step.action)}</span>
-                    {step.summary && <p className="text-xs text-muted-foreground">{step.summary}</p>}
+                  <div className="min-w-0">
+                    <span className="text-sm font-medium">{getActionLabel(step.action)}</span>
+                    {step.summary && <p className="text-xs leading-5 text-muted-foreground">{step.summary}</p>}
                     {step.error && <p className="text-xs text-destructive">{step.error}</p>}
                     <StepLinks step={step} />
                   </div>
@@ -637,6 +671,29 @@ export default function AgentPage({
               ))}
             </Card>
           )}
+
+          {collapseText ? (
+            <details className="group w-full max-w-[760px]">
+              <summary className="inline-flex cursor-pointer select-none items-center gap-1.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground">
+                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                {hasStructuredResults ? '查看完整说明' : '查看文字版报告'}
+              </summary>
+              <div className="mt-2 border-l border-border pl-4">
+                <Markdown content={msg.content} />
+              </div>
+            </details>
+          ) : (
+            <div
+              className={`rounded-2xl px-4 py-3 text-sm ${
+                isUser
+                  ? 'max-w-[80%] rounded-tr-[4px] bg-primary text-primary-foreground max-md:max-w-[calc(100%-3rem)]'
+                  : 'max-w-[760px] rounded-tl-[4px] bg-muted max-md:max-w-[calc(100%-3rem)]'
+              }`}
+            >
+              <Markdown content={msg.content} inverted={isUser} />
+            </div>
+          )}
+
           {msg.retryInstruction && (
             <Button
               type="button"
@@ -663,65 +720,44 @@ export default function AgentPage({
     )
   }
 
+  const showQuickActions =
+    messages.length <= 1 &&
+    liveSteps.length === 0 &&
+    !agentMutation.isPending &&
+    !retryMutation.isPending
+  const conversationControl = shouldLoadHistory ? (
+    <AgentConversationControl
+      conversationId={conversationId}
+      conversations={convList || []}
+      onSelect={(id) => {
+        setConversationSelection({ scope: conversationScope, id })
+        setLiveSteps([])
+      }}
+      onNew={startNewConversation}
+    />
+  ) : null
+
   return (
     <div
       className={
         variant === 'sidecar'
           ? 'flex h-full min-h-0 w-full flex-col overflow-hidden'
-          : 'w-full min-w-0 mx-auto flex h-full min-h-0 max-w-3xl flex-col overflow-hidden'
+          : 'w-full min-w-0 mx-auto flex h-full min-h-0 max-w-4xl xl:max-w-[1180px] flex-col overflow-hidden'
       }
       data-agent-layout={variant}
       data-agent-page={pageContext?.route || ''}
     >
       {mode === 'marketing' && variant === 'page' && (
-        <div className="shrink-0">
-          <MarketingCampaignBar
-            campaignId={campaignId}
-            onCampaignChange={handleCampaignChange}
-          />
-          <div className="flex items-center gap-4 overflow-x-auto border-b px-4 py-2 text-[11px] text-muted-foreground">
-            <span className="shrink-0 font-medium text-foreground">工作区</span>
-            <Link to="/app/images" className="shrink-0 hover:text-foreground">图片工作台</Link>
-            <Link to="/app/videos" className="shrink-0 hover:text-foreground">视频工作台</Link>
-            <Link to="/app/assets" className="shrink-0 hover:text-foreground">素材中心</Link>
-          </div>
-        </div>
+        <AgentContextHeader
+          campaignId={campaignId}
+          onCampaignChange={handleCampaignChange}
+          conversationControl={conversationControl}
+        />
       )}
 
-      {shouldLoadHistory && (
-        <div className="flex items-center gap-2 border-b bg-background px-4 py-2">
-          <select
-            value={conversationId}
-            onChange={(event) => {
-              setConversationSelection({
-                scope: conversationScope,
-                id: event.target.value,
-              })
-              setLiveSteps([])
-            }}
-            className="h-8 min-w-0 flex-1 rounded-lg border bg-background px-2 text-xs outline-none focus:ring-2 focus:ring-ring"
-            aria-label="选择 Agent 对话"
-          >
-            <option value="">新对话</option>
-            {(convList || []).map((conversation: {
-              id: string
-              title: string
-            }) => (
-              <option key={conversation.id} value={conversation.id}>
-                {conversation.title || '未命名对话'}
-              </option>
-            ))}
-          </select>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 shrink-0"
-            onClick={startNewConversation}
-          >
-            <Plus className="mr-1.5 h-3.5 w-3.5" />
-            新对话
-          </Button>
+      {mode !== 'marketing' && variant === 'page' && conversationControl && (
+        <div className="flex shrink-0 items-center justify-end border-b border-border bg-background px-4 py-1.5 md:px-6">
+          {conversationControl}
         </div>
       )}
 
@@ -735,7 +771,10 @@ export default function AgentPage({
       )}
 
       {/* ── 聊天消息区 ────────────────────────────────────── */}
-      <div className="min-h-0 flex-1 overflow-y-auto space-y-4 px-4 py-4">
+      <div
+        ref={chatScrollRef}
+        className="min-h-0 flex-1 overflow-y-auto space-y-5 px-4 py-4 md:px-6 md:py-5"
+      >
         <AnimatePresence>
           {messages.map((msg, i) => renderMessage(msg, i))}
         </AnimatePresence>
@@ -747,7 +786,7 @@ export default function AgentPage({
             animate={{ opacity: 1, y: 0 }}
             className="flex gap-3"
           >
-            <AgentAvatar label={workspace.label} />
+            <AgentAvatar label={workspace.label} active />
             <div className="flex-1 space-y-2">
               <div className="bg-muted rounded-2xl rounded-tl-[4px] px-4 py-3 w-fit">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -774,7 +813,7 @@ export default function AgentPage({
                   {liveSteps.map((step, j) => (
                     <div key={j} className="flex items-start gap-2">
                       {step.status === 'success' ? (
-                        <CheckCircle2 className="h-4 w-4 text-[var(--factory-success)] mt-0.5 shrink-0" />
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--factory-mint)]" />
                       ) : step.status === 'failed' ? (
                         <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
                       ) : (
@@ -797,30 +836,31 @@ export default function AgentPage({
         <div ref={chatEndRef} />
       </div>
 
-      {/* 快捷指令独立于消息数量，历史加载或长对话时保持可见。 */}
-      <div className="shrink-0 px-4 pb-2">
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {quickActions.map((action) => {
-            const Icon = ACTION_ICONS[action.icon]
-            return (
-              <Button
-                key={action.label}
-                variant="outline"
-                size="sm"
-                className="shrink-0 gap-1.5"
-                disabled={agentMutation.isPending || retryMutation.isPending}
-                onClick={() => handleQuickAction(action.prompt)}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {action.label}
-              </Button>
-            )
-          })}
+      {showQuickActions && (
+        <div className="shrink-0 px-4 pb-2 md:px-6">
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {quickActions.map((action) => {
+              const Icon = ACTION_ICONS[action.icon]
+              return (
+                <Button
+                  key={action.label}
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0 gap-1.5"
+                  disabled={agentMutation.isPending || retryMutation.isPending}
+                  onClick={() => handleQuickAction(action.prompt)}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {action.label}
+                </Button>
+              )
+            })}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* ── 输入框 ────────────────────────────────────────── */}
-      <div className="shrink-0 border-t bg-background px-4 py-3">
+      <div className="shrink-0 border-t bg-background px-4 py-3 md:px-6">
         <div className="flex gap-2">
           <input
             value={input}
@@ -872,7 +912,7 @@ function PolicyEvidenceCard({ step }: { step: AgentStep }) {
   return (
     <Card className="space-y-3 border-primary/15 bg-background p-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-xs font-medium">
+        <p className="flex items-center gap-2 text-sm font-medium">
           <BookOpenCheck className="h-4 w-4 text-primary" />
           平台政策依据
         </p>
@@ -881,7 +921,7 @@ function PolicyEvidenceCard({ step }: { step: AgentStep }) {
       {items.slice(0, 5).map((item) => (
         <div key={item.chunk_id} className="border border-border p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-medium">{item.title}</p>
+            <p className="text-sm font-medium">{item.title}</p>
             <Badge variant="secondary">
               {item.platform.toUpperCase()} · {item.market}
             </Badge>
@@ -890,7 +930,7 @@ function PolicyEvidenceCard({ step }: { step: AgentStep }) {
           <p className="mt-1 text-[11px] text-muted-foreground">
             {item.title_path}
           </p>
-          <p className="mt-2 line-clamp-4 text-xs leading-5">
+          <p className="mt-2 line-clamp-4 text-sm leading-6">
             {item.content}
           </p>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
@@ -916,30 +956,47 @@ function PolicyEvidenceCard({ step }: { step: AgentStep }) {
   )
 }
 
-function AgentAvatar({ label }: { label: string }) {
+function AgentAvatar({
+  label,
+  active = false,
+}: {
+  label: string
+  active?: boolean
+}) {
   return (
     <div
-      className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border border-[var(--factory-accent)]/45 bg-[var(--factory-panel)]"
+      className="relative flex h-9 w-9 shrink-0 items-center justify-center"
       aria-label={`VeyaShip ${label}`}
     >
       <AssistantMark className="h-8 w-8" />
-      <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--factory-ground)] bg-[var(--factory-mint)]" />
+      {active && (
+        <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-[var(--factory-ground)] bg-[var(--factory-mint)]" />
+      )}
     </div>
   )
 }
 
-function StepLinks({ step }: { step: AgentStep }) {
+function StepLinks({
+  step,
+  primary = false,
+}: {
+  step: AgentStep
+  primary?: boolean
+}) {
   const links = (step.links || []).filter((link) => link.href)
   if (!links.length) return null
 
   return (
-    <div className="mt-1.5 flex flex-wrap gap-1.5">
-      {links.map((link) => {
-        const className = "inline-flex items-center gap-1 rounded-md border border-primary/20 bg-primary/5 px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
+    <div className="flex flex-wrap gap-2 pt-1">
+      {links.map((link, index) => {
+        const emphasized = primary && index === 0
+        const className = emphasized
+          ? 'inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90'
+          : 'inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent'
         const content = (
           <>
             {link.label}
-            <ExternalLink className="h-3 w-3" />
+            <ExternalLink className="h-3.5 w-3.5" />
           </>
         )
         return link.href.startsWith('http') ? (

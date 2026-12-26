@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from app.models.agent_work import WorkItem
+from app.models.execution_quote import ExecutionQuote
 from app.models.user import User
 from app.services.action_runtime import (
     ActionExecution,
@@ -165,6 +166,11 @@ async def test_confirmation_is_required_before_publish_executes(db_session):
     await db_session.commit()
 
     assert run.status == "awaiting_confirmation"
+    assert run.execution_quote_id is not None
+    quote = await db_session.get(ExecutionQuote, run.execution_quote_id)
+    assert quote is not None
+    assert quote.status == "awaiting_confirmation"
+    assert quote.total_credits == 0
     with pytest.raises(ActionRunStateError):
         await execute_action_run(
             db_session,
@@ -181,6 +187,8 @@ async def test_confirmation_is_required_before_publish_executes(db_session):
     )
     await db_session.commit()
     assert confirmed.status == "queued"
+    await db_session.refresh(quote)
+    assert quote.status == "confirmed"
 
     completed = await execute_action_run(
         db_session,
@@ -192,6 +200,10 @@ async def test_confirmation_is_required_before_publish_executes(db_session):
 
     assert completed.status == "succeeded"
     assert adapter.execute_calls == 1
+    await db_session.refresh(quote)
+    assert quote.status == "consumed"
+    assert quote.reference_type == "action_run"
+    assert quote.reference_id == str(completed.id)
 
 
 @pytest.mark.asyncio

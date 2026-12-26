@@ -20,7 +20,11 @@ export function useDailyPlanQuery(workspaceId: string | null) {
     queryKey: ['agent-work', 'daily-plan', workspaceId],
     enabled: Boolean(workspaceId),
     staleTime: 30_000,
-    refetchInterval: 60_000,
+    refetchInterval: () =>
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible'
+        ? 60_000
+        : false,
     queryFn: () => getDailyPlan(workspaceId!),
   })
 }
@@ -30,7 +34,11 @@ export function useTimelineQuery(workspaceId: string | null) {
     queryKey: ['agent-work', 'timeline', workspaceId],
     enabled: Boolean(workspaceId),
     staleTime: 10_000,
-    refetchInterval: 15_000,
+    refetchInterval: () =>
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible'
+        ? 15_000
+        : false,
     queryFn: () => getTimeline(workspaceId!),
   })
 }
@@ -43,7 +51,11 @@ export function useWorkItemQuery(
     queryKey: ['agent-work', 'work-item', workspaceId, workItemId],
     enabled: Boolean(workspaceId && workItemId),
     staleTime: 5_000,
-    refetchInterval: 10_000,
+    refetchInterval: () =>
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible'
+        ? 10_000
+        : false,
     queryFn: () => getWorkItem(workspaceId!, workItemId),
   })
 }
@@ -137,6 +149,12 @@ export function useAgentTurnQuery(
     queryKey: ['agent-work', 'agent-turn', workspaceId, turnId],
     enabled: Boolean(workspaceId && turnId),
     refetchInterval: (query) => {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible'
+      ) {
+        return false
+      }
       const status = query.state.data?.status
       return status && ['succeeded', 'failed', 'cancelled'].includes(status)
         ? false

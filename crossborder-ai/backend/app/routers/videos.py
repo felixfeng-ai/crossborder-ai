@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -207,12 +207,32 @@ async def video_capabilities():
 @router.post("/generate", response_model=VideoTaskResponse, status_code=202)
 async def generate_video(
     payload: GenerateVideoRequest,
+    request: Request,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    execution_quote_id: Optional[str] = Header(
+        None,
+        alias="X-Execution-Quote-Id",
+    ),
     current_user: User = Depends(get_current_user),
     context: WorkspaceContext = Depends(get_web_workspace),
     db: AsyncSession = Depends(get_db),
 ):
     """提交图生视频任务；供应商受理后才扣减积分。"""
+    from app.services.execution_quote_service import (
+        ExecutionQuoteError,
+        consume_optional_execution_quote,
+        parse_quote_header,
+        require_web_execution_quote,
+        validate_optional_execution_quote,
+    )
+
+    try:
+        require_web_execution_quote(request, execution_quote_id)
+    except ExecutionQuoteError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
     if not check_feature_access(current_user, "ai_video"):
         raise HTTPException(status_code=403, detail="AI 视频生成仅限专业版套餐使用")
     if payload.ratio != "9:16":
@@ -281,6 +301,29 @@ async def generate_video(
             detail=f"积分不足，本次视频生成需要 {credits_cost} 积分",
         )
 
+    quote_parameters = {
+        "quality_tier": payload.quality_tier,
+        "duration": payload.duration,
+    }
+    quote_uuid = None
+    if execution_quote_id:
+        try:
+            quote_uuid = parse_quote_header(execution_quote_id)
+            await validate_optional_execution_quote(
+                db,
+                execution_quote_id,
+                user=current_user,
+                workspace_id=context.workspace.id,
+                capability="media.generate_direct_video",
+                target_id=payload.source_asset_id,
+                parameters=quote_parameters,
+            )
+        except ExecutionQuoteError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+            ) from exc
+
     final_prompt = compile_i2va_prompt(
         product_name=asset.name,
         direction=payload.prompt,
@@ -305,6 +348,7 @@ async def generate_video(
         prompt=final_prompt,
         status="queued",
         credits_cost=credits_cost,
+        execution_quote_id=quote_uuid,
         estimated_cost_micros=estimated_cost_micros,
         idempotency_key=key,
     )
@@ -320,6 +364,25 @@ async def generate_video(
         await db.commit()
         raise HTTPException(status_code=502, detail=task.error)
 
+    if execution_quote_id:
+        try:
+            await consume_optional_execution_quote(
+                db,
+                execution_quote_id,
+                user=current_user,
+                workspace_id=context.workspace.id,
+                capability="media.generate_direct_video",
+                target_id=payload.source_asset_id,
+                parameters=quote_parameters,
+                reference_type="video_generation_task",
+                reference_id=str(task.id),
+            )
+        except ExecutionQuoteError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+            ) from exc
+
     try:
         await locked_user.deduct_credits(
             db,
@@ -327,6 +390,7 @@ async def generate_video(
             feature="ai_video",
             reference_type="video_task",
             reference_id=str(task.id),
+            quote_id=task.execution_quote_id,
             description="商品图生视频",
         )
         task.credits_charged = credits_cost

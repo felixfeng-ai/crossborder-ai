@@ -26,12 +26,17 @@
                 --exclude='crossborder-ai/frontend/dist' \
                 --exclude='crossborder-ai/backend/storage' \
                 --exclude='crossborder-ai/backend/.pytest_runtime*' \
+                --exclude='crossborder-ai/mobile' \
+                --exclude='crossborder-ai/design-previews' \
+                --exclude='crossborder-ai/previews' \
+                --exclude='crossborder-ai/docs' \
+                --exclude='crossborder-ai/specs' \
                 -czf deploy-artifact.tgz crossborder-ai
             test -s deploy-artifact.tgz
 
         - name: Upload deployment archive
           uses: appleboy/scp-action@v0.1.7
-          timeout-minutes: 5
+          timeout-minutes: 10
           with:
             host: ${{ secrets.VEYASHIP_HOST }}
             username: root

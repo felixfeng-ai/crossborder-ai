@@ -100,6 +100,7 @@ class User(Base):
         feature: str = "unknown",
         reference_type: str | None = None,
         reference_id: str | None = None,
+        quote_id: uuid.UUID | None = None,
         description: str = "",
     ) -> int:
         """原子扣减积分（带行级锁，防并发扣超）
@@ -190,6 +191,7 @@ class User(Base):
                     wallet_type=wallet_type,
                     reference_type=reference_type,
                     reference_id=reference_id,
+                    quote_id=quote_id,
                     description=description or f"扣减 {amount} 积分",
                 )
             )

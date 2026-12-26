@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -193,20 +193,47 @@ async def sync_release_notifications(
     release: dict[str, Any] | None = None,
     today: date | None = None,
 ) -> dict[str, Any]:
-    """向所有正常工作的成员分发最新版本，重复调度保持幂等。"""
+    """向所有正常工作的成员分发版本，重复调度保持幂等。"""
 
-    release = release or load_latest_release()
-    if release is None:
-        return {"version": None, "created": 0, "skipped": 0}
-    released_at = date.fromisoformat(str(release["released_at"]))
     business_today = today or datetime.now(ZoneInfo("Asia/Shanghai")).date()
-    if released_at > business_today:
+    if release is not None:
+        releases = [release]
+        latest_version = release["version"]
+    else:
+        manifest = load_releases()
+        if not manifest:
+            return {"version": None, "created": 0, "skipped": 0}
+        latest = manifest[0]
+        latest_version = latest["version"]
+        latest_date = date.fromisoformat(str(latest["released_at"]))
+        # 同一发布日可能连续上线多个版本；最新版本发布当日及次日补发整批，
+        # 避免只发出最后一条，同时不让新成员收到更早的历史公告。
+        if latest_date >= business_today - timedelta(days=1):
+            releases = [
+                item
+                for item in manifest
+                if item["released_at"] == latest["released_at"]
+            ]
+        else:
+            releases = [latest]
+        releases = list(reversed(releases))
+
+    syncable = []
+    has_future_release = False
+    for item in releases:
+        released_at = date.fromisoformat(str(item["released_at"]))
+        if released_at > business_today:
+            has_future_release = True
+            continue
+        syncable.append(item)
+    if not syncable:
         return {
-            "version": release["version"],
+            "version": latest_version,
             "created": 0,
             "skipped": 0,
-            "reason": "not_released_yet",
+            **({"reason": "not_released_yet"} if has_future_release else {}),
         }
+
     rows = (
         await db.execute(
             select(WorkspaceMember.workspace_id, WorkspaceMember.user_id)
@@ -221,34 +248,38 @@ async def sync_release_notifications(
     ).all()
     created = 0
     skipped = 0
-    dedupe_key = f"product-release:{release['version']}"
-    for workspace_id, user_id in rows:
-        existing = (
-            await db.execute(
-                select(NotificationOutbox.id).where(
-                    NotificationOutbox.workspace_id == workspace_id,
-                    NotificationOutbox.user_id == user_id,
-                    NotificationOutbox.dedupe_key == dedupe_key,
+    for item in syncable:
+        dedupe_key = f"product-release:{item['version']}"
+        for workspace_id, user_id in rows:
+            existing = (
+                await db.execute(
+                    select(NotificationOutbox.id).where(
+                        NotificationOutbox.workspace_id == workspace_id,
+                        NotificationOutbox.user_id == user_id,
+                        NotificationOutbox.dedupe_key == dedupe_key,
+                    )
                 )
+            ).scalar_one_or_none()
+            if existing is not None:
+                skipped += 1
+                continue
+            await create_notification(
+                db,
+                workspace_id=workspace_id,
+                user_id=user_id,
+                notification_type="product_release",
+                title=f"VeyaShip {item['version']} 已发布",
+                body=str(item["summary"])[:500],
+                deep_link=f"/app/releases/{item['version']}",
+                dedupe_key=dedupe_key,
             )
-        ).scalar_one_or_none()
-        if existing is not None:
-            skipped += 1
-            continue
-        await create_notification(
-            db,
-            workspace_id=workspace_id,
-            user_id=user_id,
-            notification_type="product_release",
-            title=f"VeyaShip {release['version']} 已发布",
-            body=str(release["summary"])[:500],
-            deep_link=f"/app/releases/{release['version']}",
-            dedupe_key=dedupe_key,
-        )
-        created += 1
+            created += 1
     await db.flush()
-    return {
-        "version": release["version"],
+    result = {
+        "version": latest_version,
         "created": created,
         "skipped": skipped,
     }
+    if has_future_release and not created and not skipped:
+        result["reason"] = "not_released_yet"
+    return result

@@ -7,25 +7,28 @@ function readSource(relativePath: string): string {
 }
 
 describe('AI launcher final contract', () => {
-  it('uses the platform-native circular launcher with visible text', () => {
+  it('桌面使用安静的图标入口，移动端从工具菜单打开小 Veya', () => {
     const sidecar = readSource('src/components/agent/AgentSidecar.tsx')
+    const header = readSource('src/components/layout/header.tsx')
 
-    expect(sidecar).toContain('问 AI')
-    expect(sidecar).toContain('rounded-full')
-    expect(sidecar).toContain('h-[72px] w-[72px]')
-    expect(sidecar).toContain('lg:h-[78px] lg:w-[78px]')
-    expect(sidecar).toContain('border-[var(--factory-accent)]')
-    expect(sidecar).toContain('bg-[var(--factory-panel)]')
-    expect(sidecar).not.toContain(
-      'absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[var(--factory-mint)]',
-    )
+    expect(sidecar).toContain('hidden h-14 w-14')
+    expect(sidecar).toContain('lg:flex')
+    expect(sidecar).toContain('rounded-[18px]')
+    expect(sidecar).toContain('bg-[var(--factory-raised)]')
+    expect(sidecar).not.toContain('问 AI')
+    expect(sidecar).not.toContain('h-[72px] w-[72px]')
+    expect(header).toContain('打开小 Veya')
   })
 
-  it('uses a friendly robot instead of the platform V mark', () => {
+  it('小 Veya 使用方案 A 白瓷机器人实心矢量', () => {
     const mark = readSource('src/components/brand/AssistantMark.tsx')
 
-    expect(mark).toContain('viewBox="0 0 24 24"')
-    expect(mark).toContain('stroke="currentColor"')
-    expect(mark).not.toContain('M39 49 64 91 89 49')
+    expect(mark).toContain('viewBox="0 0 256 256"')
+    expect(mark).toContain('aria-label="VeyaShip 小 Veya"')
+    expect(mark).toContain('fill="#F3F2ED"')
+    expect(mark).toContain('fill="#151615"')
+    expect(mark).toContain('fill="#D8B56D"')
+    expect(mark).not.toContain('<rect')
+    expect(mark).not.toContain('stroke=')
   })
 })

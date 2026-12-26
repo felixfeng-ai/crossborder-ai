@@ -20,6 +20,7 @@ import apiClient from '@/api/client'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
+import { ExecutionQuoteDialog } from '@/components/execution/ExecutionQuoteDialog'
 import { Label } from '@/components/ui/label'
 import { VideoQualityControls } from '@/components/videos/VideoQualityControls'
 import {
@@ -38,6 +39,7 @@ import {
 import { toErrorMessage } from '@/utils/errorMessage'
 import { cn } from '@/utils/cn'
 import { resolveMediaUrl } from '@/lib/apiUrl'
+import { useExecutionQuoteFlow } from '@/features/execution-quote/useExecutionQuoteFlow'
 
 interface SourceAsset {
   id: string
@@ -63,6 +65,7 @@ export default function VideosPage({ embedded = false }: { embedded?: boolean })
   const [prompt, setPrompt] = useState('')
   const [actionError, setActionError] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<VideoTask | null>(null)
+  const quoteFlow = useExecutionQuoteFlow()
 
   // 模型能力以服务端配置为准，页面不硬编码供应商可用性。
   const capabilitiesQuery = useQuery<VideoCapabilities>({
@@ -161,7 +164,7 @@ export default function VideosPage({ embedded = false }: { embedded?: boolean })
 
   // 视频提交使用幂等键，重试不会为同一次点击创建多个计费任务。
   const generateMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (quoteId?: string) => {
       if (!selectedAsset) throw new Error('请先选择商品首帧')
       const response = await apiClient.post<VideoTask>(
         '/videos/generate',
@@ -175,7 +178,12 @@ export default function VideosPage({ embedded = false }: { embedded?: boolean })
           ratio: '9:16',
         },
         {
-          headers: { 'Idempotency-Key': crypto.randomUUID() },
+          headers: {
+            'Idempotency-Key': crypto.randomUUID(),
+            ...(quoteId
+              ? { 'X-Execution-Quote-Id': quoteId }
+              : {}),
+          },
         },
       )
       return response.data
@@ -187,6 +195,21 @@ export default function VideosPage({ embedded = false }: { embedded?: boolean })
     },
     onError: (error) => setActionError(toErrorMessage(error, '视频任务提交失败')),
   })
+
+  const handleGenerate = () => {
+    if (!selectedAsset || submitDisabled || quoteFlow.requesting) return
+    void quoteFlow.requestQuote({
+      capability: 'media.generate_direct_video',
+      targetId: selectedAsset.id,
+      parameters: {
+        quality_tier: qualityTier,
+        duration,
+      },
+      onConfirmed: (quoteId) => {
+        generateMutation.mutate(quoteId)
+      },
+    })
+  }
 
   const cancelMutation = useMutation({
     mutationFn: async (taskId: string) => {
@@ -284,7 +307,7 @@ export default function VideosPage({ embedded = false }: { embedded?: boolean })
         </div>
       )}
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_370px]">
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_370px]">
         <section className="min-w-0 border border-border bg-[var(--factory-panel)]">
           <div className="flex min-h-[58px] flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div className="min-w-0">
@@ -478,16 +501,20 @@ export default function VideosPage({ embedded = false }: { embedded?: boolean })
                 <p className="metric-number mt-1 text-lg font-medium">{credits} 积分</p>
               </div>
               <Button
-                onClick={() => generateMutation.mutate()}
-                disabled={submitDisabled}
+                onClick={handleGenerate}
+                disabled={submitDisabled || quoteFlow.requesting}
                 className="min-w-32"
               >
-                {generateMutation.isPending ? (
+                {generateMutation.isPending || quoteFlow.requesting ? (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 ) : (
                   <Sparkles className="mr-2 h-4 w-4" />
                 )}
-                {generateMutation.isPending ? '提交中...' : '生成视频'}
+                {quoteFlow.requesting
+                  ? '正在核对报价...'
+                  : generateMutation.isPending
+                    ? '提交中...'
+                    : '生成视频'}
               </Button>
             </div>
           </div>
@@ -580,6 +607,13 @@ export default function VideosPage({ embedded = false }: { embedded?: boolean })
         onConfirm={() => {
           if (deleteTarget) deleteMutation.mutate(deleteTarget)
         }}
+      />
+      <ExecutionQuoteDialog
+        quote={quoteFlow.quote}
+        confirming={quoteFlow.confirming}
+        error={quoteFlow.error}
+        onCancel={quoteFlow.cancelQuote}
+        onConfirm={() => void quoteFlow.confirmQuote()}
       />
     </motion.div>
   )

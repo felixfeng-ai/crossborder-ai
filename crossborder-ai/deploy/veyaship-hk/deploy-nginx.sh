@@ -234,13 +234,16 @@ server {
         proxy_ssl_verify      off;
 
         proxy_buffering on;
-        # SPA HTML 与公开页面内容很短且部署后无需实时变更，边缘缓存 30 秒吸收跨境回源抖动。
+        # 公共 SPA 壳不含用户数据，边缘缓存 60 秒并在后台刷新；浏览器复用 30 秒并允许 stale-while-revalidate。
         proxy_cache            veyaship_static;
-        proxy_cache_valid      200 30s;
+        proxy_cache_valid      200 60s;
         proxy_cache_use_stale  error timeout updating http_500 http_502 http_503 http_504;
         proxy_cache_lock       on;
+        proxy_cache_lock_timeout 10s;
         proxy_cache_background_update on;
         proxy_ignore_headers Cache-Control Expires Set-Cookie;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "public, max-age=30, stale-while-revalidate=60" always;
         add_header X-Cache-Status \$upstream_cache_status always;
 
         proxy_read_timeout 300s;

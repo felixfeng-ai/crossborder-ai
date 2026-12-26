@@ -14,7 +14,11 @@ export function useNotificationsQuery(workspaceId: string | null) {
     queryKey: ['notifications', workspaceId],
     enabled: Boolean(workspaceId),
     staleTime: 15_000,
-    refetchInterval: 30_000,
+    refetchInterval: () =>
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible'
+        ? 30_000
+        : false,
     queryFn: () => getNotifications(workspaceId!),
   })
 }

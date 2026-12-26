@@ -313,4 +313,27 @@ describe("buildFunctionHub", () => {
       }),
     );
   });
+
+  it("全部功能固定保留出海验证、投放和合规分组", () => {
+    const model = buildFunctionHub({
+      items: [],
+      notifications: [],
+      decisionCount: 0,
+    });
+    expect(model.sections.map((section) => section.id)).toEqual([
+      "product",
+      "customer",
+      "order",
+      "outbound",
+      "risk",
+      "system",
+    ]);
+    expect(
+      model.sections
+        .flatMap((section) => section.shortcuts)
+        .find((shortcut) => shortcut.id === "compliance"),
+    ).toMatchObject({
+      target: { type: "route", href: "/compliance" },
+    });
+  });
 });

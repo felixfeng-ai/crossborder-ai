@@ -17,6 +17,7 @@ import {
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DecisionEvidencePanel } from '@/components/decision/DecisionEvidencePanel'
 import type { ProductCandidate, SelectionReport } from '@/types'
 import { normalizeSelectionProducts } from '@/lib/agent/selectionReport'
 
@@ -51,11 +52,35 @@ export default function ProductReportCard({
 
   return (
     <div className="space-y-2">
+      <DecisionEvidencePanel
+        title="选品判断口径"
+        confidence="unknown"
+        updatedAt={null}
+        modelGenerated
+        sources={[
+          {
+            label: '市场指标与候选商品',
+            origin: 'model',
+            detail: 'AI 结构化报告，未标记为实时平台事实',
+          },
+          {
+            label: '利润与综合评分',
+            origin: 'derived',
+            detail: '基于当前上下文推导，需用成本表复核',
+          },
+        ]}
+        assumptions={[
+          '市场指标、利润与评分由模型综合分析，平台未提供实时市场校验源。',
+          '请用真实竞品样本、物流报价和采购成本复核后再投入。',
+        ]}
+        costNote="经营判断不构成收益承诺"
+      />
+
       {/* ── 市场指标 ─────────────────────────────────────── */}
       {hasMarket && (
         <Card className="bg-primary/5 border-primary/20">
           <CardHeader className="px-3 pt-3 pb-2">
-            <CardTitle className="text-xs flex items-center gap-1.5">
+            <CardTitle className="flex items-center gap-1.5 text-sm">
               <BarChart3 className="h-3.5 w-3.5 text-primary" />
               市场指标
             </CardTitle>
@@ -104,7 +129,7 @@ export default function ProductReportCard({
       {products.length > 0 && (
         <Card>
           <CardHeader className="px-3 pt-3 pb-2">
-            <CardTitle className="text-xs flex items-center gap-1.5">
+            <CardTitle className="flex items-center gap-1.5 text-sm">
               <Package className="h-3.5 w-3.5 text-primary" />
               候选商品
             </CardTitle>
@@ -163,7 +188,7 @@ export default function ProductReportCard({
       {hasRec && (
         <Card className="bg-primary/10 border-primary/30">
           <CardHeader className="px-3 pt-3 pb-2">
-            <CardTitle className="text-xs flex items-center gap-1.5">
+            <CardTitle className="flex items-center gap-1.5 text-sm">
               <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
               推荐结论
             </CardTitle>
@@ -213,11 +238,11 @@ export default function ProductReportCard({
 function KpiStat({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
   return (
     <div className="rounded-lg bg-background/60 border border-primary/10 p-2.5">
-      <div className="flex items-center gap-1 text-[11px] text-muted-foreground">
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">
         <Icon className="h-3 w-3" />
         {label}
       </div>
-      <p className="text-base font-bold mt-0.5">{value}</p>
+      <p className="metric-number mt-1 text-lg font-semibold">{value}</p>
     </div>
   )
 }

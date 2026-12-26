@@ -28,6 +28,7 @@ from app.models.customer_channel import (
 )
 from app.core.config import settings
 from app.services.action_runtime import plan_action_run
+from app.services.personal_billing import get_or_create_personal_wallet
 from app.services.work_items import create_work_item
 from app.services.workspaces import ensure_personal_workspace
 from app.services.speech_transcription import SpeechTranscriptionResult
@@ -57,6 +58,16 @@ async def _register_and_workspace(
         await db_session.execute(select(User).where(User.email == email))
     ).scalar_one()
     workspace = await ensure_personal_workspace(db_session, user)
+    # 本文件其余用例验证持久任务、会话和语音链路，需要具备执行资格的账号；
+    # 套餐与积分拦截由 test_mobile_production_p0.py 单独覆盖。
+    user.plan = "standard"
+    user.credits = 20
+    wallet = await get_or_create_personal_wallet(
+        db_session,
+        user=user,
+        workspace=workspace,
+    )
+    wallet.plan_credits = 20
     await db_session.commit()
     return headers, workspace
 
@@ -1092,6 +1103,195 @@ async def test_voice_upload_rejects_forged_audio_content(
 
 
 @pytest.mark.asyncio
+async def test_voice_upload_maps_no_speech_to_422_without_retry(
+    client,
+    db_session,
+    tmp_path,
+    monkeypatch,
+):
+    from app.services.speech_transcription import (
+        SpeechErrorCode,
+        SpeechTranscriptionError,
+    )
+
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-voice-no-speech@example.com",
+        username="mobile-voice-no-speech",
+    )
+    monkeypatch.setattr(settings, "AUDIO_STORAGE_DIR", str(tmp_path))
+
+    async def fake_transcribe(*_args, **_kwargs):
+        raise SpeechTranscriptionError(
+            "没有听清，请重新录制",
+            code=SpeechErrorCode.NO_SPEECH,
+            http_status=422,
+            retryable=False,
+        )
+
+    monkeypatch.setattr(
+        "app.routers.mobile.transcribe_mobile_audio",
+        fake_transcribe,
+    )
+    response = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/audio/transcriptions",
+        headers={**headers, "Idempotency-Key": "voice-no-speech-route-1"},
+        files={
+            "file": (
+                "voice.m4a",
+                b"\x00\x00\x00\x18ftypmp42fake-audio",
+                "audio/mp4",
+            )
+        },
+        data={"duration_ms": "2100"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == {
+        "code": "NO_SPEECH",
+        "message": "没有听清，请重新录制",
+        "retryable": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_voice_upload_passes_dynamic_hotwords_and_enforces_60_seconds(
+    client,
+    db_session,
+    tmp_path,
+    monkeypatch,
+):
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-voice-hotwords@example.com",
+        username="mobile-voice-hotwords",
+    )
+    monkeypatch.setattr(settings, "AUDIO_STORAGE_DIR", str(tmp_path))
+    captured: dict = {}
+
+    async def fake_hotwords(*_args, **_kwargs):
+        return ["Shopify", "Summer Water Fountain", "SKU-001"]
+
+    async def fake_transcribe(**kwargs):
+        captured.update(kwargs)
+        return SpeechTranscriptionResult(
+            transcript="检查夏季饮水机库存",
+            language="zh",
+            provider="doubao_asr",
+            model="volc.bigasr.auc_turbo",
+        )
+
+    monkeypatch.setattr(
+        "app.routers.mobile.build_speech_hotwords",
+        fake_hotwords,
+        raising=False,
+    )
+    monkeypatch.setattr(
+        "app.routers.mobile.transcribe_mobile_audio",
+        fake_transcribe,
+    )
+    response = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/audio/transcriptions",
+        headers={**headers, "Idempotency-Key": "voice-hotwords-route-1"},
+        files={
+            "file": (
+                "voice.m4a",
+                b"\x00\x00\x00\x18ftypmp42fake-audio",
+                "audio/mp4",
+            )
+        },
+        data={"duration_ms": "3000", "campaign_id": str(uuid.uuid4())},
+    )
+
+    assert response.status_code == 201
+    assert captured["hotwords"] == [
+        "Shopify",
+        "Summer Water Fountain",
+        "SKU-001",
+    ]
+
+    too_long = await client.post(
+        f"/api/mobile/v1/workspaces/{workspace.id}/audio/transcriptions",
+        headers={**headers, "Idempotency-Key": "voice-too-long-route-1"},
+        files={
+            "file": (
+                "voice.m4a",
+                b"\x00\x00\x00\x18ftypmp42fake-audio",
+                "audio/mp4",
+            )
+        },
+        data={"duration_ms": "60001"},
+    )
+    assert too_long.status_code == 400
+    assert too_long.json()["detail"]["code"] == "AUDIO_INVALID"
+
+
+@pytest.mark.asyncio
+async def test_voice_upload_is_rate_limited_per_authenticated_user(
+    client,
+    db_session,
+    tmp_path,
+    monkeypatch,
+):
+    from app.core import rate_limit
+
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="mobile-voice-rate-limit@example.com",
+        username="mobile-voice-rate-limit",
+    )
+    monkeypatch.setattr(settings, "AUDIO_STORAGE_DIR", str(tmp_path))
+    monkeypatch.setattr(rate_limit, "RATE_LIMIT_DISABLED", False)
+    rate_limit._rate_store.clear()
+
+    async def fake_transcribe(**_kwargs):
+        return SpeechTranscriptionResult(
+            transcript="检查今天的订单",
+            language="zh",
+            provider="doubao_asr",
+            model="volc.bigasr.auc_turbo",
+        )
+
+    monkeypatch.setattr(
+        "app.routers.mobile.transcribe_mobile_audio",
+        fake_transcribe,
+    )
+    try:
+        responses = []
+        for index in range(7):
+            responses.append(
+                await client.post(
+                    f"/api/mobile/v1/workspaces/{workspace.id}/audio/transcriptions",
+                    headers={
+                        **headers,
+                        "Idempotency-Key": f"voice-rate-{index}",
+                    },
+                    files={
+                        "file": (
+                            "voice.m4a",
+                            b"\x00\x00\x00\x18ftypmp42fake-audio",
+                            "audio/mp4",
+                        )
+                    },
+                    data={"duration_ms": "1200"},
+                )
+            )
+        assert [item.status_code for item in responses[:6]] == [201] * 6
+        assert responses[6].status_code == 429
+        detail = responses[6].json()["detail"]
+        assert detail == {
+            "code": "RATE_LIMITED",
+            "message": "请求过于频繁，请稍后重试",
+            "retryable": True,
+        }
+    finally:
+        rate_limit._rate_store.clear()
+
+
+@pytest.mark.asyncio
 async def test_voice_agent_turn_keeps_raw_and_edited_transcript(
     client,
     db_session,
@@ -1511,6 +1711,64 @@ async def test_mobile_daily_plan_and_closeout_are_available(client, db_session):
     )
     assert closeout.status_code == 200
     assert closeout.json()["status"] == "closed"
+
+
+@pytest.mark.asyncio
+async def test_workbench_initial_returns_bootstrap_today_snapshot(
+    client,
+    db_session,
+):
+    headers, workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="workbench-initial@example.com",
+        username="workbench-initial",
+    )
+    await create_work_item(
+        db_session,
+        workspace_id=workspace.id,
+        actor_user_id=workspace.owner_user_id,
+        kind="video_confirmation",
+        source="agent",
+        title="确认生成商品视频",
+        summary="预计消耗 225 积分，请确认后执行。",
+        priority="urgent",
+        requires_action="generate_video",
+    )
+    await db_session.commit()
+
+    response = await client.get(
+        "/api/mobile/v1/workbench/initial",
+        headers=headers,
+        params={"timezone": "Asia/Shanghai"},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["bootstrap"]["display_name"] == "workbench-initial"
+    assert payload["bootstrap"]["workspaces"][0]["id"] == str(workspace.id)
+    assert payload["workspace_id"] == str(workspace.id)
+    assert payload["daily_plan"]["items"][0]["title"] == "确认生成商品视频"
+    assert payload["timeline"]["items"][0]["title"] == "确认生成商品视频"
+
+    other_headers, other_workspace = await _register_and_workspace(
+        client,
+        db_session,
+        email="workbench-initial-other@example.com",
+        username="workbench-initial-other",
+    )
+    denied = await client.get(
+        "/api/mobile/v1/workbench/initial",
+        headers=other_headers,
+        params={
+            "timezone": "Asia/Shanghai",
+            "workspace_id": str(workspace.id),
+        },
+    )
+    assert denied.status_code == 200, denied.text
+    other_payload = denied.json()
+    assert other_payload["workspace_id"] == str(other_workspace.id)
+    assert other_payload["daily_plan"]["items"] == []
+    assert other_payload["timeline"]["items"] == []
 
 
 @pytest.mark.asyncio

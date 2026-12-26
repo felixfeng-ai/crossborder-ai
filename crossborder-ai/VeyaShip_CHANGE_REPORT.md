@@ -2,7 +2,7 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
-## v1.9.1 - 2026-12-26
+## v1.11.1 - 2026-12-26
 
 ### 交付主题
 
@@ -25,7 +25,7 @@
 
 ### 技术与数据
 
-- 新增 `092_mobile_credit_reservations` 迁移，为 `workspace_credit_wallets` 与 `agent_tasks` 增加预留积分字段，并同步迁移 head、部署脚本和迁移测试。
+- 新增 `094_mobile_credit_reservations` 迁移，为 `workspace_credit_wallets` 与 `agent_tasks` 增加预留积分字段，并同步迁移 head、部署脚本和迁移测试。
 - `agent_quote` 增加工作区报价；`workspace_billing` 增加预留、释放和消费能力；移动端、Web 和后台执行器共用同一计费服务。
 - 新增 `workspace_time` 服务，统一解析和写入工作区业务时区；移动端时间线与每日计划忽略设备 `timezone` 查询参数。
 - 新增一次性密码重置令牌和可选 Resend 邮件投递；密码变更后令牌自动失效，重置和改密会撤销旧会话与设备推送。
@@ -53,7 +53,605 @@
 - iOS Apple Developer、APNs、TestFlight、App Store 隐私信息和 EAS submit 凭据仍需外部配置。
 - 崩溃平台生产 DSN、真实设备云和华为 EMUI 专项验证仍属于发布阶段外部验收。
 
-## v1.9.0 - 2026-12-19
+## v1.11.0 - 2026-12-25
+
+### 交付主题
+
+Expo Web 手机版生产发布、官网二维码与手机版入口切换、第一方 CORS 域名放行。
+
+### 业务变化
+
+- Expo Web 手机版已发布到 EAS Hosting 稳定生产地址 `https://veyaship-agent.expo.app`，与 Web 共用同一账号、工作区和店铺权限。
+- 官网顶栏、落地页和教程入口由“下载 App”统一调整为“手机版 / 打开手机版”；下载弹层二维码改为编码 Expo Web 绑定地址。
+- 弹层主按钮改为“在手机上打开 Veya”；原 Android 内测包 `1.0.0 (19)` 保留为弹层内的二级下载链接，照顾需要本地安装的用户。
+- 后端 CORS 白名单始终包含 `https://veyaship.com`、`https://www.veyaship.com` 与 `https://veyaship-agent.expo.app`，即使生产环境变量覆盖列表也不会误拦截手机版登录与接口请求。
+- 同步修正 Web 视觉一致性契约测试，接受 Metro 基础文件名资源解析，避免 `@3x` 显式路径再次破坏 Expo Web。
+
+### 技术与数据
+
+- `frontend/src/lib/mobileDownload.ts` 新增 `DEFAULT_MOBILE_APP_WEB_URL`、`MOBILE_APP_WEB_URL`、`MOBILE_APP_WEB_LABEL` 与 HTTPS 校验；`.env.production` 和 `.env.example` 增加 `VITE_MOBILE_APP_WEB_URL`。
+- `DownloadAppDialog.tsx` 的 `QRCodeSVG` 与主按钮改用 `MOBILE_APP_WEB_URL`，APK 下载使用 `MOBILE_APP_DOWNLOAD_URL`；`header.tsx`、`LandingPage.tsx`、`TutorialPage.tsx` 同步手机版文案。
+- `backend/app/core/config.py` 抽出 `TRUSTED_FIRST_PARTY_CORS_ORIGINS` 与 `DEFAULT_BACKEND_CORS_ORIGINS`，在 CORS 环境变量解析后幂等补齐第一方域名。
+- 新增 `backend/tests/test_cors_origins.py`，扩展 `mobileDownload.test.ts`、`brandCopy.test.ts`，更新 `visualConsistency.test.ts`。
+- Expo Web 构建命令固定连接生产 API：`EXPO_PUBLIC_API_URL=https://veyaship.com`、`EXPO_PUBLIC_PREVIEW_MODE=0`、`EXPO_PUBLIC_REQUIRE_REMOTE_API=1`，导出后通过 `eas deploy --prod` 发布。
+
+### 验证
+
+- 移动端 rebase 后全量：`47 files / 155 tests passed`，`typecheck`、`lint` 通过。
+- 后端 CORS 与安全专项：`12 passed`。
+- Web 全量测试：`98 files / 366 tests passed`；`npm run typecheck`、`npm run build` 通过。
+- Expo Web 生产导出成功；EAS Hosting 生产部署完成，`https://veyaship-agent.expo.app` 返回 `200 OK`，页面标题为 `VeyaShip Agent`。
+- GitHub Actions `Deploy to Production`（run `51745263753`）与 `CI`（run `51745263790`）均已完成并成功。
+- 生产跨域验证：`OPTIONS https://veyaship.com/api/v1/auth/login` 携带 `Origin: https://veyaship-agent.expo.app` 返回 `200 OK` 与 `access-control-allow-origin: https://veyaship-agent.expo.app`。
+- 线上静态资源验证：`DownloadAppDialog-JFGoHzE7.js` 同时包含 `https://veyaship-agent.expo.app`、二维码标题“扫描打开 VeyaShip 手机版”、主按钮“在手机上打开 Veya”以及 Android 内测包下载地址。
+- 说明：Web 项目 `npm run lint` 依赖的 `eslint` 未安装在当前工作区，无法本地执行；已由 `typecheck`、全量测试、生产构建覆盖验证。
+
+### 当前边界
+
+- 二维码现在打开 Expo Web 手机版，不再直接触发 APK 安装；Android 安装包仍可在弹层中单独下载。
+- Expo Web 的原生推送、后台杀进程恢复和系统级相机/麦克风体验仍弱于原生 App；需要原生能力时继续使用 Android 安装包。
+- 后端 CORS 已随 `1ec5aff` 生产部署生效，并完成跨域预检与线上资源验证。
+
+## v1.10.2 - 2026-12-25
+
+### 交付主题
+
+独立模拟器 Preview APK 二次视觉复验，以及首页缩略图、剩余中文日期展示的生产体验修复。
+
+### 业务变化
+
+- 首页“新品 Listing 已准备”的预览缩略图在原生 APK 中正常显示耳机、水瓶和绿植，不再出现空白圆角方框；带缩略图的行优先完整显示摘要，避免被截成“· 1…”，相对时间仍保留在无障碍标签中。
+- 合规报告列表、合规详情、出海验证详情与离线缓存提示统一显示确定性中文时间，例如“12月19日 10:10”，不再回落为 `12/19, 10:10 AM`。
+- 在独立只读 Android 15 模拟器上使用 `mobile-mcp` 复验首页、今日计划、任务详情、全部功能六分组、素材库、营销活动、通知、店铺、账号、合规、出海验证、投放状态与评价候选订单页面；确认入口完整、中文时间一致、无文字重叠。
+
+### 技术与数据
+
+- 新增 `features/commerce/preview-thumbnail-data.ts`，把 Preview 专用三张缩略图转为内嵌 data URI；`QuietTaskRow.tsx` 增加 `thumbnailSource`，优先匹配预览资源，再兼容生产绝对 URL 与 API 同源相对路径。
+- `features/activity/task-row-copy.ts` 增加可选 `includeRelativeTime` 参数；`QuietTaskRow` 可见文本使用紧凑摘要，无障碍标签保留完整时间。
+- `app/compliance.tsx`、`app/compliance/[reportId].tsx`、`app/validation/[experimentId].tsx`、`components/OfflineReadNotice.tsx` 改用 `dateTimeText`，不再调用依赖设备 locale 的日期格式化。
+- 新增 `quiet-task-row-contract.test.ts`、`locale-format-contract.test.ts`，扩展 `task-row-copy.test.ts` 回归覆盖面。
+- 无后端、数据库或 Web 改动；不影响现有 Web 平台功能。
+
+### 验证
+
+- 移动端全量覆盖率：`45 files / 148 tests passed`；语句 88.47%、分支 78.16%、函数 91.86%、行 90.86%。
+- 移动端 `npm run typecheck`、`npm run lint`、`git diff --check` 通过。
+- 当前工作区 Preview APK 重打包并使用 `apksigner verify` 通过 v2/v3 签名校验；在 `emulator-5556` 安装启动后完成真实页面与截图复验，证据保存于 `design-previews/2026-12-25-mobile-e2e-visual-recheck/`。
+- 后端本轮未改动，全量回归沿用前序结果：`1345 passed, 4 skipped`。
+
+### 当前边界
+
+- 本轮为 Preview 数据构建下的真机视觉与交互复验，未重复连接生产账号、外部平台 API、真实推送或对象存储；相关链路沿用前序版本验证结果。
+- 本轮未重复验证原生麦克风采集与真实豆包 ASR 音频帧，环境限制见 `v1.10.0`。
+- 为避免干扰另一会话，本轮使用独立 `emulator-5556` 只读实例；未修改或回退另一会话的工作区与安装包。
+
+## v1.10.1 - 2026-12-25
+
+### 交付主题
+
+模拟器端到端走查后的移动端体验修复：任务中文时间格式、无障碍朗读文案、长语音转写草稿多行展示和全部功能分组回归护栏。
+
+### 业务变化
+
+- 任务详情的截止时间改为确定性中文格式（如 `12月25日 13:42`），不再依赖设备 locale 的 `Intl` 数据；失败时间统一为 `HH:mm`。
+- 首页/计划中的普通任务行无障碍标签与可见文本复用同一份清洗后的描述，去掉摘要末尾标点，消除“回复草稿已写好。，4 小时前”这类重复标点朗读。
+- 语音转写草稿确认时，输入框自动增高为多行（42–108px），长语音指令开头不再被单行横向滚动截断；取消、重录或发送后恢复单行高度。
+- 全部功能分组增加回归测试，锁定商品、客户、订单、出海验证与投放、合规与风险、计划与设置六个分组及合规入口，避免后续构建缺失入口。
+
+### 技术与数据
+
+- `features/time/relative.ts` 新增 `dateTimeText`；`app/task/[workItemId].tsx` 替换 `toLocaleString/toLocaleTimeString` 的截止和失败时间展示。
+- 新增 `features/activity/task-row-copy.ts`，`QuietTaskRow` 统一生成可见文本和无障碍标签。
+- `Composer.tsx` 在 `voiceTranscript` 状态启用 `multiline`、`onContentSizeChange` 和高度夹取；保留文字输入单行发送行为。
+- 新增 `relative.test.ts`、`task-row-copy.test.ts`，扩展 `catalog.test.ts` 与 `voice-composer-contract.test.ts`。
+- 无后端和数据库改动。
+
+### 验证
+
+- 专项测试：`4 files / 16 tests passed`。
+- 移动端全量覆盖率：`43 files / 145 tests passed`；语句 88.47%、分支 78.16%、函数 91.86%、行 90.86%。
+- 移动端 `npm run typecheck`、`npm run lint`、`git diff --check` 通过。
+- 后端全量回归沿用本版本前一次结果：`1345 passed, 4 skipped`（本轮未改后端）。
+- 验收证据保存在 `design-previews/2026-12-25-mobile-e2e-functional/`。
+
+### 当前边界
+
+- 本轮修复基于真实模拟器走查结论和单测回归；由于另一个会话同时占用同一模拟器，修复后的 APK 尚未做二次真机视觉复核。
+- 当前安装的其它构建中“全部功能”未展示出海验证/投放/合规分组，本工作区目录模型和回归测试已包含这些分组，需要用本工作区重新构建后确认入口可见。
+- 生产测试账号会话在当前只读模拟器曾回退登录页，可能由 token 过期、其它会话登出或并发测试导致，仍需独立账号验证 refresh 流程。
+
+## v1.10.0 - 2026-12-24
+
+### 交付主题
+
+App 主对话语音输入第二阶段：流式转写、临时字幕、松手快速定稿与第一阶段批处理自动兜底。
+
+### 业务变化
+
+- 按住说话时，原生 App 边说边显示临时字幕；松手后快速替换为最终文本，继续进入可编辑草稿确认，不自动创建 Agent Turn。
+- 流式票据、WebSocket 连接、Provider 连接或定稿失败时，自动把同时录制的本地 WAV 交给第一阶段 `/audio/transcriptions`，卖家不需要重新说话。
+- 无清晰人声、音频格式无效、超过 60 秒等终态错误不重复上传，直接展示与第一阶段一致的提示。
+- 上滑取消、主动取消、切后台、切工作区或页面卸载会关闭流式连接、停止音频采集并清理临时录音，不创建 `AudioAsset` 或任务。
+- 最终定稿的音频写入现有 `AudioAsset`，审计继续保存 ASR 原始转写和卖家确认文本，不改变 `AgentTurnInput` 与后续 Agent 链路。
+
+### 技术与数据
+
+- 新增移动端流式 BFF：`POST /api/mobile/v1/workspaces/{workspace_id}/audio/stream-tickets` 签发 60 秒 `voice_stream` 作用域临时票据；`/ws/mobile/v1/workspaces/{workspace_id}/audio/stream` 使用 `Sec-WebSocket-Protocol` 携带票据，不把长期 access token 放进 URL。
+- 新增 `speech_stream_provider.py`：按火山引擎大模型流式 ASR 二进制协议实现 `bigmodel_async` 适配，使用 gzip payload、header/message type/sequence 解析，并支持热词 `corpus.context`。
+- 新增 `speech_streaming.py`：累计 PCM16 单声道 16kHz 音频，限制 60 秒/大小上限，按 250ms 节流推送带 revision 的临时文本，定稿封装 WAV 写入私有对象存储并创建 `AudioAsset`。
+- 新增 `routers/mobile_voice_stream.py` 路由与 `schemas/mobile_voice_stream.py` 响应模型，接入现有工作区角色鉴权、限流、热词上下文和 Nginx 现有 `/ws/` 代理。
+- 新增配置：`MOBILE_VOICE_STREAMING_ENABLED`、`DOUBAO_STREAM_ASR_*`、`VOICE_STREAM_TICKET_TTL_SECONDS`、`VOICE_STREAM_IDLE_TIMEOUT_SECONDS`、`VOICE_STREAM_FINAL_TIMEOUT_SECONDS`、`VOICE_STREAM_CHUNK_MS`；流式票据每分钟 12 次、每日 240 次限流；`requirements.txt` 显式声明 `websockets`。
+- 移动端新增 `voice-stream-client.ts`，负责 subprotocol 建连、二进制音频帧发送、revision 去重、定稿等待、取消、超时和错误归一化。
+- 移动端新增 `voice-stream-recorder.ts`：原生使用 SDK 58 已内置的 `expo-audio` `useAudioStream` 输出 int16 PCM，同时 `startFileRecordingAsync` 写 WAV 兜底；Web 预览使用 Web Audio `ScriptProcessor` 输出同格式 PCM，便于真实浏览器验收。
+- `Composer.tsx` 增加流式临时字幕条、流式录音分支与批处理静默回退；`app/index.tsx` 复用 `VoiceTranscriptDraft`，仍由用户确认后创建 Agent Turn；`api/client.ts` 增加票据请求与 WebSocket URL 解析。
+- 修复 Android 首次麦克风授权/权限请求期间 `AppState` 短暂离开 `active` 导致录音会话被误取消的问题：权限请求期间豁免后台清理，权限返回后再次校验 `AppState.currentState`。
+- 无数据库迁移；复用 `AudioAsset` 与现有 `/audio/transcriptions` 兜底接口。
+
+### 验证
+
+- 后端流式专项：`14 passed`（流式协议、票据、取消、超时、错误映射、存储失败与落库）。
+- 后端逻辑层覆盖率：`speech_stream_provider.py` 87%、`speech_streaming.py` 80%，合计 83%。
+- 后端全量：`1345 passed, 4 skipped`。
+- 移动端全量覆盖率：`41 files / 140 tests passed`；语句 88.47%、分支 78.16%、函数 91.86%、行 90.86%；`voice-stream-client.ts` 语句覆盖率 81.42%。
+- 移动端 `npm run typecheck`、`npm run lint`、`git diff --check` 通过。
+- 真实页面验收（Expo Web + 无头 Chrome + 假麦克风 + 本地流式 WebSocket 测试服务）：14 项检查全部通过；流式 trace 收到 6 个二进制音频帧、24576 bytes PCM、partial 与 final 均送达；关闭流式服务后自动调用批处理接口并显示兜底草稿；编辑后发送请求为 `input_type=voice`、编辑文本和原音频素材 ID。
+- 验收截图、WebSocket trace 和结果保存在 `design-previews/2026-12-24-mobile-voice-stream-phase2/`；可重复脚本为 `mobile/scripts/verify-voice-stream-phase2.mjs`、`mobile/scripts/voice-stream-test-server.py`。
+- Android 15 模拟器真机链路（`mobile-mcp 1.0.24` + `emulator-5554`）：通过 mobile-mcp 完成登录、进入语音模式、长按说话；票据请求携带 Bearer Token，WebSocket 使用 `veyaship.voice.v1 + ticket.device-stream-ticket` subprotocol，服务端收到 `audio.end` 并下发 `transcript.final`，App 展示“语音已转写，可修改后发送”和最终文本，截图保存在 `device-mobile-mcp-draft.png`，trace 保存在 `device-server-log.json`。
+- 真机模拟验证发现并修复权限弹窗引发的 AppState 误取消问题；复测中已授权场景可完成 ticket → WebSocket → final → 草稿。当前无头模拟器音频 HAL 报 `pcm_readi failed: cannot read/write stream data: I/O error`，导致 `binaryFrames=0`，原生 PCM 帧内容与真实 ASR 转写仍需在带麦克风的真机或有音频输入的模拟器复验。
+
+### 当前边界
+
+- 本机未调用真实豆包流式账号；生产需配置 `DOUBAO_STREAM_ASR_API_KEY`（或旧版 `DOUBAO_STREAM_ASR_APP_KEY + ACCESS_KEY`）及对应流式 `resource_id`。未配置或资源不可用时票据返回 `ASR_STREAM_NOT_CONFIGURED`，App 自动走第一阶段批处理。
+- 原生 `AudioStream` 的无头模拟器音频帧投递受音频 HAL I/O error 限制，尚未以真实 PCM 内容完成验证；需在真机或有可用音频输入的模拟器上复验原生采集与批处理兜底。Web 预览端已用假麦克风完成端到端验证。
+- 本轮未接入 TTS、连续语音对话、随时打断或端侧识别；未执行 `git commit`、`git push` 和生产部署。
+
+## v1.9.12 - 2026-12-24
+
+### 交付主题
+
+App 主对话语音输入第一阶段生产加固：录音状态机、转写草稿确认、结构化错误与限流防护、动态业务热词和真实页面验收。
+
+### 业务变化
+
+- 卖家松手后先看到可编辑的转写草稿，不再自动创建 Agent 任务；可取消、重新录制，或修改文字后手动发送。
+- 按住说话会展示准备、录音计时和停止状态；上滑 48px 或主动取消会丢弃本次录音，60 秒自动停止，录音或转写期间切到后台、切工作区或离开页面会中止任务并恢复音频模式。
+- 转写失败按原因给出明确中文提示：未检测到人声、录音格式无效、语音过长或过大、服务未配置、服务暂时不可用、请求过于频繁、超时或取消。
+- 只有网络抖动、超时或明确的临时服务故障才自动重试一次，并沿用同一个幂等键；静音、格式错误、配置错误和限流不会重复上传同一段录音。
+- 转写确认后发送的 Agent Turn 使用卖家修改后的文本，同时保留原音频素材 ID；服务端审计记录同时保存 ASR 原始转写和卖家确认文本。
+- 语音识别热词会注入当前工作区店铺名、近期商品名、SKU、平台授权账号名和当前活动标题，并过滤邮箱、电话和 URL。
+- 语音入口增加每分钟 6 次、每日 60 次的服务端限流，以及 60 秒、10MB 上传边界；旧客户端的上传协议保持兼容。
+
+### 技术与数据
+
+- 移动端新增纯录音状态机 `voice-capture-state.ts` 和转写草稿模型 `voice-transcript.ts`，拒绝准备期间早松手后迟到的录音启动事件，避免偷偷录音和重复提交。
+- `Composer.tsx` 接入状态机、取消手势、自动停止、后台清理与转写确认条；`app/index.tsx` 将转写和确认发送拆开，提交失败时保留转写稿和音频素材 ID。
+- `api/client.ts` 增加 45 秒转写超时、`AbortController` 取消、结构化错误码解析和 `retryable` 字段；`upload-retry.ts` 优先遵循服务端可重试分类。
+- 后端 `speech_transcription.py` 新增稳定错误码、HTTP 状态映射、总超时预算和豆包 Provider 进程内熔断器；豆包不可用时降级到 Qwen3-ASR-Flash。
+- 新增 `speech_context.py` 构建最多 32 个去重动态热词；语音接口注入可选活动上下文，并校验文件签名、大小、时长和限流。
+- `RateLimit` 增加可选结构化错误码参数，语音接口返回 `429 + code=RATE_LIMITED`，不改变其他接口原有字符串错误格式。
+- 复用现有 `AudioAsset` 与 `AgentTurnInput` 的 `transcript`、`text_content` 字段，不新增数据库迁移。
+- 修复 Web 预览中 `voiceSubmitError` 空字符串被当作裸文本节点导致的运行时报错，以及 Expo Web 无法解析显式 `@3x` 资源路径的问题。
+
+### 验证
+
+- 后端语音专项：`tests/test_speech_transcription.py`、`tests/test_speech_context.py` 共 `40 passed`；移动语音接口专项 `7 passed`；合计 `47 passed`。
+- 后端逻辑层覆盖率：`speech_transcription.py` 92%、`speech_context.py` 98%，合计 93%。
+- 后端全量：`1331 passed, 4 skipped`。
+- 移动端全量覆盖率：`40 files / 136 tests passed`；语句 92.06%、分支 85.89%、函数 96.87%、行 94.59%。
+- 移动端 `npm run typecheck`、`npm run lint` 通过；`git diff --check` 通过。
+- 真实页面验收（Expo Web + CDP 无头 Chrome + 假麦克风）：按住录音、松手转写、草稿不自动创建 Turn、编辑文本、确认发送共 16 项检查全部通过，控制台零错误。
+- 验收请求体确认：转写请求包含 `file`、`duration_ms`、Bearer Token 和 `Idempotency-Key`；Agent Turn 请求包含 `input_type=voice`、编辑后的 `text` 和原始 `audio_asset_id`。
+- 验收截图与结果保存在 `design-previews/2026-12-19-mobile-voice-phase1/`，可重复执行脚本为 `mobile/scripts/verify-voice-phase1.mjs`。
+
+### 当前边界
+
+- 本轮不接入实时流式 ASR、WebSocket、TTS、连续语音对话或端侧语音识别模型。
+- 豆包熔断器当前为单进程内存实现，多 worker 部署时各 worker 独立计数；如需全局共享可后续迁移到 Redis。
+- 真实豆包和 Qwen 外部调用未在本机执行，页面验收使用受控 mock 响应；上线前仍需配置真实密钥并做一次供应商冒烟验证。
+- 真机 iOS/Android 麦克风权限与音频格式转换未在本机执行，Web 端已使用假麦克风完成端到端交互验证。
+- 本轮未执行 `git commit`、`git push` 和生产部署。
+
+## v1.9.11 - 2026-12-19
+
+### 交付主题
+
+修复公开验证页中英文混排、长标题拥挤和文字行距不足的问题，并兼容已经保存的旧版混排文案。
+
+### 业务变化
+
+- 英语、德语、法语和西班牙语验证页不再把未翻译的中文商品名直接拼进标题和说明。
+- 目标语言无法自然容纳中文商品名时，默认使用目标语言的新产品通用文案，保证整页语言一致。
+- 中文和日文页面继续展示真实商品名；目标语言能容纳商品名时也继续使用真实名称。
+- 已经发布或保存的旧版中英混排页面无需重新发布，公网页与工作台预览会立即按展示层兼容逻辑显示干净文案。
+- 工作台编辑草稿时会读取兼容后的文案，卖家再次保存或点击“恢复建议文案”即可把新文案持久化。
+- 公网页标题按语言调整层级：拉丁标题最高 `42px / 1.14` 行高，中日韩长标题最高 `38px / 1.34` 行高，避免长名称贴合或重叠。
+- 公网页正文改为桌面 `16px / 28.8px`、移动端 `15px / 28px`，并允许长词与长商品名安全换行。
+
+### 技术与数据
+
+- `validationWorkspace` 新增中文检测、默认多语言通用文案和 `resolveLandingDisplayCopy` 旧页面展示兼容函数。
+- `buildDefaultLandingPagePayload` 根据目标语言判断商品名是否可嵌入，避免新生成的验证页继续出现中英混排。
+- `PublicValidationPage` 与 `MarketValidationPage` 统一使用展示兼容函数；主标题、描述、产品摘要及无主图标题同步调整排版。
+- 无后端、数据库迁移或接口协议变更；旧数据不会被强制重写。
+
+### 验证
+
+- 相关专项：`2 files / 20 tests passed`。
+- Web 全量：`98 files / 362 tests passed`。
+- Web TypeScript 类型检查、Vite 生产构建与首屏资源门禁通过；工作台初始资源保持 `206 KB gzip`。
+- 真实浏览器旧版英语页面：中文商品名不再出现在标题和说明中，标题实际 `42px / 47.88px`，正文 `16px / 28.8px`。
+- 真实浏览器 390px 移动端：标题 `30px / 34.8px`，正文 `15px / 28px`，无横向溢出。
+- 真实浏览器中文长标题：`38px / 50.92px`，三行排版无重叠。
+- 验收截图保存在 `design-previews/2026-12-19-validation-copy-typography/`。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 本轮修复 Web 公网页和工作台预览；其他直接读取数据库原始文案的外部消费者仍需在后续统一使用同一多语言规则。
+- 本轮仅修改 Web 验证页文案生成、展示兼容、排版与测试，不涉及后端、数据库或 Nginx 配置。
+- 生产发布由 GitHub Actions 的 `Deploy to Production` 工作流完成。
+
+## v1.9.10 - 2026-12-19
+
+### 交付主题
+
+补齐验证页发布、下架的全局 Toast 反馈，在请求失败后回读真实状态，并阻止草稿链接被误点。
+
+### 业务变化
+
+- 点击“发布验证页”或“下架验证页”后，无论用户滚动到页面哪里，都能在视口右上方看到即时结果提示。
+- 发布成功 Toast 提供“复制公开链接”动作，并提示浏览、点击和留资会自动进入证据回收。
+- 发布失败 Toast 显示卖家可读原因；网络连接失败、30 秒超时、429 和 5xx 不再显示模糊的通用失败文案。
+- 发布请求异常结束后仍会重新读取实验详情；如果服务端已经成功写入但响应超时或返回 5xx，界面会自动纠正为已发布，不再停留在假草稿状态。
+- 验证页处于草稿时不再展示可点击公开链接，改为“发布后可访问”；只有服务端确认 `published` 后才开放外链。
+- 页面顶部原有错误条和成功条继续保留，方便用户回看；Toast 负责当前位置的即时反馈。
+
+### 技术与数据
+
+- 新增全局 `toastStore` 与基于 `@radix-ui/react-toast` 的 `Toaster`，支持 default、success、error 三种状态、自动关闭、手动关闭、同业务 key 替换和最多三条并发提示。
+- `App` 根部挂载全局 `Toaster`；提示区域带 `aria-live` 语义，关闭按钮保持 44px 触控热区。
+- `MarketValidationPage` 发布 Mutation 新增 `onSettled` 状态回读，在错误分支继续以服务端详情作为最终事实，并在 reconcile 后替换错误 Toast。
+- `toErrorMessage` 增加超时、网络错误、5xx、429、403、404 的中文可行动文案映射，仍保留后端中文字符串详情优先级。
+- 新增验证工作台 Toast 契约测试、Toast 状态测试和错误映射测试。
+- 无后端、数据库迁移或接口协议变更。
+
+### 验证
+
+- Web 全量：`98 files / 359 tests passed`。
+- Web TypeScript 类型检查、Vite 生产构建和首屏资源门禁通过；工作台初始资源 `206 KB gzip`，仍在上限 `220 KB` 内。
+- 真实浏览器正常发布：Toast 在滚动后的视口内可见，公开链接变为可点击，复制动作把完整 URL 写入剪贴板。
+- 真实浏览器接口 500：Toast 显示“服务暂时不可用，请稍后重试”，按钮保持“发布验证页”，草稿不提供可点击外链。
+- 真实浏览器响应失败但服务端已写入：回读后自动切换为“验证页已发布”，按钮切换为“下架验证页”，错误 Toast 被成功 Toast 替换。
+- 验收截图保存在 `design-previews/2026-12-19-validation-publish-toast/`。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 本轮修复前端反馈与状态一致性；若生产后端持续返回真实 5xx，用户会看到明确错误并保留可重试按钮，但上游 500 根因仍需结合服务端日志继续定位。
+- 本轮仅修改 Web 前端交互、错误映射和契约测试，不涉及后端、数据库或 Nginx 配置。
+- 生产发布由 GitHub Actions 的 `Deploy to Production` 工作流完成。
+
+## v1.9.9 - 2026-12-19
+
+### 交付主题
+
+缩小 GitHub Actions 的生产部署传输包，修复上传整仓时超过 5 分钟导致的发布超时。
+
+### 业务变化
+
+- 生产发布不再向应用服务器传输移动端字体、历史设计截图、预览文件、文档和规格目录。
+- Web 与后端部署内容保持完整，GitHub Actions 的 CI 仍继续覆盖移动端代码与构建检查。
+- 上传部署包的步骤超时从 5 分钟调整为 10 分钟，降低跨境网络抖动导致的偶发发布失败。
+
+### 技术与数据
+
+- `.github/workflows/deploy.yml` 在生成 `deploy-artifact.tgz` 时排除 `mobile`、`design-previews`、`previews`、`docs` 与 `specs`。
+- 仅裁剪服务器部署传输内容，不改变 `/opt/veyaship` 运行路径、数据库迁移、环境变量或前端构建流程。
+- 本地等价压缩包从需要携带 21MB 移动字体与大量位图文档，缩减到约 10.4MB。
+
+### 验证
+
+- 失败运行 `50500102227` 的失败步骤确认是 `Upload deployment archive` 在 5 分钟后超时，服务器 SSH 部署脚本尚未执行。
+- 使用与工作流相同排除规则生成压缩包：约 `10.4MB`，压缩命令成功。
+- 新提交推送后通过 GitHub Actions 再次验证生产部署。
+
+### 当前边界
+
+- 本改动只提升发布传输可靠性，不改变任何线上业务功能。
+- 历史设计截图仍保留在 Git 仓库中，只是不随每次生产部署传输到应用服务器。
+
+## v1.9.8 - 2026-12-19
+
+### 交付主题
+
+修复商品图生视频双栏布局被等高拉伸后，预览区上下出现黑色与灰色两种背景的问题。
+
+### 业务变化
+
+- 商品图生视频的左侧预览卡按实际内容高度结束，不再被右侧较长的生成参数卡强行拉高。
+- 预览画布下方直接延续页面深色画布，不再出现一整块与预览区不一致的灰色空白背景。
+- 左右双栏仍从顶部对齐，右侧生成参数保持完整高度，不影响表单输入与滚动。
+
+### 技术与数据
+
+- `VideosPage` 主双栏网格增加 `items-start`，关闭 CSS Grid 默认的纵向等高拉伸。
+- 新增视觉一致性契约测试，约束双栏顶部对齐与预览画布深色背景。
+- 无后端、数据库、接口或业务流程变更。
+
+### 验证
+
+- `npm test -- --run src/lib/theme/visualConsistency.test.ts`：`9 passed`。
+- Web 全量：`97 files / 354 tests passed`。
+- Web TypeScript 类型检查、Vite 生产构建与首屏资源门禁通过；工作台初始资源保持 `201 KB gzip`。
+- 真实浏览器 1440px：预览卡底部与预览画布底部仅相差 `1px` 边框，右侧参数栏继续独立延伸，控制台无渲染错误。
+- 验收截图保存在 `design-previews/2026-12-19-video-preview-background/`。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 本轮仅调整 Web 商品图生视频页面布局与对应契约测试，不涉及历史视频数据处理。
+
+## v1.9.7 - 2026-12-19
+
+### 交付主题
+
+修复视频工作台“营销成片 / 专业分镜 / 商品图生视频”模式切换栏出现滚动条、选中背景不清晰的问题。
+
+### 业务变化
+
+- 视频工作台的三项模式切换改为自适应分段控件，桌面端保持紧凑宽度，移动端三等分铺满可用宽度。
+- 移除横向滚动容器，切换栏不再出现横向或纵向滚动条。
+- 选中项使用随主题变化的抬升背景和正文色，与未选中的弱化文字形成清晰层级。
+- 三个模式都保留 44px 最小触控高度，在 320px、390px 与桌面宽度下均不产生溢出。
+
+### 技术与数据
+
+- `TabsList` 改为 `grid-cols-3 + h-auto + overflow-visible`，消除 36px 固定容器被 44px 子按钮撑出滚动区域的问题。
+- 选中态背景改用 `color-mix` 混合 `--factory-ink` 与 `--factory-panel`，同步适配石墨、纯白和海港青主题。
+- 新增视觉一致性契约测试，防止视频工作台切回横向滚动容器或页面底色选中态。
+- 无后端、数据库迁移或接口变更。
+
+### 验证
+
+- `npm test -- --run src/lib/theme/visualConsistency.test.ts`：`8 passed`。
+- Web 全量：`97 files / 353 tests passed`。
+- Web TypeScript 类型检查、Vite 生产构建与首屏资源门禁通过；工作台初始资源保持 `201 KB gzip`。
+- 真实浏览器 1440px、390px 与 320px：`scrollWidth = clientWidth`、`scrollHeight = clientHeight`，无切换栏滚动区域。
+- 石墨与纯白主题选中背景、文字对比和圆角均正确，页面控制台错误数为 `0`。
+- 验收截图保存在 `design-previews/2026-12-19-video-tabs-fix/`。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 本轮仅修改 Web 视频工作台切换栏视觉与前端回归测试，不涉及后端、数据库或 Nginx 配置。
+- 生产发布由 GitHub Actions 的 `Deploy to Production` 工作流完成。
+
+## v1.9.6 - 2026-12-19
+
+### 交付主题
+
+补齐 12 月 19 日下午至晚间的版本公告，并修复同一天连续发布时只通知最后一个版本的问题。
+
+### 业务变化
+
+- 补发三条卖家可读更新公告：v1.4.24 工作台与 Agent 视觉统一、v1.4.25 合规直接输入、v1.4.26 工作台首屏性能优化。
+- 同一天连续发布多个版本时，后台会补齐当天缺少的版本公告，不再只发送最后一个版本。
+- 已通知版本继续按工作区、成员和版本幂等去重，重复调度不会再次打扰卖家。
+- 最新版本发布超过一天后，新成员只接收当前最新版本，不补发更早的历史公告。
+
+### 技术与数据
+
+- 更新 `backend/app/data/user_release_notes.json`，新增 v1.4.24、v1.4.25、v1.4.26 三条只包含“新增、改进、修复”的用户公告。
+- `sync_release_notifications` 在最新版本发布当日及次日读取同发布日整批公告，按从旧到新顺序补发。
+- 保留显式 `release` 参数兼容旧调用；通知正文仍只保存摘要，详情使用 `/app/releases/{version}` 深链。
+- 更新版本公告规格 `specs/release-notification-center/spec.md`，补充同批补发与历史隔离规则。
+
+### 验证
+
+- `python -m pytest tests/test_release_notification_center.py -q`：`6 passed`。
+- 用户公告 JSON 解析、Python 语法检查与 `git diff --check`：通过。
+- 新增回归测试覆盖同一天多个版本补发、历史版本不补发以及重复调度幂等。
+
+### 当前边界
+
+- 公告数据随本次代码发布，后台调度会在服务启动后自动创建缺失通知。
+- 本轮不提供公告在线编辑后台；正式用户公告仍以 `user_release_notes.json` 为唯一来源。
+
+## v1.9.5 - 2026-12-19
+
+### 交付主题
+
+优化登录后工作台首屏：切断无关 Agent 脚本，提前渲染 Shell，聚合首屏请求，减少字体与语言包竞争，降低 FCP 和 LCP。
+
+### 业务变化
+
+- 今日工作台不再预下载整套 Agent 页面；只有用户第一次打开小 Veya 侧栏后才加载 Agent、Markdown 和代理请求依赖。
+- App 下载弹窗改为点击后加载，二维码与 Dialog 依赖不再进入工作台首屏。
+- 工作台首次进入先显示侧栏、顶栏和主区域，工作区同步不再用全屏等待页阻塞整个 Shell。
+- Web 首屏改用聚合接口一次返回工作区、今日计划和最近工作流，不再等待工作区后再串行请求两个今日接口。
+- Header 通知、店铺和积分查询延后到首屏完成后或工具菜单打开后，不再与 LCP 争夺带宽。
+- Windows、macOS 和 Android 使用系统中文；仅缺少系统中文的平台按需加载 Noto Sans SC。JetBrains Mono 不再首屏预加载。
+- 入口只打包中文和英文，其余 7 种语言在选择时动态加载。
+- 今日计划、时间线、工作项、Agent turn 和通知轮询在页面不可见时暂停。
+- 构建时将应用 CSS 内联进 HTML，消除慢网下的外部阻塞样式请求。
+- 仅在 `/app/*` 路由提前 modulepreload 工作台 Shell、TodayPage 和静态依赖，公开首页不额外加载。
+- 公共 SPA HTML 使用 30 秒浏览器缓存和 60 秒 `stale-while-revalidate`，Nginx 边缘缓存 60 秒并后台刷新；API 保持禁止缓存。
+- 不启用 HTTP/3，避免未经确认的 Nginx QUIC 模块阻断服务启动。
+
+### 技术与数据
+
+- `AgentSidecar` 使用 `React.lazy + Suspense` 延迟加载 `AgentPage`，首次打开后仍保持挂载，不中断运行中任务。
+- Header 使用懒加载 `DownloadAppDialog`，并新增首屏延迟后的次级数据加载窗口。
+- 新增 `GET /api/mobile/v1/workbench/initial`，返回 bootstrap、当前工作区、今日计划和 timeline；保留原 bootstrap、daily-plan 与 timeline 接口兼容。
+- `WorkspaceGate` 将聚合结果写入 React Query 缓存后再激活工作区，Today 页面直接命中缓存。
+- Vite 构建新增 CSS 内联插件与 `/app/*` 条件预加载插件，生成脚本自动携带 `data-inlined-critical-css` 和 `data-app-shell-preload` 标记。
+- Axios、Zustand、i18n 合并为 `data-core`，TanStack Query 合并为懒加载 `query-core`，减少小 Chunk 且不扩大公开首页。
+- 构建门禁新增工作台初始 JS/CSS 预算，限制在 `220 KB gzip` 内。
+- 新增 `specs/workbench-first-load-performance/spec.md`，扩展性能、字体、视觉一致性、i18n 和后端接口测试。
+- 无数据库迁移。
+
+### 验证
+
+- 工作台首屏静态 JS/CSS：从 `36` 个文件、`338 KB gzip` 降至 `21` 个文件、`201 KB gzip`。
+- Slow 4G + 4× CPU 冷启动最终复测：FCP `1.16 s → 0.56 s`，LCP `5.43 s → 2.79 s`。
+- 无节流冷启动最终复测：FCP `104 ms`，LCP `472 ms`。
+- 实际资源：请求数 `49 → 24`，脚本数 `34 → 18`，外部阻塞 CSS `1 → 0`，传输量 `579 KB → 253 KB`，字体 `211 KB → 49 KB`。
+- 首屏聚合后只发起 1 个 `workbench/initial` 请求；Header 次级请求在最终 LCP 之后才启动。
+- 后端移动工作区、每日计划与店铺筛选组合：`36 passed`。
+- Web 全量：`97 files / 352 tests passed`。
+- 移动端全量：`37 files / 121 tests passed`，TypeScript 与 ESLint 通过。
+- Web TypeScript 类型检查、Vite 生产构建通过；落地页首屏 `243 KB gzip`，工作台初始 `201 KB gzip`。
+- 构建门禁验证 CSS 已内联、外部应用样式表为 0、`/app/*` 条件预加载脚本存在且无重复 `/assets/assets/` 路径。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 本轮改动已于 2026-12-19 完成 GitHub Actions 的 `CI` 与 `Deploy to Production`，并部署到生产环境。
+- 生产已登录页面仍需以上线后的真实用户 `web_vital` 数据复核不同地区网络表现。
+- 本轮没有修改后端业务计算规则或移动 App 的页面逻辑。
+
+## v1.9.4 - 2026-12-19
+
+### 交付主题
+
+合规工作台支持商家直接输入内容校验，收紧 1688 货源卡操作按钮比例，并更新 Web 使用教程。
+
+### 业务变化
+
+- 合规工作台“检查对象”新增“直接输入”，商家可直接粘贴 Listing 标题、卖点、商品说明或营销文案，无需先创建商品或营销活动。
+- 直接输入支持 Amazon、TikTok Shop、Shopify 和通用规则，默认 Amazon；内容限制为 1～20,000 个字符。
+- 直接输入复用平台极限词、工作区品牌禁词、IP 品牌词、授权声明和认证声明规则，并匹配所选平台的政策来源。
+- 报告实时区分已检查、图片未检查、政策已匹配或未匹配；中风险可人工复核，高风险硬阻断不能人工放行。
+- 同一句内容中互相包含的绝对化表述会合并为一条最长命中，不再重复显示多个相同风险。
+- 手动输入原文只保存在报告证据中供立即复检和定时复检使用，报告 API 不回传完整原文。
+- 同一工作区、平台和规范化内容重复提交时复用当前报告；规则或禁词变化后复检会生成递增版本并让旧快照退为历史。
+- 1688 货源候选卡中的“用这个货源算利润”不再铺满整行，改为卡片底部右侧 44px 高紧凑按钮。
+- Web 使用教程扩展为 7 步，新增“直接输入内容合规校验”独立步骤，说明平台选择、硬阻断和人工复核边界。
+- App 合规列表、详情和来源标签同步把 `manual_text` 显示为“直接输入”。
+
+### 技术与数据
+
+- `POST /api/v1/compliance/reports` 新增 `manual_text + content + platform` 兼容载荷；原有 Listing 与营销文案请求不变。
+- 新增稳定手动主体标识、隐藏原文序列化、原文恢复复检、重叠 IP 文本发现去重和调度器手动输入复检支持。
+- 复用现有 `ComplianceReport`、`ComplianceFinding` 和 `ComplianceReview` 数据模型，无数据库迁移。
+- 新增 `specs/compliance-direct-input/spec.md`，并扩展后端合规、前端契约、教程、货源卡和移动端标签测试。
+
+### 验证
+
+- 后端全量：`1318 passed, 4 skipped`。
+- 合规报告专项（含直接输入与定时复检）：`10 passed`。
+- Web 全量：`97 files / 345 tests passed`。
+- Web TypeScript 类型检查、Vite 生产构建和首屏资源门禁通过；首屏 `249 KB gzip`。
+- 移动端全量：`37 files / 121 tests passed`；TypeScript 类型检查和 ESLint 通过。
+- 真实浏览器桌面 1440×1000 与移动 390×844：直接输入检查生成 3 项独立发现和 1 项硬阻断，无横向溢出，控制台错误数 `0`。
+- 接口二次核验：报告 `subject_type=manual_text`、原文不回传、平台为 Amazon、手动内容覆盖率为 `checked`；隔离数据库保存原文以便复检。
+- 货源卡实测：每个按钮 `148×44px`，仅占约 `1039px` 内容宽度的 `14%`，右对齐且不再铺满整行。
+- 使用教程真实页面显示 `Web + App / 7 steps`，独立合规步骤和“打开合规工作台”入口可见。
+- 验收截图保存在 `design-previews/2026-12-19-compliance-direct-input/`。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 本轮改动尚未提交、推送和部署。
+- 直接输入属于文本检查，不包含图片视觉复检；覆盖率会明确显示图片尚未检查。
+- 直接输入不替代律师意见或平台最终审核结论。
+
+## v1.9.3 - 2026-12-19
+
+### 交付主题
+
+将 Web 登录与注册页收敛为极简的跨境运营工作台入口，校正 Web 与 App 的定位边界，并补齐生产级表单交互。
+
+### 业务变化
+
+- 登录与注册左侧删除执行链、编号步骤、英文索引、装饰竖线和三组营销口号，收敛为品牌、标题与三条核心能力。
+- Web 品牌区改为“跨境运营，在一个工作台完成。”，说明为“选品、上架、素材、投放与经营数据，统一管理。”，不再复用 App 的“今天的工作”“离开电脑”“小 Veya 继续处理”等随身 Agent 叙事。
+- 三条能力改为“商品与上架 / 选品分析到平台发布”“素材与投放 / 图片、视频、活动管理”“数据与利润 / 成本、销量、回报追踪”，贴近 Web 工作台实际职责。
+- 放宽品牌区说明行宽并启用中文优雅换行，桌面与移动端均不再在词中间断裂；移动端隐藏长说明和能力详述，只保留品牌与两行 Web 定位。
+- 登录页移除眉标签、底部重复说明和重复“返回首页”，标题改为“登录 VeyaShip”，副文案改为“进入你的跨境运营工作台。”。
+- 注册页同步移除眉标签与重复说明，副文案改为“创建你的工作区，开始管理跨境运营。”；保留两步注册、密码确认、法律同意和登录切换。
+- 登录与注册输入框、按钮统一为 44px 高度和 6px 圆角；密码显隐按钮达到 44×44px 触控区，法务告知提升至 12px。
+- 邮箱、用户名、密码和确认密码的校验错误通过 `aria-invalid` 与 `aria-describedby` 关联；切换登录/注册页时清除上一个认证表单遗留的服务端错误。
+- 不伪造找回密码入口；当前 Web 后端未提供密码重置接口。
+
+### 技术与数据
+
+- 重构 `AuthLayout` 为登录与注册共用的极简 Web 品牌入口。
+- 重写 `LoginPage`、`RegisterPage` 的标题层级、控件尺寸、错误关联和辅助文案，不改变现有认证接口、路由与权限。
+- 更新 `LegalConsent` 的可读字号，保持统一的法律告知语义和链接行为。
+- 新增 `auth-entry.test.ts`，并扩展 `designContract.test.ts`，以契约断言禁止旧营销结构、App 定位文案和残留错误跨页出现。
+- 新增 `specs/auth-minimal-entry/spec.md`，明确 Web 与 App 登录文案不可复用。
+- 无数据库迁移，不改变后端和移动 App。
+
+### 验证
+
+- Web 全量：`97 files / 344 tests passed`。
+- Web TypeScript 类型检查：通过。
+- Web Vite 生产构建：通过；首屏资源门禁 `249 KB gzip`。
+- 真实浏览器桌面 1440×1000：登录、注册、空值校验、服务端错误、登录成功均正常，页面无横向溢出。
+- 真实浏览器移动 390×844：登录、注册第一步和第二步均完整落在首屏内，无横向溢出，主按钮底部约 569～621px。
+- 真实交互：密码显隐在 `password/text` 间切换，按钮为 44×44px；注册确认密码不一致提示正确；登录失败显示“邮箱或密码错误”；登录成功进入 `/app/today`，控制台错误数 `0`。
+- 跨页错误：登录失败后切到注册，`alert` 数量为 `0`，旧错误不会残留。
+- 隔离 SQLite 二次核验：测试用户与登录会话已持久化；API 日志确认注册 `201`、错误密码 `401`、正确登录 `200`。
+- 验收截图保存在 `design-previews/2026-12-19-auth-minimal-entry/`。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 本次整合随 `main` 一次性发布，部署结果以 GitHub Actions 运行状态为准。
+- 仓库未安装 `eslint`，`npm run lint` 仍无法执行；类型检查、测试和构建均已通过。
+- Web 密码找回能力仍需后端先提供重置接口，本轮未新增不可用的入口。
+
+## v1.9.2 - 2026-12-19
+
+### 交付主题
+
+统一小 Veya 机器人形象、公司品牌标、中文字体、页面标题和全站 AI 入口，完成工作台视觉一致性与生产级细节精修。
+
+### 业务变化
+
+- 采用 Figma 方案 A「白瓷灵伴」作为小 Veya 机器人吉祥物：白瓷实心外壳、石墨面罩、琥珀眼睛和星芒天线，不使用细线描边。
+- Web 对话头像、侧栏导航、欢迎区、今日 Agent 输入区、顶栏工具菜单、营销决策行内入口和桌面悬浮入口统一使用同一个机器人标识。
+- 移动 App 的 `AgentAvatar` 同步使用方案 A 机器人矢量，不再回退为品牌 V 标。
+- 公司品牌标 `BrandMark` 删除硬编码黑色圆形底板；V 与底线改用 `currentColor` 跟随当前主题文字色，星芒继续使用暖金色。
+- 侧栏、登录注册、首页、公开验证页、法务页、运营后台、下载弹窗和加载页的品牌标同步移除黑圆，深浅主题都与页面背景融合。
+- 移动端页面内品牌标改用透明资产；Android/App Store 图标和 favicon 继续保留实心背景，保证系统桌面图标可识别。
+- 全局 AI 悬浮入口改为 `56px` 桌面图标按钮，按钮底色改用主题语义面；已有行内入口的页面不再显示悬浮球，移动端从顶栏工具菜单打开小 Veya。
+- macOS/iOS 优先使用系统苹方，其他平台异步加载自托管 Noto Sans SC；西文和数字继续使用 Inter，标识与关键数字继续使用 JetBrains Mono。
+- 商品库、Listing 中心、图片工作台、视频工作台、素材中心、运营监控、用户反馈、账单和设置统一使用 `PageHeader`，移除页面标题前的重复装饰图标和 24px/26px 标题特例。
+- 系统设置默认语气改为卖家可读中文选项，超过协议值继续发送原有英文枚举，不改变后端保存格式。
+- 营销决策页新增“今天先处理”摘要，优先呈现待处理决策、数据缺失和健康状态；贡献利润说明不再向卖家展示内部公式版本。
+- AI 决策助手空态改为专属欢迎结构，包含小 Veya 身份、任务说明和四项能力摘要，不再使用普通聊天气泡。
+
+### 技术与数据
+
+- 新增 `AssistantMark` 方案 A 白瓷机器人矢量；Web 与移动端使用同一组实心路径和固定品牌色。
+- 重构 `BrandMark` 为透明品牌标，V/底线绑定 `currentColor`，暖金星芒保持固定品牌色。
+- 新增 `PageHeader`、`launcherVisibility.ts`、`resultLabels.ts`、`decisionCopy.ts`、`brandTone.ts` 及其契约测试。
+- 新增 `AgentConversationControl`、`AgentWelcome`、`AgentCostQuoteCard`、`MarketingVideoPlanCard`，并将历史对话定位、结果卡和空态视觉统一到 Agent 页面。
+- 新增自托管 Noto Sans SC 可变字体与 `unicode-range` 分片样式，通过异步样式表加载；Inter 和 JetBrains Mono 继续自托管。
+- 工作台视觉契约覆盖公司标透明化、V 跟随主题、Agent 机器人实心矢量、移动端品牌资产、PageHeader、入口可见性和营销决策卖家语言。
+- 无数据库迁移；本轮变更不改变 Web 现有接口、权限和业务数据。
+
+### 验证
+
+- Web 全量：`93 files / 334 tests passed`。
+- 移动 App 全量：`36 files / 118 tests passed`。
+- Web 与移动 App TypeScript 类型检查：通过。
+- Web Vite 生产构建：通过；首屏资源门禁 `249 KB gzip`。
+- 移动 App ESLint：通过。
+- 真实浏览器石墨主题：1440px 与 390px 无横向溢出，公司品牌标无黑圆，Agent 机器人、侧栏、欢迎区、营销决策行内入口和悬浮入口均清晰可见。
+- 真实浏览器纯白主题：品牌 V 自动切换为深色文字色，星芒保留暖金，页面内不出现固定黑色底板。
+- 真实浏览器交互：营销决策页“问小 Veya”可打开侧栏；移动端工具菜单可打开小 Veya。
+- 验收截图保存在 `design-previews/2026-12-19-workbench-visual-consistency/`；机器人标识探索保存在 `design-previews/2026-12-19-agent-logo-exploration/`。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- App Store/Android 原生启动图未执行真实设备构建验收；移动端已完成测试、类型检查和 ESLint。
+- 方案 A 机器人标识使用 Figma AI credits 生成；如需继续调整，可直接从 Figma 源文件更新矢量路径。
+
+## v1.9.1 - 2026-12-19
 
 ### 交付主题
 
@@ -101,6 +699,62 @@
 - Google Ads 真实生产账户的启用、暂停、改预算和状态回读仍需外部账户验收。
 - Creem 真实商品、生产密钥、退款/拒付真实回调与 `AUTO_PAYMENT_ENABLED` 开启仍需按生产清单验收；本批次不自动打开支付开关。
 - 合规报告提供规则和证据辅助，不替代律师意见或平台最终审核结论。
+
+## v1.9.0 - 2026-12-19
+
+### 交付主题
+
+重构营销 Agent 对话空间与结果呈现：顶部上下文可折叠、桌面画布加宽、结构化结果前置、原始 Markdown 降级为折叠说明。
+
+### 业务变化
+
+- 营销 Agent 顶部活动栏默认折叠为单行，展示当前活动、平台市场预算摘要、创作入口、新建和展开按钮。
+- 展开后才显示活动选择、完整元数据、创作入口和活动素材；素材面板按需打开并限制高度内部滚动。
+- 折叠状态按账号、工作区、模式和活动保存到本地，下次进入自动恢复。
+- 全页 Agent 桌面画布从 768px 扩展到响应式宽画布，宽屏最高约 1180px；普通文字保持阅读宽度，结构化卡片使用完整宽度。
+- 空对话保留快捷指令；已有对话后快捷指令退出，把底部空间还给结果和输入区。
+- 对话历史选择与新建合并为紧凑控制并并入上下文栏，移除原先占整行的“新对话”表单条。
+- 历史对话加载后直接定位到最新一轮结构化结果起点，实时任务仍跟随到底部，避免先看到报价尾部。
+- 营销方案、营销视频方案、积分报价、选品报告、货源报告、政策依据和创意趋势优先作为专用卡片展示。
+- 存在结构化成功结果时，原始 Markdown 默认折叠为“查看完整说明”；失败、缺少输入和无结构化兜底的确认内容继续直接展示。
+- “查看完整说明”改为轻量文字入口，展开后才出现带细线的说明正文，不再保留空卡片式外框。
+- 营销方案卡首屏突出目标人群、市场定位、核心信息和衡量指标，渠道、内容节奏、执行顺序和执行前提放入可展开详情。
+- 新增营销视频方案卡：展示标题、平台、市场、时长、预计积分、当前阶段和真实项目入口。
+- 新增积分报价卡：展示任务名称、预计积分、模式和真实确认入口，明确确认前不扣积分。
+- 视频状态、图片模式、质量档和动作名称统一改为卖家可读中文，页面不再出现 `brief_ready`、`product_scene`、`standard` 或“生成图片资产”等内部值。
+- 提升方案、报告、政策证据和 Markdown 标题、正文、表格字号层级，并继续使用既有琥珀、薄荷和珊瑚语义色。
+- 决策 Agent 自动共享宽画布、结果优先、折叠说明和排版改动，但不复制营销活动栏。
+
+### 技术与数据
+
+- 新增 `AgentContextHeader` 与 `contextPreferences.ts`，统一管理折叠状态和本地存储。
+- 新增 `AgentConversationControl`，统一紧凑对话选择和图标新建入口。
+- 新增 `resultLabels.ts`，集中把视频状态、报价选项和动作参数转换为卖家中文字段。
+- 新增 `MarketingVideoPlanCard`、`AgentCostQuoteCard`，重构 `MarketingCampaignPlanCard`。
+- `AgentPage` 增加历史结果定位引用和结构化结果起点标记，区分历史首屏定位与实时任务跟随。
+- `messageSteps.ts` 增加 `videoPlanSteps`、`quoteSteps`、`hasStructuredResults` 和 `shouldCollapseAgentText`，同时兼容旧消息按 action 映射。
+- 后端 Agent 步骤支持可选 `presentation.kind` 与 `headline`，旧的 `steps` JSON 自动兼容，不需要数据库迁移。
+- `create_marketing_campaign_plan` 返回短状态摘要，完整方案保留在 `data.plan`，原始 Markdown 保留在 `data.raw_markdown`。
+- 营销方案回传给模型的工具上下文只包含方案概览、摘要和下一步，不再传完整 Markdown 与执行长文。
+- `create_marketing_video_plan` 补充商品、平台、市场、创意、模板、质量档、状态、预计积分和已扣积分字段。
+- 图片和视频待确认任务返回 `cost_quote` 展示类型；模型继续收到 `pending_action`，保持原有确认链路。
+
+### 验证
+
+- 后端全量（首阶段）：`1304 passed, 4 skipped`；第二轮前端精修未改动后端，展示契约、营销路由、活动方案和结构化专项复跑：`36 passed`。
+- 前端全量：`89 files / 318 tests passed`。
+- 前端 TypeScript 类型检查：通过。
+- Vite 生产构建：通过。
+- 真实浏览器：1440px 视口折叠态保持单行，展开/收起正常，历史结果定位到结构化卡片起点，控制台错误数 `0`。
+- 真实浏览器：营销方案、营销视频方案和积分报价三张结果卡优先展示，内部枚举全部中文化，原始说明使用轻量入口折叠。
+- 真实浏览器：390px 视口 `scrollWidth=390`，无横向溢出，输入框始终可见，控制台错误数 `0`。
+- 验收截图：`design-previews/2026-12-19-marketing-agent-results/marketing-agent-desktop.png` 与 `marketing-agent-mobile.png`。
+- `git diff --check`：通过。
+
+### 当前边界
+
+- 真实 LLM 生成质量与外部渠道调用未重新执行；本轮使用隔离数据库和真实持久化步骤验证页面链路。
+- 仓库未安装 `eslint`，`npm run lint` 仍无法执行。
 
 ## v1.8.9 - 2026-12-19
 

@@ -33,9 +33,29 @@ describe('toErrorMessage', () => {
     expect(toErrorMessage(error)).toBe('链接格式不正确')
   })
 
-  it('无中文 detail 时使用业务兜底文案', () => {
+  it('网络错误转换为可行动的中文提示', () => {
     const error = { message: 'Network Error' }
-    expect(toErrorMessage(error, '抓取失败，请稍后重试')).toBe('抓取失败，请稍后重试')
+    expect(toErrorMessage(error, '抓取失败，请稍后重试')).toBe(
+      '网络连接失败，请检查网络后重试',
+    )
+  })
+
+  it('请求超时转换为重试提示', () => {
+    const error = {
+      code: 'ECONNABORTED',
+      message: 'timeout of 30000ms exceeded',
+    }
+    expect(toErrorMessage(error, '发布失败')).toBe('请求超时，请稍后重试')
+  })
+
+  it('服务端 500 不向卖家暴露英文技术信息', () => {
+    const error = {
+      message: 'Request failed with status code 500',
+      response: { status: 500, data: {} },
+    }
+    expect(toErrorMessage(error, '发布失败')).toBe(
+      '服务暂时不可用，请稍后重试',
+    )
   })
 
   it('过滤含英文技术词的 detail', () => {

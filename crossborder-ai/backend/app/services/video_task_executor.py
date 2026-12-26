@@ -245,6 +245,7 @@ async def _refund_video_task(
         feature="ai_video_refund",
         reference_type="video_task",
         reference_id=str(task.id),
+        quote_id=task.execution_quote_id,
         description="视频生成失败自动退还积分",
     )
     task.credits_refunded += refundable

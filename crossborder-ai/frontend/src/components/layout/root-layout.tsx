@@ -16,7 +16,7 @@ import { isAgentFullPage } from '@/lib/agent/sidecar'
 const DEFAULT_MAIN_CLASS =
   'flex-1 overflow-y-auto p-4 pb-28 md:p-6 md:pb-28 lg:p-8 lg:pb-28'
 const AGENT_MAIN_CLASS =
-  'flex min-h-0 flex-1 flex-col overflow-hidden p-4 pb-4 md:p-6 md:pb-6 lg:p-8 lg:pb-8'
+  'flex min-h-0 flex-1 flex-col overflow-hidden p-4 pb-4 md:p-6 md:pb-6 lg:px-6 lg:py-5'
 
 export function RootLayout() {
   const location = useLocation()
@@ -62,11 +62,10 @@ export function RootLayout() {
 
   return (
     <QueryClientProvider client={appQueryClient}>
-      <WorkspaceGate>
-        <div
-          data-app-shell="graphite-decision-desk"
-          className="app-canvas flex h-[100dvh] min-h-[100dvh] overflow-hidden"
-        >
+      <div
+        data-app-shell="graphite-decision-desk"
+        className="app-canvas flex h-[100dvh] min-h-[100dvh] overflow-hidden"
+      >
       {/* 桌面端侧边栏 */}
       <div className="hidden w-[232px] shrink-0 lg:flex">
         <Sidebar />
@@ -90,15 +89,16 @@ export function RootLayout() {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <Header onOpenMenu={() => setMobileSidebar(true)} />
         <main className={agentFullPage ? AGENT_MAIN_CLASS : DEFAULT_MAIN_CLASS}>
-          <Suspense fallback={<RouteFallback />}>
-            <Outlet />
-          </Suspense>
+          <WorkspaceGate>
+            <Suspense fallback={<RouteFallback />}>
+              <Outlet />
+            </Suspense>
+          </WorkspaceGate>
         </main>
       </div>
 
-          <AgentSidecar />
-        </div>
-      </WorkspaceGate>
+      <AgentSidecar />
+      </div>
     </QueryClientProvider>
   )
 }

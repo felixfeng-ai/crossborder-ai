@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Building2,
@@ -17,6 +17,7 @@ import {
   Settings,
   ShieldCheck,
   Store,
+  Smartphone,
   Sun,
   Waves,
 } from 'lucide-react'
@@ -39,7 +40,7 @@ import { useStoreStore } from '@/stores/storeStore'
 import apiClient from '@/api/client'
 import { getHeaderContext } from '@/lib/navigation'
 import { normalizeLanguageCode } from '@/i18n/language'
-import { DownloadAppDialog } from '@/components/layout/DownloadAppDialog'
+import { ensureLanguageResources } from '@/i18n'
 import { useWorkspaceContextStore } from '@/features/workspace-context/workspace-context-store'
 import { workspaceTypeLabel } from '@/features/workspace-context/workspace-context'
 import { useNotificationsQuery } from '@/features/notifications/queries'
@@ -48,6 +49,15 @@ import { UserAvatar } from '@/components/account/UserAvatar'
 import { appQueryClient } from '@/lib/queryClient'
 import { useThemeStore } from '@/stores/themeStore'
 import { THEME_OPTIONS, type ThemeMode } from '@/utils/themes'
+import { AssistantMark } from '@/components/brand/AssistantMark'
+import { shouldHideAgentLauncher } from '@/lib/agent/launcherVisibility'
+import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
+
+const DownloadAppDialog = lazy(() =>
+  import('@/components/layout/DownloadAppDialog').then((module) => ({
+    default: module.DownloadAppDialog,
+  })),
+)
 
 const LANGUAGES = [
   { code: 'en', label: 'English' },
@@ -80,6 +90,9 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const location = useLocation()
   const { t, i18n } = useTranslation()
   const [downloadOpen, setDownloadOpen] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [secondaryReady, setSecondaryReady] = useState(false)
+  const openAgentSidecar = useAgentSidecarStore((state) => state.open)
   const { mode: themeMode, setMode: setThemeMode } = useThemeStore()
   const { stores, currentStoreId, setStores, setCurrentStore } = useStoreStore()
   const workspaces = useWorkspaceContextStore((state) => state.workspaces)
@@ -95,13 +108,43 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
   const workspaceAvatarUrl = useWorkspaceContextStore(
     (state) => state.avatarUrl,
   )
-  const notifications = useNotificationsQuery(activeWorkspaceId)
+  const loadSecondaryData = secondaryReady || toolsOpen
+  const notifications = useNotificationsQuery(
+    loadSecondaryData ? activeWorkspaceId : null,
+  )
   const headerContext = getHeaderContext(location.pathname)
   const activeWorkspace =
     workspaces.find((workspace) => workspace.id === activeWorkspaceId) ??
     workspaces[0] ??
     null
   const unreadNotifications = unreadNotificationCount(notifications.data ?? [])
+
+  useEffect(() => {
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (
+        callback: () => void,
+        options?: { timeout: number },
+      ) => number
+      cancelIdleCallback?: (handle: number) => void
+    }
+    let idleHandle: number | undefined
+    const timer = window.setTimeout(() => {
+      if (idleWindow.requestIdleCallback) {
+        idleHandle = idleWindow.requestIdleCallback(
+          () => setSecondaryReady(true),
+          { timeout: 1200 },
+        )
+        return
+      }
+      setSecondaryReady(true)
+    }, 1200)
+    return () => {
+      window.clearTimeout(timer)
+      if (idleHandle !== undefined) {
+        idleWindow.cancelIdleCallback?.(idleHandle)
+      }
+    }
+  }, [])
 
   // 加载店铺列表
   useQuery({
@@ -117,7 +160,7 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
       setStores(channels)
       return channels
     },
-    enabled: Boolean(user && activeWorkspaceId),
+    enabled: Boolean(user && activeWorkspaceId && loadSecondaryData),
     retry: false,
   })
 
@@ -136,7 +179,7 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
       const response = await apiClient.get('/billing/wallet')
       return response.data
     },
-    enabled: Boolean(user),
+    enabled: Boolean(user && loadSecondaryData),
     staleTime: 30_000,
     retry: false,
   })
@@ -146,7 +189,7 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
     : '点击查看套餐与积分明细'
 
   const switchLanguage = (code: string) => {
-    i18n.changeLanguage(code)
+    void ensureLanguageResources(code).then(() => i18n.changeLanguage(code))
   }
 
   const switchWorkspace = (workspaceId: string) => {
@@ -270,14 +313,30 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
           )}
         </Button>
 
-        {/* App 下载是增长入口，保留在顶栏；低频设置收进工具菜单。 */}
-        <DownloadAppDialog
-          open={downloadOpen}
-          onOpenChange={setDownloadOpen}
-          triggerClassName="min-h-11 min-w-11 gap-1.5 px-3 text-foreground xl:min-h-0 xl:min-w-0"
-        />
+        {/* 手机版是增长入口，保留在顶栏；低频设置收进工具菜单。 */}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-h-11 min-w-11 gap-1.5 px-3 text-foreground xl:min-h-0 xl:min-w-0"
+          onClick={() => setDownloadOpen(true)}
+          aria-label="打开手机版"
+          title="打开手机版"
+        >
+          <Smartphone className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="hidden xl:inline">手机版</span>
+        </Button>
+        {downloadOpen && (
+          <Suspense fallback={null}>
+            <DownloadAppDialog
+              open={downloadOpen}
+              onOpenChange={setDownloadOpen}
+              showTrigger={false}
+            />
+          </Suspense>
+        )}
 
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={setToolsOpen}>
           <DropdownMenuTrigger asChild>
             <Button
               variant="ghost"
@@ -294,6 +353,15 @@ export function Header({ onOpenMenu }: { onOpenMenu?: () => void }) {
               工具与偏好
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            {!shouldHideAgentLauncher(location.pathname) && (
+              <DropdownMenuItem
+                className="gap-2"
+                onClick={openAgentSidecar}
+              >
+                <AssistantMark className="h-5 w-5" />
+                打开小 Veya
+              </DropdownMenuItem>
+            )}
             {user && (
               <DropdownMenuItem
                 className="justify-between gap-3"

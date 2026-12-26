@@ -1,0 +1,48 @@
+{
+  "capturedAt": "2026-12-24T15:51:07.405Z",
+  "checks": {
+    "streamTicketRequested": true,
+    "ticketUsedBearer": true,
+    "wsPathCorrect": true,
+    "wsSubprotocolCorrect": true,
+    "wsReceivedPcm": true,
+    "wsPartialSent": true,
+    "wsFinalSent": true,
+    "streamDraftApplied": true,
+    "didNotAutoCreateTurn": true,
+    "voiceTurnUsesEditedText": true,
+    "fallbackCalledBatch": true,
+    "fallbackDraftVisible": true,
+    "noConsoleErrorsBeforeFallback": true,
+    "noUnexpectedConsoleErrors": true
+  },
+  "counts": {
+    "ticketRequests": 2,
+    "transcriptionRequests": 1,
+    "agentTurnRequests": 1
+  },
+  "wsTrace": {
+    "path": "/ws/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/audio/stream",
+    "offered_protocols": "veyaship.voice.v1, ticket.e2e-stream-ticket",
+    "selected_protocol": "veyaship.voice.v1",
+    "binary_frames": 6,
+    "pcm_bytes": 24576,
+    "audio_end": true,
+    "partial_sent": true,
+    "final_sent": true
+  },
+  "turnBody": {
+    "input_type": "voice",
+    "text": "帮我看看今天的订单，有超时的先处理，优先退款",
+    "audio_asset_id": "99999999-9999-4999-8999-999999999999"
+  },
+  "consoleErrors": [
+    "[log] WebSocket connection to 'ws://127.0.0.1:8001/ws/mobile/v1/workspaces/99999999-9999-4999-8999-999999999999/audio/stream' failed: Error in connection establishment: net::ERR_CONNECTION_REFUSED http://127.0.0.1:8081/node_modules/expo-router/entry.bundle?platform=web&dev=true&hot=false&lazy=true&transform.engine=hermes&transform.routerRoot=src%2Fapp&unstable_transformProfile=hermes-stable"
+  ],
+  "unexpectedConsoleErrors": [],
+  "screenshots": [
+    "mobile-streaming-partial-390.png",
+    "mobile-stream-draft-390.png",
+    "mobile-batch-fallback-390.png"
+  ]
+}

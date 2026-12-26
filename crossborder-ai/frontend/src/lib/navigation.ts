@@ -28,36 +28,42 @@ export interface HeaderContext {
 
 export const NAVIGATION_GROUPS: NavigationGroup[] = [
   {
-    id: 'operate',
-    label: '经营',
+    id: 'today',
+    label: '今日工作',
     items: [
-      { label: '今日 Agent', path: '/app/today' },
-      { label: '出海验证', path: '/app/validation' },
+      { label: '今日工作', path: '/app/today' },
+      { label: '经营总览', path: '/app/dashboard' },
+    ],
+  },
+  {
+    id: 'commerce',
+    label: '商品与上架',
+    items: [
       { label: '商品库', path: '/app/products' },
+      { label: '出海验证', path: '/app/validation' },
       { label: 'Listing 中心', path: '/app/catalog' },
-      { label: '仪表盘', path: '/app/dashboard' },
+      { label: '合规工作台', path: '/app/compliance' },
+      { label: '店铺与发布', path: '/app/stores' },
     ],
   },
   {
     id: 'create',
-    label: 'AI 创作',
+    label: '内容与素材',
     items: [
       { label: 'AI 决策助手', path: '/app/agent' },
       { label: '营销 Agent', path: '/app/marketing-agent' },
       { label: '图片工作台', path: '/app/images' },
       { label: '视频工作台', path: '/app/videos' },
-      { label: '投放中心', path: '/app/advertising' },
       { label: '素材中心', path: '/app/assets' },
     ],
   },
   {
-    id: 'operations',
-    label: '运营',
+    id: 'growth',
+    label: '增长与运营',
     items: [
-      { label: '运营监控', path: '/app/operations' },
-      { label: '合规工作台', path: '/app/compliance' },
+      { label: '投放中心', path: '/app/advertising' },
       { label: '营销决策', path: '/app/marketing' },
-      { label: '店铺与渠道', path: '/app/stores' },
+      { label: '运营监控', path: '/app/operations' },
     ],
   },
   {
@@ -75,92 +81,92 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
 
 const HEADER_CONTEXTS: Record<string, HeaderContext> = {
   '/app/dashboard': {
-    group: '经营',
-    title: '仪表盘',
-    description: '经营总览与待处理事项',
+    group: '今日工作',
+    title: '经营总览',
+    description: '经营结果、当前商品链路与需要优先处理的经营事项',
   },
   '/app/today': {
-    group: '经营',
-    title: '今日 Agent',
+    group: '今日工作',
+    title: '今日工作',
     description: '需要决定、正在执行和需要关注的工作',
   },
   '/app/products': {
-    group: '经营',
+    group: '商品与上架',
     title: '商品库',
     description: '来源商品、价格与商品资料',
   },
   '/app/validation': {
-    group: '经营',
+    group: '商品与上架',
     title: '出海验证',
     description: '用最低成本验证产品是否值得继续出海',
   },
   '/app/catalog': {
-    group: '经营',
+    group: '商品与上架',
     title: 'Listing 中心',
     description: 'SKU、Listing 与发布就绪状态',
   },
   '/app/content': {
-    group: 'Listing 中心',
+    group: '商品与上架',
     title: 'AI Listing',
     description: '生成标题、描述、卖点与合规内容',
   },
   '/app/agent': {
-    group: 'AI 创作',
+    group: '内容与素材',
     title: 'AI 决策助手',
     description: '先判断经营机会，再执行 Listing、合规与店铺任务',
   },
   '/app/marketing-agent': {
-    group: 'AI 创作',
+    group: '内容与素材',
     title: '营销 Agent',
     description: '营销策略、图片、视频与文案',
   },
   '/app/images': {
-    group: 'AI 创作',
+    group: '内容与素材',
     title: '图片工作台',
     description: '商品图片、白底图与平台尺寸',
   },
   '/app/videos': {
-    group: 'AI 创作',
+    group: '内容与素材',
     title: '视频工作台',
     description: '营销成片与单镜头生成',
   },
   '/app/advertising': {
-    group: 'AI 创作',
+    group: '增长与运营',
     title: '投放中心',
     description: 'Meta 与 YouTube 广告账户、预算和投放草稿',
   },
   '/app/assets': {
-    group: 'AI 创作',
+    group: '内容与素材',
     title: '素材中心',
     description: '统一管理和复用图片与视频素材',
   },
   '/app/operations': {
-    group: '运营',
+    group: '增长与运营',
     title: '运营监控',
     description: 'SKU、库存与经营风险',
   },
   '/app/marketing': {
-    group: '运营',
+    group: '增长与运营',
     title: '营销决策',
     description: '跨渠道营销效果、数据健康与下一步决策',
   },
   '/app/compliance': {
-    group: '运营',
+    group: '商品与上架',
     title: '合规工作台',
     description: '统一查看风险依据、人工复核与整改复检',
   },
   '/app/activity': {
-    group: '运营',
+    group: '今日工作',
     title: '通知',
     description: '失败、授权与等待确认',
   },
   '/app/stores': {
-    group: '运营',
-    title: '店铺与渠道',
-    description: 'Shopify、Amazon 与 Temu 授权状态',
+    group: '商品与上架',
+    title: '店铺与发布',
+    description: '统一管理 Shopify、Amazon 与 Temu 授权和发布状态',
   },
   '/app/shopify': {
-    group: '运营',
+    group: '商品与上架',
     title: '渠道发布',
     description: '店铺连接、Listing 发布与渠道状态',
   },
@@ -195,14 +201,14 @@ export function getHeaderContext(pathname: string): HeaderContext {
   if (HEADER_CONTEXTS[pathname]) return HEADER_CONTEXTS[pathname]
   if (pathname.startsWith('/app/products/')) {
     return {
-      group: '经营',
-      title: '商品详情',
-      description: '商品资料、Listing 与渠道状态',
+      group: '商品与上架',
+      title: '商品 360',
+      description: '一个商品的市场验证、Listing、合规、素材与渠道状态',
     }
   }
   if (pathname.startsWith('/app/tasks/')) {
     return {
-      group: '今日 Agent',
+      group: '今日工作',
       title: '任务详情',
       description: '动作预览、确认、执行记录与结果',
     }

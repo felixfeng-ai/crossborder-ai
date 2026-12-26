@@ -1,6 +1,14 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Plus, Sparkles, Target } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import {
+  ChevronDown,
+  ChevronUp,
+  FolderOpen,
+  Plus,
+  Sparkles,
+  Target,
+} from 'lucide-react'
 import apiClient from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -34,6 +42,9 @@ interface Product {
 interface MarketingCampaignBarProps {
   campaignId: string
   onCampaignChange: (campaignId: string) => void
+  collapsed?: boolean
+  onToggleCollapsed?: () => void
+  conversationControl?: ReactNode
 }
 
 const OBJECTIVES = [
@@ -53,9 +64,13 @@ const PLATFORMS = [
 export function MarketingCampaignBar({
   campaignId,
   onCampaignChange,
+  collapsed = false,
+  onToggleCollapsed,
+  conversationControl,
 }: MarketingCampaignBarProps) {
   const queryClient = useQueryClient()
   const [creating, setCreating] = useState(false)
+  const [assetsOpen, setAssetsOpen] = useState(false)
   const [batchOpen, setBatchOpen] = useState(false)
   const [assetTab, setAssetTab] = useState<'images' | 'copy' | 'distribution'>('images')
   const [error, setError] = useState('')
@@ -94,7 +109,7 @@ export function MarketingCampaignBar({
       )
       return response.data
     },
-    enabled: Boolean(campaignId),
+    enabled: Boolean(campaignId) && assetsOpen && !collapsed,
     refetchInterval: (query) => {
       const items = query.state.data?.items || []
       return items.some((item) =>
@@ -133,6 +148,7 @@ export function MarketingCampaignBar({
     onSuccess: (campaign) => {
       setError('')
       setCreating(false)
+      setAssetsOpen(false)
       setForm((current) => ({ ...current, title: '', product_id: '' }))
       onCampaignChange(campaign.id)
       queryClient.invalidateQueries({ queryKey: ['marketing-campaigns'] })
@@ -141,6 +157,78 @@ export function MarketingCampaignBar({
       setError(toErrorMessage(err, '创建营销活动失败'))
     },
   })
+
+  const selectedSummary = selected
+    ? [
+        OBJECTIVES.find((item) => item.id === selected.objective)?.label ||
+          selected.objective,
+        PLATFORMS.find((item) => item.id === selected.platform)?.label ||
+          selected.platform,
+        selected.market,
+        `${selected.budget_credits} 积分`,
+      ].join(' · ')
+    : ''
+
+  if (collapsed) {
+    return (
+      <div className="shrink-0 border-b bg-[var(--factory-panel)] px-4 py-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 text-xs font-medium">
+            <Target className="h-3.5 w-3.5 text-[var(--factory-accent)]" />
+            <span className="hidden sm:inline">营销活动</span>
+          </div>
+          <span className="min-w-0 truncate text-xs font-medium text-foreground">
+            {selected?.title || '临时对话（不绑定活动）'}
+          </span>
+          {selectedSummary && (
+            <span className="hidden min-w-0 truncate text-xs text-muted-foreground lg:inline">
+              {selectedSummary}
+            </span>
+          )}
+          {conversationControl && (
+            <div className="hidden min-w-0 xl:block">
+              {conversationControl}
+            </div>
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-1">
+            <details className="relative">
+              <summary className="flex h-8 cursor-pointer list-none items-center gap-1 px-2 text-xs text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
+                创作入口
+                <ChevronDown className="h-3 w-3" />
+              </summary>
+              <div className="absolute right-0 top-full z-30 mt-1 w-40 border border-border bg-[var(--factory-panel)] p-1 shadow-xl">
+                <WorkspaceShortcuts vertical />
+              </div>
+            </details>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 gap-1 px-2 text-xs"
+              onClick={() => {
+                setCreating(true)
+                onToggleCollapsed?.()
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">新建</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1 px-2.5 text-xs"
+              aria-expanded={false}
+              onClick={onToggleCollapsed}
+            >
+              <ChevronDown className="h-3.5 w-3.5" />
+              展开
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="border-b px-4 py-2.5">
@@ -155,6 +243,7 @@ export function MarketingCampaignBar({
             value={campaignId}
             onChange={(event) => {
               setBatchOpen(false)
+              setAssetsOpen(false)
               setAssetTab('images')
               onCampaignChange(event.target.value)
             }}
@@ -179,24 +268,55 @@ export function MarketingCampaignBar({
           <Plus className="h-3 w-3" />
           新建活动
         </Button>
+        {conversationControl && (
+          <div className="flex min-w-0 items-center">
+            {conversationControl}
+          </div>
+        )}
+        {onToggleCollapsed && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="ml-auto h-8 gap-1 text-[11px]"
+            aria-expanded
+            onClick={onToggleCollapsed}
+          >
+            <ChevronUp className="h-3.5 w-3.5" />
+            收起
+          </Button>
+        )}
+      </div>
+
+      <div className="mt-2 flex items-center gap-4 overflow-x-auto border-t border-border pt-2 text-xs text-muted-foreground">
+        <span className="shrink-0 font-medium text-foreground">创作入口</span>
+        <WorkspaceShortcuts />
       </div>
 
       {selected && (
-        <p className="mt-1.5 text-[11px] text-muted-foreground">
-          {OBJECTIVES.find((item) => item.id === selected.objective)?.label || selected.objective}
-          {' · '}
-          {PLATFORMS.find((item) => item.id === selected.platform)?.label || selected.platform}
-          {' · '}
-          {selected.market}
-          {' · 预算 '}
-          {selected.budget_credits}
-          {' 积分 · 已用 '}
-          {selected.spent_credits}
-        </p>
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            {selectedSummary}
+            {' · 已用 '}
+            {selected.spent_credits}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 gap-1.5 text-xs"
+            aria-expanded={assetsOpen}
+            onClick={() => setAssetsOpen((current) => !current)}
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            {assetsOpen ? '收起活动素材' : '查看活动素材'}
+          </Button>
+        </div>
       )}
 
-      {selected && (
+      {selected && assetsOpen && (
         <div className="mt-2 border-t border-border pt-2">
+          <div className="max-h-[280px] space-y-2 overflow-y-auto pr-1">
           <div className="flex items-center justify-between gap-2">
             <div
               role="tablist"
@@ -282,6 +402,7 @@ export function MarketingCampaignBar({
           ) : (
             <MarketingDistributionBoard campaignId={campaignId} />
           )}
+          </div>
         </div>
       )}
 
@@ -374,6 +495,37 @@ export function MarketingCampaignBar({
           </div>
         </div>
       )}
+    </div>
+  )
+}
+
+function WorkspaceShortcuts({ vertical = false }: { vertical?: boolean }) {
+  return (
+    <div
+      className={
+        vertical
+          ? 'flex flex-col text-xs text-muted-foreground'
+          : 'flex items-center gap-4'
+      }
+    >
+      <Link
+        to="/app/images"
+        className="shrink-0 px-2 py-2 transition-colors hover:text-foreground"
+      >
+        图片工作台
+      </Link>
+      <Link
+        to="/app/videos"
+        className="shrink-0 px-2 py-2 transition-colors hover:text-foreground"
+      >
+        视频工作台
+      </Link>
+      <Link
+        to="/app/assets"
+        className="shrink-0 px-2 py-2 transition-colors hover:text-foreground"
+      >
+        素材中心
+      </Link>
     </div>
   )
 }

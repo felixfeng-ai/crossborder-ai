@@ -80,16 +80,23 @@ describe('AI 出海工作台主链路契约', () => {
     expect(publicPage).toContain('click_id')
   })
 
-  it('今日 Agent 提交前展示原始输入、预计积分并二次确认', () => {
+  it('今日 Agent 使用统一执行报价并在确认后提交', () => {
     const source = readSource(
       'src/components/agent-work/CrossSurfaceComposer.tsx',
     )
+    const dialog = readSource(
+      'src/components/execution/ExecutionQuoteDialog.tsx',
+    )
 
-    expect(source).toContain('/agent/quote')
-    expect(source).toContain('原始输入')
-    expect(source).toContain('预计消耗')
-    expect(source).toContain('确认开始分析')
-    expect(source).toContain('can_execute')
+    expect(source).toContain('useExecutionQuoteFlow')
+    expect(source).toContain("capability: 'agent.turn'")
+    expect(source).toContain('execution_quote_id: quoteId')
+    expect(source).toContain('ExecutionQuoteDialog')
+    expect(source).not.toContain('/agent/quote')
+    expect(dialog).toContain('执行报价')
+    expect(dialog).toContain('预计积分')
+    expect(dialog).toContain('确认前不会扣积分')
+    expect(dialog).toContain('成功后扣')
   })
 
   it('营销决策页展示关联验证证据并可回到实验', () => {
@@ -109,33 +116,41 @@ describe('AI 出海工作台主链路契约', () => {
     )
 
     expect(source).toContain('getPublicValidationCopy')
+    expect(source).toContain('resolveLandingDisplayCopy')
     expect(source).toContain('hero_image_url')
     expect(source).toContain('page.language')
     expect(source).toContain('copy.terms')
     expect(source).toContain('copy.privacy')
+    expect(source).toContain('[overflow-wrap:anywhere]')
+    expect(source).toContain('headlineUsesCjk')
     expect(source).not.toContain('只有你真正确认后才计入后续证据')
     expect(source).not.toContain('className="h-9')
   })
 
   it('验证工作台把 AI 入口移入流程区，全端避免悬浮遮挡', () => {
     const sidecar = readSource('src/components/agent/AgentSidecar.tsx')
+    const visibility = readSource(
+      'src/lib/agent/launcherVisibility.ts',
+    )
     const page = readSource(
       'src/pages/validation/MarketValidationPage.tsx',
     )
 
-    expect(sidecar).toContain("const validationPage = location.pathname.startsWith('/app/validation')")
-    expect(sidecar).toContain("const videoWorkspace = location.pathname.startsWith('/app/videos')")
-    expect(sidecar).toContain("const advertisingPage = location.pathname.startsWith('/app/advertising')")
-    expect(sidecar).toContain('validationPage ||')
-    expect(sidecar).toContain('videoWorkspace ||')
-    expect(sidecar).toContain('advertisingPage')
+    expect(sidecar).toContain(
+      'shouldHideAgentLauncher(location.pathname)',
+    )
+    expect(sidecar).toContain('{!hideLauncher && (')
+    expect(sidecar).not.toContain('if (hiddenOnFullPage) return null')
+    expect(visibility).toContain("'/app/validation'")
+    expect(visibility).toContain("'/app/videos'")
+    expect(visibility).toContain("'/app/advertising'")
     expect(sidecar).not.toContain('compactOnMobile')
     expect(page).toContain('onOpenAgent')
-    expect(page).toContain('问 AI')
+    expect(page).toContain('<AssistantMark')
     expect(page).not.toContain('min-h-11 lg:hidden')
     const videoPage = readSource('src/pages/videos/VideoWorkspacePage.tsx')
     expect(videoPage).toContain('openAgentSidecar')
-    expect(videoPage).toContain('问 AI')
+    expect(videoPage).toContain('<AssistantMark')
   })
 
   it('客户页面预览使用统一英文层级和更宽的内边距', () => {

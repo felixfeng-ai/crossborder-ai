@@ -21,6 +21,12 @@ const SEVERITY_LABELS: Record<string, string> = {
   info: '提示',
 }
 
+const SUBJECT_LABELS: Record<string, string> = {
+  listing: 'Listing',
+  marketing_copy: '营销文案',
+  manual_text: '直接输入',
+}
+
 const COVERAGE_LABELS: Record<string, string> = {
   checked: '已检查',
   not_checked: '尚未检查',
@@ -31,6 +37,11 @@ const COVERAGE_LABELS: Record<string, string> = {
 /** 系统结论使用面向卖家的中文，不直接暴露内部枚举。 */
 export function complianceStatusLabel(status: string): string {
   return STATUS_LABELS[status] || '等待检查'
+}
+
+/** 检查对象统一中文标签，App 与 Web 都不暴露内部枚举。 */
+export function complianceSubjectLabel(subjectType: string): string {
+  return SUBJECT_LABELS[subjectType] || '合规对象'
 }
 
 /** 风险等级只用于提示，不替代系统阻断结论。 */

@@ -10,9 +10,10 @@ import {
   X,
 } from "lucide-react-native";
 import type { ImagePickerAsset } from "expo-image-picker";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -33,11 +34,16 @@ import {
   useTimelineQuery,
 } from "@/api/queries";
 import {
+  ApiError,
   PREVIEW_MODE,
+  createVoiceStreamTicket,
   transcribeVoiceAsset,
   uploadImageAsset,
 } from "@/api/client";
-import type { TimelineItem } from "@/api/types";
+import type {
+  TimelineItem,
+  VoiceTranscriptionResponse,
+} from "@/api/types";
 import {
   Composer,
   type AudioRecordingAsset,
@@ -64,6 +70,12 @@ import { useAuthStore } from "@/stores/auth";
 import { useAgentComposerStore } from "@/stores/agentComposer";
 import { describeQueryError } from "@/features/query-state/query-error";
 import { useNetworkStatus } from "@/features/connectivity/useNetworkStatus";
+import {
+  createVoiceTranscriptDraft,
+  resolveVoiceSubmitText,
+  updateVoiceTranscriptDraft,
+  type VoiceTranscriptDraft,
+} from "@/features/media/voice-transcript";
 import { useWorkspaceStore } from "@/stores/workspace";
 import { useOfflineStatusStore } from "@/storage/offlineStatus";
 
@@ -136,6 +148,11 @@ export default function HomeScreen() {
   const offlineCachedAt = useOfflineStatusStore((state) => state.cachedAt);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [voiceProcessing, setVoiceProcessing] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] =
+    useState<VoiceTranscriptDraft | null>(null);
+  const [voiceSubmitting, setVoiceSubmitting] = useState(false);
+  const [voiceSubmitError, setVoiceSubmitError] = useState("");
+  const voiceAbortRef = useRef<AbortController | null>(null);
   const [storePickerOpen, setStorePickerOpen] = useState(false);
 
   useEffect(() => {
@@ -143,6 +160,27 @@ export default function HomeScreen() {
       void setActiveWorkspace(workspace);
     }
   }, [activeWorkspaceId, setActiveWorkspace, workspace]);
+
+  useEffect(() => {
+    voiceAbortRef.current?.abort();
+    voiceAbortRef.current = null;
+  }, [workspaceId]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener(
+      "change",
+      (nextState) => {
+        if (nextState !== "active") {
+          voiceAbortRef.current?.abort();
+          voiceAbortRef.current = null;
+        }
+      },
+    );
+    return () => {
+      subscription.remove();
+      voiceAbortRef.current?.abort();
+    };
+  }, []);
 
   if (!hydrated && !PREVIEW_MODE) return <PageLoader />;
   if (!effectiveToken) return <Redirect href="/sign-in" />;
@@ -164,6 +202,10 @@ export default function HomeScreen() {
   const campaignContext =
     composerCampaign?.workspaceId === workspaceId
       ? composerCampaign
+      : null;
+  const effectiveVoiceTranscript =
+    voiceTranscript?.workspaceId === workspaceId
+      ? voiceTranscript
       : null;
   const waiting = items
     .filter((item) => item.requires_action !== "none")
@@ -276,7 +318,31 @@ export default function HomeScreen() {
     }
   };
 
-  const sendVoice = async (asset: AudioRecordingAsset) => {
+  const applyVoiceTranscription = (
+    transcription: VoiceTranscriptionResponse,
+  ) => {
+    setVoiceTranscript(
+      createVoiceTranscriptDraft(
+        transcription,
+        campaignContext?.id,
+        workspaceId ?? undefined,
+      ),
+    );
+    setVoiceSubmitError("");
+  };
+
+  const requestVoiceStreamTicket = async () => {
+    if (PREVIEW_MODE || !workspaceId || !effectiveToken) {
+      throw new Error("当前环境不支持流式语音");
+    }
+    return createVoiceStreamTicket(
+      effectiveToken,
+      workspaceId,
+      campaignContext?.id,
+    );
+  };
+
+  const transcribeVoice = async (asset: AudioRecordingAsset) => {
     if (voiceProcessing) return;
     if (!workspaceId || !effectiveToken) {
       Alert.alert(
@@ -285,13 +351,23 @@ export default function HomeScreen() {
       );
       return;
     }
-    if (!(await confirmCost())) return;
     setVoiceProcessing(true);
+    setVoiceSubmitError("");
+    const controller = new AbortController();
+    voiceAbortRef.current?.abort();
+    voiceAbortRef.current = controller;
     try {
-      const transcription = PREVIEW_MODE
+      const transcription: VoiceTranscriptionResponse = PREVIEW_MODE
         ? {
             asset_id: "77777777-7777-4777-8777-777777777777",
             transcript: "帮我看看今天的订单，有超时的先处理",
+            language: "zh",
+            duration_ms: asset.durationMs,
+            expires_at: new Date(
+              Date.now() + 24 * 60 * 60 * 1000,
+            ).toISOString(),
+            provider: "preview",
+            model: "preview",
           }
         : await transcribeVoiceAsset(
             effectiveToken,
@@ -304,14 +380,59 @@ export default function HomeScreen() {
               file: asset.file,
             },
             createIdempotencyKey("voice-asset"),
+            {
+              campaignId: campaignContext?.id,
+              signal: controller.signal,
+            },
           );
+      applyVoiceTranscription(transcription);
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.code === "CANCELLED") {
+        return;
+      }
+      throw reason;
+    } finally {
+      if (voiceAbortRef.current === controller) {
+        voiceAbortRef.current = null;
+      }
+      setVoiceProcessing(false);
+    }
+  };
+
+  const submitVoiceTranscript = async (
+    text: string,
+  ): Promise<boolean> => {
+    if (
+      !voiceTranscript ||
+      voiceSubmitting ||
+      voiceTranscript.workspaceId !== workspaceId
+    ) {
+      return false;
+    }
+    if (!workspaceId || !effectiveToken) {
+      Alert.alert(
+        "工作区尚未准备好",
+        "请等待账号和当前工作区加载完成后再发送语音。",
+      );
+      return false;
+    }
+    const confirmedText = resolveVoiceSubmitText(
+      updateVoiceTranscriptDraft(voiceTranscript, text),
+    );
+    if (!confirmedText) return false;
+    if (!(await confirmCost())) return false;
+    setVoiceSubmitting(true);
+    setVoiceSubmitError("");
+    try {
       const turn = await sendTurn.mutateAsync({
         input_type: "voice",
-        text: transcription.transcript,
-        audio_asset_id: transcription.asset_id,
-        campaign_id: campaignContext?.id,
+        text: confirmedText,
+        audio_asset_id: voiceTranscript.assetId,
+        campaign_id:
+          voiceTranscript.campaignId ?? campaignContext?.id,
         idempotencyKey: createIdempotencyKey("voice"),
       });
+      setVoiceTranscript(null);
       router.push({
         pathname: "/agent/[turnId]",
         params: {
@@ -320,8 +441,17 @@ export default function HomeScreen() {
           workItemId: turn.created_work_item_ids[0] ?? "",
         },
       });
+      return true;
+    } catch (reason) {
+      const copy = describeQueryError(reason);
+      setVoiceSubmitError(`${copy.title}：${copy.description}`);
+      Alert.alert(
+        copy.title,
+        `${copy.description}\n\n转写稿已保留，可以直接重试发送。`,
+      );
+      return false;
     } finally {
-      setVoiceProcessing(false);
+      setVoiceSubmitting(false);
     }
   };
 
@@ -554,12 +684,33 @@ export default function HomeScreen() {
               sendTurn.isPending ||
               quoteMutation.isPending ||
               uploadingImage ||
-              voiceProcessing
+              voiceProcessing ||
+              voiceSubmitting
             }
             voiceProcessing={voiceProcessing}
+            voiceTranscript={effectiveVoiceTranscript}
+            voiceSubmitting={voiceSubmitting}
+            voiceSubmitError={
+              effectiveVoiceTranscript ? voiceSubmitError : ""
+            }
             onSendText={sendText}
             onPickedImage={sendImage}
-            onRecorded={sendVoice}
+            onRecorded={transcribeVoice}
+            requestVoiceStreamTicket={requestVoiceStreamTicket}
+            onVoiceStreamFinal={applyVoiceTranscription}
+            onSubmitVoiceDraft={submitVoiceTranscript}
+            onVoiceTranscriptChange={(nextText) => {
+              setVoiceTranscript((current) =>
+                current
+                  ? updateVoiceTranscriptDraft(current, nextText)
+                  : current,
+              );
+              setVoiceSubmitError("");
+            }}
+            onCancelVoiceDraft={() => {
+              setVoiceTranscript(null);
+              setVoiceSubmitError("");
+            }}
             draft={composerDraft}
             onDraftApplied={consumeComposerDraft}
           />

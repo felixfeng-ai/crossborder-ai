@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -30,6 +30,11 @@ export default function RegisterPage() {
   const { register: registerUser, isLoading, error, clearError } = useAuthStore()
   const [step, setStep] = useState(1)
   const [showPassword, setShowPassword] = useState(false)
+
+  // 从登录页切到注册页时清理旧错误，两个表单不共享失败提示。
+  useEffect(() => {
+    clearError()
+  }, [clearError])
 
   const {
     register,
@@ -66,28 +71,25 @@ export default function RegisterPage() {
   }
 
   const inputClassName =
-    'h-11 rounded-[5px] border-[var(--factory-line-strong)] bg-[var(--factory-panel)]'
+    'h-11 rounded-md border-[var(--factory-line-strong)] bg-[var(--factory-panel)]'
 
   return (
     <AuthLayout>
-      <div className="flex items-center gap-1.5 font-mono text-[11px] text-[var(--factory-accent)]">
-        <span className="h-[5px] w-[5px] rounded-full bg-[var(--factory-accent)]" />
-        AI 决策工作台 · 免费开始
+      <div>
+        <h1 className="text-[28px] font-semibold leading-tight sm:text-[30px]">
+          创建 VeyaShip 账号
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          创建你的工作区，开始管理跨境运营。
+        </p>
       </div>
 
-      <h1 className="mt-4 text-[30px] font-semibold leading-[1.35]">
-        创建 VeyaShip 账号
-      </h1>
-      <p className="mt-2 text-[13px] leading-7 text-muted-foreground">
-        从第一条商品链路开始，让 AI 参与判断、生成与执行。
-      </p>
-
-      <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-[18px]">
+      <form onSubmit={handleSubmit(onSubmit)} className="mt-7 space-y-4">
         {error && (
           <div
             role="alert"
             aria-live="polite"
-            className="rounded-[5px] border border-[color:rgba(217,139,112,0.32)] bg-[color:rgba(217,139,112,0.1)] p-3 text-sm text-[var(--factory-coral)]"
+            className="rounded-md border border-[color:rgba(217,139,112,0.32)] bg-[color:rgba(217,139,112,0.1)] p-3 text-sm text-[var(--factory-coral)]"
           >
             {error}
           </div>
@@ -102,12 +104,25 @@ export default function RegisterPage() {
               <Input
                 id="register-email"
                 type="email"
+                inputMode="email"
+                autoCapitalize="none"
                 autoComplete="email"
                 placeholder="you@company.com"
+                aria-invalid={errors.email ? true : undefined}
+                aria-describedby={
+                  errors.email ? 'register-email-error' : undefined
+                }
                 className={inputClassName}
                 {...register('email')}
               />
-              {errors.email && <p className="text-xs text-[var(--factory-coral)]">{errors.email.message}</p>}
+              {errors.email && (
+                <p
+                  id="register-email-error"
+                  className="text-xs text-[var(--factory-coral)]"
+                >
+                  {errors.email.message}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -118,13 +133,28 @@ export default function RegisterPage() {
                 id="register-username"
                 autoComplete="username"
                 placeholder="your-name"
+                aria-invalid={errors.username ? true : undefined}
+                aria-describedby={
+                  errors.username ? 'register-username-error' : undefined
+                }
                 className={inputClassName}
                 {...register('username')}
               />
-              {errors.username && <p className="text-xs text-[var(--factory-coral)]">{errors.username.message}</p>}
+              {errors.username && (
+                <p
+                  id="register-username-error"
+                  className="text-xs text-[var(--factory-coral)]"
+                >
+                  {errors.username.message}
+                </p>
+              )}
             </div>
 
-            <Button type="button" onClick={nextStep} className="mt-1 h-11 w-full rounded-[5px] text-[13px] font-semibold">
+            <Button
+              type="button"
+              onClick={nextStep}
+              className="mt-1 h-11 w-full rounded-md text-sm font-semibold"
+            >
               继续
             </Button>
           </>
@@ -133,7 +163,7 @@ export default function RegisterPage() {
             <button
               type="button"
               onClick={() => setStep(1)}
-              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              className="-mt-2 flex h-11 w-fit items-center gap-1.5 rounded-md text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               返回账号信息
@@ -149,19 +179,34 @@ export default function RegisterPage() {
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="new-password"
                   placeholder="至少 6 位"
-                  className={`${inputClassName} pr-11`}
+                  aria-invalid={errors.password ? true : undefined}
+                  aria-describedby={
+                    errors.password ? 'register-password-error' : undefined
+                  }
+                  className={`${inputClassName} pr-12`}
                   {...register('password')}
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                  onClick={() => setShowPassword((value) => !value)}
+                  className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   aria-label={showPassword ? '隐藏密码' : '显示密码'}
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
                 </button>
               </div>
-              {errors.password && <p className="text-xs text-[var(--factory-coral)]">{errors.password.message}</p>}
+              {errors.password && (
+                <p
+                  id="register-password-error"
+                  className="text-xs text-[var(--factory-coral)]"
+                >
+                  {errors.password.message}
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -173,11 +218,20 @@ export default function RegisterPage() {
                 type="password"
                 autoComplete="new-password"
                 placeholder="再次输入密码"
+                aria-invalid={errors.confirmPassword ? true : undefined}
+                aria-describedby={
+                  errors.confirmPassword
+                    ? 'register-confirm-password-error'
+                    : undefined
+                }
                 className={inputClassName}
                 {...register('confirmPassword')}
               />
               {errors.confirmPassword && (
-                <p className="text-xs text-[var(--factory-coral)]">
+                <p
+                  id="register-confirm-password-error"
+                  className="text-xs text-[var(--factory-coral)]"
+                >
                   {errors.confirmPassword.message}
                 </p>
               )}
@@ -186,7 +240,7 @@ export default function RegisterPage() {
             <Button
               type="submit"
               disabled={isLoading}
-              className="mt-1 h-11 w-full rounded-[5px] text-[13px] font-semibold"
+              className="mt-1 h-11 w-full rounded-md text-sm font-semibold"
             >
               {isLoading ? '注册中…' : '创建账号'}
             </Button>
@@ -196,20 +250,14 @@ export default function RegisterPage() {
 
       <LegalConsent mode="register" />
 
-      <div className="mt-4 flex items-center justify-between gap-4 text-[11px] text-muted-foreground">
-        <Link to="/" className="hover:text-foreground">
-          返回首页
+      <p className="mt-5 text-center text-xs text-muted-foreground">
+        已有账号？
+        <Link
+          to="/login"
+          className="ml-1 font-medium text-foreground hover:underline"
+        >
+          登录
         </Link>
-        <span>
-          已有账号？
-          <Link to="/login" className="font-medium text-foreground hover:underline">
-            登录
-          </Link>
-        </span>
-      </div>
-
-      <p className="mt-6 border-t border-border pt-4 text-[11px] leading-6 text-muted-foreground">
-        注册后可使用 AI 品类分析、Listing 生成、图片任务、合规检查与商品上架能力。
       </p>
     </AuthLayout>
   )

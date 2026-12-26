@@ -10,7 +10,6 @@ import { motion } from 'framer-motion'
 import {
   Clock3,
   Download,
-  FolderOpen,
   ExternalLink,
   Image as ImageIcon,
   Loader2,
@@ -22,6 +21,7 @@ import apiClient from '@/api/client'
 import { resolveMediaUrl } from '@/lib/apiUrl'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { PageHeader } from '@/components/layout/PageHeader'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import MaterialImage from '@/components/materials/MaterialImage'
@@ -234,17 +234,11 @@ export default function MaterialsPage() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-5"
     >
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title flex items-center gap-2">
-            <FolderOpen className="h-6 w-6 text-primary" />
-            素材中心
-          </h1>
-          <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            集中查找和复用商品原图、白底图、AI 图片、商品图生视频与营销成片。
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader
+        title="素材中心"
+        description="集中查找和复用商品原图、白底图、AI 图片、商品图生视频与营销成片。"
+        actions={
+          <>
           {assetsQuery.data && (
             <Badge variant="outline" className="metric-number">
               {images.length} 张图片
@@ -255,8 +249,9 @@ export default function MaterialsPage() {
               {videos.length} 视频
             </Badge>
           )}
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {actionError && (
         <div className="border border-destructive/35 bg-destructive/10 px-3 py-2 text-sm text-destructive">

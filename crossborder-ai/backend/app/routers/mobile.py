@@ -19,6 +19,7 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
+    Request,
     UploadFile,
     status,
 )
@@ -32,6 +33,7 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import settings
 from app.core.crypto import encrypt_value
 from app.core.database import get_db
+from app.core.rate_limit import RateLimit
 from app.core.security import create_access_token, decode_token_safe
 from app.dependencies import (
     WorkspaceContext,
@@ -88,6 +90,7 @@ from app.schemas.mobile import (
     CustomerChannelSummary,
     DailyPlanItemSummary,
     DailyPlanResponse,
+    InitialWorkbenchResponse,
     DeviceRegistrationRequest,
     ImageAssetCategoryRequest,
     ImageAssetReorderRequest,
@@ -142,6 +145,10 @@ from app.services.agent_turns import (
     retry_agent_turn,
 )
 from app.services.agent_quote import build_workspace_agent_quote
+from app.services.execution_quote_service import (
+    ExecutionQuoteError,
+    require_web_execution_quote,
+)
 from app.services.mobile_events import stream_workspace_events
 from app.services.mobile_outbound import (
     MobileOutboundNotFound,
@@ -166,9 +173,11 @@ from app.services.judge_me_review_service import (
 )
 from app.services.language_service import detect_language
 from app.services.speech_transcription import (
+    SpeechErrorCode,
     SpeechTranscriptionError,
     transcribe_mobile_audio,
 )
+from app.services.speech_context import build_speech_hotwords
 from app.services.daily_plan import (
     build_daily_plan,
     close_daily_plan,
@@ -264,7 +273,14 @@ def _validate_audio_signature(raw: bytes, content_type: str) -> None:
         # application/octet-stream 仅接受标准 M4A 容器头。
         valid = len(raw) >= 12 and raw[4:8] == b"ftyp"
     if not valid:
-        raise HTTPException(status_code=400, detail="音频文件内容无效")
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": SpeechErrorCode.AUDIO_INVALID.value,
+                "message": "音频文件内容无效",
+                "retryable": False,
+            },
+        )
 
 
 def _mobile_asset_path(storage_key: str) -> Path:
@@ -701,6 +717,72 @@ async def bootstrap(
             )
             for workspace, member in workspaces
         ],
+    )
+
+
+@router.get("/workbench/initial", response_model=InitialWorkbenchResponse)
+async def initial_workbench(
+    workspace_id: UUID | None = Query(default=None),
+    timezone_name: str = Query(default="Asia/Shanghai", alias="timezone"),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """一次返回 Web 工作区、今日计划和最近工作流，减少首屏串行请求。"""
+
+    workspaces = await list_user_workspaces(db, user_id=current_user.id)
+    display_name = current_user.username or current_user.email.split("@", 1)[0]
+    bootstrap_payload = BootstrapResponse(
+        user_id=current_user.id,
+        display_name=display_name,
+        avatar_url=current_user.avatar_url,
+        workspaces=[
+            WorkspaceSummary(
+                id=workspace.id,
+                name=workspace.name,
+                type=workspace.type,
+                role=member.role,
+            )
+            for workspace, member in workspaces
+        ],
+    )
+    selected = next(
+        (
+            (workspace, member)
+            for workspace, member in workspaces
+            if workspace.id == workspace_id
+        ),
+        workspaces[0] if workspaces else None,
+    )
+    if selected is None:
+        return InitialWorkbenchResponse(bootstrap=bootstrap_payload)
+
+    workspace, membership = selected
+    context = WorkspaceContext(
+        workspace=workspace,
+        membership=membership,
+        explicit=True,
+    )
+    daily_plan = await get_workspace_daily_plan(
+        business_date=None,
+        timezone_name=timezone_name,
+        channel_type=None,
+        channel_id=None,
+        context=context,
+        db=db,
+    )
+    timeline = await get_timeline(
+        business_date=None,
+        timezone_name=timezone_name,
+        channel_type=None,
+        channel_id=None,
+        _context=context,
+        db=db,
+    )
+    return InitialWorkbenchResponse(
+        bootstrap=bootstrap_payload,
+        workspace_id=workspace.id,
+        daily_plan=daily_plan,
+        timeline=timeline,
     )
 
 
@@ -1380,6 +1462,7 @@ async def get_mobile_image_asset_file(
 async def transcribe_mobile_voice(
     file: UploadFile = File(...),
     duration_ms: int = Form(default=0),
+    campaign_id: UUID | None = Form(default=None),
     idempotency_key: str = Header(
         alias="Idempotency-Key",
         min_length=8,
@@ -1387,22 +1470,56 @@ async def transcribe_mobile_voice(
     context: WorkspaceContext = Depends(
         require_workspace_role("owner", "admin", "operator")
     ),
+    _voice_rate_minute: None = Depends(
+        RateLimit("voice_transcribe_minute", error_code="RATE_LIMITED")
+    ),
+    _voice_rate_daily: None = Depends(
+        RateLimit("voice_transcribe_daily", error_code="RATE_LIMITED")
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     """上传短语音并同步转写，返回可提交给 Agent 的私有素材。"""
 
-    if duration_ms < 0 or duration_ms > 120_000:
-        raise HTTPException(status_code=400, detail="语音时长必须在 2 分钟以内")
-    raw = await file.read(settings.MAX_AUDIO_UPLOAD_BYTES + 1)
+    if duration_ms < 0 or duration_ms > settings.MOBILE_VOICE_MAX_DURATION_MS:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": SpeechErrorCode.AUDIO_INVALID.value,
+                "message": "语音时长必须在 60 秒以内",
+                "retryable": False,
+            },
+        )
+    raw = await file.read(settings.MOBILE_VOICE_MAX_BYTES + 1)
     if not raw:
-        raise HTTPException(status_code=400, detail="没有收到有效语音")
-    if len(raw) > settings.MAX_AUDIO_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="语音文件过大")
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": SpeechErrorCode.AUDIO_INVALID.value,
+                "message": "没有收到有效语音",
+                "retryable": False,
+            },
+        )
+    if len(raw) > settings.MOBILE_VOICE_MAX_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail={
+                "code": SpeechErrorCode.AUDIO_TOO_LARGE.value,
+                "message": "语音文件过大",
+                "retryable": False,
+            },
+        )
 
     content_type = (file.content_type or "").split(";", 1)[0].lower().strip()
     extension = AUDIO_CONTENT_TYPES.get(content_type)
     if extension is None:
-        raise HTTPException(status_code=400, detail="不支持的语音格式")
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": SpeechErrorCode.AUDIO_INVALID.value,
+                "message": "不支持的语音格式",
+                "retryable": False,
+            },
+        )
     _validate_audio_signature(raw, content_type)
     digest = hashlib.sha256(raw).hexdigest()
     existing = (
@@ -1431,13 +1548,32 @@ async def transcribe_mobile_voice(
         )
 
     try:
+        hotwords = await build_speech_hotwords(
+            db,
+            workspace_id=context.workspace.id,
+            user_id=context.membership.user_id,
+            campaign_id=campaign_id,
+        )
+    except Exception:
+        # 热词只是识别增强，不能因上下文读取失败阻断主语音入口。
+        hotwords = None
+
+    try:
         transcription = await transcribe_mobile_audio(
             audio=raw,
             content_type=content_type,
             filename=file.filename or f"voice.{extension}",
+            hotwords=hotwords,
         )
     except SpeechTranscriptionError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=exc.http_status,
+            detail={
+                "code": exc.code.value,
+                "message": str(exc),
+                "retryable": exc.retryable,
+            },
+        ) from exc
 
     asset_id = uuid.uuid4()
     # 使用无连字符 UUID 缩短 Windows 私有存储路径，避免超过 260 字符。
@@ -1456,7 +1592,11 @@ async def transcribe_mobile_voice(
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(
             status_code=503,
-            detail="语音存储暂时不可用",
+            detail={
+                "code": SpeechErrorCode.AUDIO_STORAGE_UNAVAILABLE.value,
+                "message": "语音存储暂时不可用",
+                "retryable": True,
+            },
         ) from exc
     now = datetime.now(timezone.utc)
     expires_at = now + timedelta(hours=max(settings.AUDIO_RETENTION_HOURS, 1))
@@ -2838,6 +2978,7 @@ async def quote_mobile_agent_turn(
 )
 async def create_turn(
     payload: AgentTurnRequest,
+    request: Request,
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=8),
     context: WorkspaceContext = Depends(
         require_workspace_role("owner", "admin", "operator")
@@ -2845,6 +2986,7 @@ async def create_turn(
     db: AsyncSession = Depends(get_db),
 ):
     try:
+        require_web_execution_quote(request, payload.execution_quote_id)
         turn, task, work_item = await create_agent_turn(
             db,
             workspace_id=context.workspace.id,
@@ -2859,6 +3001,7 @@ async def create_turn(
             conversation_id=payload.conversation_id,
             campaign_id=payload.campaign_id,
             work_item_id=payload.work_item_id,
+            execution_quote_id=payload.execution_quote_id,
         )
     except AgentTurnConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -2870,6 +3013,11 @@ async def create_turn(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except AgentTurnInsufficientCredits as exc:
         raise HTTPException(status_code=402, detail=str(exc)) from exc
+    except ExecutionQuoteError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
 
     try:
         task_input = json.loads(task.input or "{}")

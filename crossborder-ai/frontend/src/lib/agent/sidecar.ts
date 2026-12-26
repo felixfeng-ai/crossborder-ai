@@ -85,6 +85,9 @@ export function buildSidecarIntro(context: AgentPageContext): string {
   if (context.route.startsWith('/app/videos')) {
     return `${detailText}\n你可以让我优化镜头提示、检查首帧、估算积分，或继续处理当前视频任务。`
   }
+  if (context.route.startsWith('/app/products/')) {
+    return `${detailText}\n你可以让我诊断当前商品、规划 Listing 和素材，或检查离发布还缺什么。`
+  }
   return `${detailText}\n直接告诉我你想判断、生成或执行什么，我会结合当前页面继续处理。`
 }
 
@@ -139,6 +142,30 @@ export function buildSidecarQuickActions(
       },
     ]
   }
+  if (context.route.startsWith('/app/products/')) {
+    return [
+      {
+        label: '诊断当前商品',
+        prompt: '结合当前商品的来源、价格、图片和已有 Listing，判断是否值得继续推进，并说明缺失信息。',
+        icon: 'sparkles',
+      },
+      {
+        label: '规划 Listing',
+        prompt: '基于当前商品给出目标平台 Listing 优化方案，先说明平台差异和合规风险，不要直接写入。',
+        icon: 'file-text',
+      },
+      {
+        label: '规划商品素材',
+        prompt: '为当前商品规划主图、场景图和短视频素材，说明所需参考图和预计积分。',
+        icon: 'image',
+      },
+      {
+        label: '检查发布就绪',
+        prompt: '检查当前商品离正式上架还缺什么，包括 Listing、合规、SKU、素材和渠道状态。',
+        icon: 'folder',
+      },
+    ]
+  }
   return []
 }
 
@@ -148,6 +175,9 @@ export function buildSidecarPlaceholder(context: AgentPageContext): string {
   }
   if (context.route.startsWith('/app/videos')) {
     return '询问当前视频、镜头提示或生成前检查...'
+  }
+  if (context.route.startsWith('/app/products/')) {
+    return '询问当前商品、Listing、合规或发布准备情况...'
   }
   return `询问当前「${context.page}」或直接描述下一步任务...`
 }

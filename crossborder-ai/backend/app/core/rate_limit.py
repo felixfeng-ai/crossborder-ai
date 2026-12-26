@@ -43,6 +43,10 @@ DEFAULT_LIMITS = {
     "scrape":      (20,   60),     # 抓取 20次/分钟
     "batch":       (5,    60),     # 批量 5次/分钟
     "auth":        (5,    60),     # 登录注册 5次/分钟
+    "voice_transcribe_minute": (6, 60),
+    "voice_transcribe_daily": (60, 86400),
+    "voice_stream_minute": (12, 60),
+    "voice_stream_daily": (240, 86400),
 }
 
 
@@ -178,7 +182,12 @@ async def _check_rate(key: str, max_requests: int, window: int) -> bool:
 #       _=Depends(RateLimit("ai_generate")),
 #   ):
 #       ...
-def RateLimit(limit_key: str = "default", max_requests: Optional[int] = None, window: int = 60):
+def RateLimit(
+    limit_key: str = "default",
+    max_requests: Optional[int] = None,
+    window: int = 60,
+    error_code: Optional[str] = None,
+):
     """创建限流依赖。
 
     Args:
@@ -196,9 +205,19 @@ def RateLimit(limit_key: str = "default", max_requests: Optional[int] = None, wi
         key = _rate_key(request, limit_key)
         allowed = await _check_rate(key, max_requests, window)
         if not allowed:
+            # 语音等客户端需要稳定错误码的接口使用结构化 detail；其他接口保持原字符串兼容。
+            detail = (
+                {
+                    "code": error_code,
+                    "message": "请求过于频繁，请稍后重试",
+                    "retryable": True,
+                }
+                if error_code
+                else f"请求过于频繁，请稍后重试（{limit_key}: {max_requests}次/{window}秒）"
+            )
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail=f"请求过于频繁，请稍后重试（{limit_key}: {max_requests}次/{window}秒）",
+                detail=detail,
             )
 
     return _dependency

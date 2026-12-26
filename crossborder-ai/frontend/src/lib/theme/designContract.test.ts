@@ -8,16 +8,17 @@ function readSource(relativePath: string): string {
 }
 
 describe('石墨决策台设计契约', () => {
-  it('使用 drama-outline 同款字体事实', () => {
+  it('中文优先系统苹方，其他平台使用自托管 Noto Sans SC', () => {
     const globals = readSource('src/styles/globals.css')
 
     expect(globals).toContain(
-      '--font-cjk: "Noto Sans SC", "MiSans", "HarmonyOS Sans SC"',
+      '--font-cjk: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans SC"',
     )
     expect(globals).toContain(
       '--font-ui: var(--font-latin), var(--font-cjk), sans-serif',
     )
     expect(globals).toContain('"JetBrains Mono"')
+    expect(globals).toContain('font-optical-sizing: auto')
     expect(globals).not.toContain('Instrument Sans')
   })
 
@@ -92,7 +93,7 @@ describe('石墨决策台设计契约', () => {
     expect(card).toContain('rounded-lg')
   })
 
-  it('登录与注册页共享 AI 出海工作台分屏', () => {
+  it('登录与注册页共享克制的极简品牌入口', () => {
     const login = readSource('src/pages/auth/LoginPage.tsx')
     const register = readSource('src/pages/auth/RegisterPage.tsx')
     const authLayoutPath = path.resolve(
@@ -106,13 +107,27 @@ describe('石墨决策台设计契约', () => {
     expect(login).toContain('<AuthLayout')
     expect(register).toContain('<AuthLayout')
     expect(authLayout).toContain('data-auth-layout="graphite-ai-decision"')
-    expect(authLayout).toContain('从选品判断到真正上架')
-    expect(authLayout).toContain('让 AI 把整条链路跑完')
     expect(authLayout).toContain('AI 出海工作台')
     expect(authLayout).not.toContain('AI 跨境决策')
-    expect(authLayout).toContain('AI Agent 执行链')
-    expect(authLayout).toContain('对话即操作')
-    expect(authLayout).toContain('合规即闭环')
-    expect(authLayout).toContain('卖家零配置')
+    expect(authLayout).toContain('跨境运营')
+    expect(authLayout).toContain('商品与上架')
+    expect(authLayout).toContain('素材与投放')
+    expect(authLayout).toContain('数据与利润')
+    expect(authLayout).not.toContain('今天的工作')
+    expect(authLayout).not.toContain('离开电脑')
+    expect(authLayout).not.toContain('小 Veya 会继续处理')
+    expect(authLayout).not.toContain('AI Agent 执行链')
+    expect(authLayout).not.toContain('DECIDE → GENERATE → PUBLISH')
+    expect(authLayout).not.toContain('AGENT / COMPLIANCE / ZERO CONFIG')
+    expect(login).not.toContain('AI 决策工作台 · 安全登录')
+    expect(login).not.toContain('登录后继续查看')
+    expect(login).toContain('进入你的跨境运营工作台')
+    expect(login).not.toContain('继续处理今天的出海工作')
+    expect(login).toContain('aria-invalid')
+    expect(login).toContain('aria-describedby')
+    expect(register).not.toContain('AI 决策工作台 · 免费开始')
+    expect(register).not.toContain('注册后可使用 AI 品类分析')
+    expect(register).toContain('创建你的工作区，开始管理跨境运营')
+    expect(register).not.toContain('今天的任务会继续保留')
   })
 })

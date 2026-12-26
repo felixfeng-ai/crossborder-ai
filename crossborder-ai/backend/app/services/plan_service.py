@@ -379,6 +379,7 @@ async def add_purchased_credits(
     feature: str,
     reference_type: str | None = None,
     reference_id: str | None = None,
+    quote_id: uuid.UUID | None = None,
     description: str = "",
 ) -> int:
     if amount <= 0:
@@ -407,6 +408,7 @@ async def add_purchased_credits(
             feature=feature,
             reference_type=reference_type,
             reference_id=reference_id,
+            quote_id=quote_id,
             description=description or f"增加 {amount} 积分",
         )
     )

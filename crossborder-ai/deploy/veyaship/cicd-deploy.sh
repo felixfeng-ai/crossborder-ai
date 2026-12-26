@@ -110,8 +110,57 @@ mv -f "$WEB_ROOT/index.html.tmp" "$WEB_ROOT/index.html"
 find "$WEB_ROOT/assets" -type f -mtime +14 -delete
 echo "[3/6] 前端已发布到 $WEB_ROOT"
 
+# 源站 Nginx 不在仓库部署范围内，默认 1M 会拦截移动端约 1MB 的图片上传。
+# 写入独立的 conf.d 片段，幂等同步为与香港边缘代理一致的上传上限。
+ensure_nginx_upload_limit() {
+  local snippet="/etc/nginx/conf.d/veyaship-upload-limit.conf"
+  local desired
+  desired=$'# VeyaShip upload limit: aligned with edge proxy and CSV uploads.\nclient_max_body_size 50m;\n'
+
+  if [ ! -d /etc/nginx/conf.d ] || ! command -v nginx >/dev/null 2>&1; then
+    echo "[nginx] 未检测到宿主机 Nginx，跳过上传限制同步"
+    return 0
+  fi
+
+  if [ -f "$snippet" ] && [ "$(cat "$snippet")" = "$desired" ]; then
+    echo "[nginx] 上传大小限制已是 50m"
+    return 0
+  fi
+
+  local backup="${snippet}.bak"
+  rm -f "$backup"
+  if [ -f "$snippet" ]; then
+    cp -a "$snippet" "$backup"
+  fi
+  printf '%s' "$desired" > "${snippet}.tmp"
+  mv -f "${snippet}.tmp" "$snippet"
+
+  # 配置校验失败时立刻恢复旧文件，避免一次发布破坏宿主机反向代理。
+  if ! nginx -t; then
+    if [ -f "$backup" ]; then
+      mv -f "$backup" "$snippet"
+    else
+      rm -f "$snippet"
+    fi
+    nginx -t
+    echo "[nginx] 上传限制配置校验失败，已恢复原配置"
+    return 1
+  fi
+
+  systemctl reload nginx
+  rm -f "$backup"
+  echo "[nginx] 已应用 50m 上传大小限制并重载"
+}
+
+ensure_nginx_upload_limit
+
 # 迁移失败必须阻断发布，不能再 stamp head 掩盖 schema 漂移。
 cd "$PROJECT_DIR/backend"
+EXPECTED_HEAD="$(tr -d '\r\n' < "$PROJECT_DIR/backend/migrations/EXPECTED_HEAD")"
+if [ -z "$EXPECTED_HEAD" ]; then
+  echo "缺少 migrations/EXPECTED_HEAD，终止部署"
+  exit 1
+fi
 CURRENT_OUTPUT="$(./venv/bin/alembic current 2>/dev/null || true)"
 if ! printf '%s\n' "$CURRENT_OUTPUT" | grep -Eq '[0-9]{3}_'; then
   HAS_BASELINE=$(
@@ -128,10 +177,11 @@ echo "当前数据库 revision："
 ./venv/bin/alembic current || true
 # 生产历史目录可能存在未跟踪迁移文件，显式升级当前正式 head，
 # 避免残留分支让 `upgrade head` 因多 head 中止。
-./venv/bin/alembic upgrade 092_mobile_credit_reservations
+./venv/bin/alembic upgrade "$EXPECTED_HEAD"
 # 历史服务器可能存在多条 version 记录；迁移已成功后用事务收敛为唯一正式版本。
-./venv/bin/python - <<'PY'
+EXPECTED_HEAD="$EXPECTED_HEAD" ./venv/bin/python - <<'PY'
 import asyncio
+import os
 
 import asyncpg
 
@@ -139,6 +189,9 @@ from app.core.config import settings
 
 
 async def normalize_version() -> None:
+    expected_head = os.environ["EXPECTED_HEAD"].strip()
+    if not expected_head:
+        raise RuntimeError("EXPECTED_HEAD 不能为空")
     dsn = settings.DB_URL.replace("postgresql+asyncpg://", "postgresql://", 1)
     connection = await asyncpg.connect(dsn)
     try:
@@ -146,7 +199,7 @@ async def normalize_version() -> None:
             await connection.execute("DELETE FROM alembic_version")
             await connection.execute(
                 "INSERT INTO alembic_version(version_num) VALUES($1)",
-                "092_mobile_credit_reservations",
+                expected_head,
             )
     finally:
         await connection.close()
@@ -154,7 +207,10 @@ async def normalize_version() -> None:
 
 asyncio.run(normalize_version())
 PY
-./venv/bin/alembic current
+if ! ./venv/bin/alembic current | grep -Fq "$EXPECTED_HEAD"; then
+  echo "数据库 revision 未达到 EXPECTED_HEAD=$EXPECTED_HEAD，终止部署"
+  exit 1
+fi
 echo "[4/6] 数据库迁移已到 head"
 
 # 正式政策语料按来源和版本幂等导入。

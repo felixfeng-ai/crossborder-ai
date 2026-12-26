@@ -45,14 +45,17 @@ describe('管理员运营后台契约', () => {
     expect(app).toContain('AdminProvidersPage')
     expect(app).toContain('AdminPoliciesPage')
     expect(app).toContain('AdminAccessPage')
+    expect(app).toContain('AdminExecutionQuotesPage')
     expect(app).toContain('path="providers"')
     expect(app).toContain('path="policies"')
     expect(app).toContain('path="access"')
+    expect(app).toContain('path="execution-quotes"')
 
     expect(layout).toContain('平台治理')
     expect(layout).toContain('/admin/providers')
     expect(layout).toContain('/admin/policies')
     expect(layout).toContain('/admin/access')
+    expect(layout).toContain('/admin/execution-quotes')
 
     expect(settings).not.toContain('服务商配置')
     expect(settings).not.toContain('政策知识库')
@@ -96,5 +99,18 @@ describe('管理员运营后台契约', () => {
     expect(feedback).toContain('in_progress')
     expect(feedback).toContain('priority')
     expect(feedback).toContain('内部备注')
+  })
+
+  it('报价审计页展示异常队列、脱敏详情和积分流水', () => {
+    const page = readSource(
+      'src/pages/admin/AdminExecutionQuotesPage.tsx',
+    )
+
+    expect(page).toContain('/admin/execution-quotes')
+    expect(page).toContain('报价审计与对账')
+    expect(page).toContain('异常队列')
+    expect(page).toContain('积分流水')
+    expect(page).toContain('关联任务')
+    expect(page).toContain('脱敏报价快照与业务参数')
   })
 })

@@ -10,7 +10,6 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ArrowRight,
   BarChart3,
-  Bot,
   CheckCircle2,
   ChevronDown,
   Clapperboard,
@@ -29,6 +28,8 @@ import {
   X,
 } from 'lucide-react'
 import apiClient from '@/api/client'
+import { AssistantMark } from '@/components/brand/AssistantMark'
+import { DecisionEvidencePanel } from '@/components/decision/DecisionEvidencePanel'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,12 +47,14 @@ import { toErrorMessage } from '@/utils/errorMessage'
 import { adLaunchStatusLabel } from '@/lib/advertising/launch'
 import { cn } from '@/utils/cn'
 import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
+import { toast } from '@/stores/toastStore'
 import {
   buildDefaultLandingPagePayload,
   buildValidationWorkflowSteps,
   defaultManualEventType,
   MANUAL_EVIDENCE_OPTIONS,
   nextValidationWorkflowAction,
+  resolveLandingDisplayCopy,
   validationConfigLocked,
   validationDecisionLabel,
   validationEventLabel,
@@ -595,10 +598,18 @@ function landingDraftFromPage(
   page: ValidationLandingPageData,
 ): LandingDraft {
   const fallback = defaultLandingDraft(experiment)
-  return {
+  const display = resolveLandingDisplayCopy({
+    language: experiment.language,
+    market: experiment.market,
+    productName: experiment.product_name,
     title: page.title || fallback.title,
     headline: page.headline || fallback.headline,
     description: page.description || fallback.description,
+  })
+  return {
+    title: display.title || fallback.title,
+    headline: display.headline || fallback.headline,
+    description: display.description || fallback.description,
     cta_label: page.cta_label || fallback.cta_label,
     privacy_note: page.privacy_note || fallback.privacy_note,
     hero_image_url: page.hero_image_url || '',
@@ -658,7 +669,7 @@ function ValidationWorkflowRail({
             className="min-h-11"
             onClick={onOpenAgent}
           >
-            <Bot className="mr-2 h-4 w-4" />
+            <AssistantMark className="mr-2 h-4 w-4" />
             问 AI
           </Button>
           <Button
@@ -879,6 +890,49 @@ export default function MarketValidationPage() {
     ])
   }
 
+  const copyPublicLink = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      toast({
+        key: 'validation-public-link',
+        variant: 'success',
+        title: '公开链接已复制',
+        description: '可以直接发送给访客或放入广告落地页。',
+      })
+    } catch {
+      toast({
+        key: 'validation-public-link',
+        variant: 'error',
+        title: '链接复制失败',
+        description: '请打开公开链接后从浏览器地址栏复制。',
+      })
+    }
+  }
+
+  const notifyLandingPublished = (page: ValidationLandingPageData) => {
+    const baseUrl =
+      typeof window === 'undefined' ? '' : window.location.origin
+    const publicPath = page.public_path.startsWith('/')
+      ? page.public_path
+      : `/${page.public_path}`
+    const absoluteUrl = `${baseUrl}${publicPath}`
+    toast({
+      key: 'validation-landing-status',
+      variant: 'success',
+      title: '验证页已发布',
+      description:
+        '公开链接现在可以发送给访客，浏览、点击和留资会自动进入证据回收。',
+      action: absoluteUrl
+        ? {
+            label: '复制公开链接',
+            onClick: () => {
+              void copyPublicLink(absoluteUrl)
+            },
+          }
+        : undefined,
+    })
+  }
+
   const createMutation = useMutation({
     mutationFn: async () => {
       const response = await apiClient.post<MarketValidationExperiment>(
@@ -1021,11 +1075,49 @@ export default function MarketValidationPage() {
           ? '验证页已发布，可以发送公开链接开始验证'
           : '验证页已下架，已有证据和计划都保留',
       )
-      await invalidateSelected(input.experimentId)
-      return page
+      if (input.action === 'publish') {
+        notifyLandingPublished(page)
+      } else {
+        toast({
+          key: 'validation-landing-status',
+          variant: 'success',
+          title: '验证页已下架',
+          description: '已有证据和计划均已保留，公开链接暂时无法访问。',
+        })
+      }
     },
-    onError: (error) =>
-      setActionError(toErrorMessage(error, '验证页发布状态更新失败')),
+    onError: (error, input) => {
+      const isPublish = input.action === 'publish'
+      const message = toErrorMessage(
+        error,
+        isPublish
+          ? '验证页发布失败，请稍后重试'
+          : '验证页下架失败，请稍后重试',
+      )
+      setActionError(message)
+      toast({
+        key: 'validation-landing-status',
+        variant: 'error',
+        title: isPublish ? '验证页发布失败' : '验证页下架失败',
+        description: message,
+        duration: 8000,
+      })
+    },
+    onSettled: async (_data, error, input) => {
+      if (!input?.experimentId) return
+      await invalidateSelected(input.experimentId)
+      if (input.action !== 'publish' || !error) return
+      // 响应超时或 5xx 不代表服务端一定没写入；回读后以真实状态修正提示。
+      const refreshed = queryClient.getQueryData<MarketValidationDetail>([
+        'market-validation-detail',
+        input.experimentId,
+      ])
+      if (refreshed?.landing_page?.status === 'published') {
+        setActionError('')
+        setSuccessMessage('验证页已发布，可以发送公开链接开始验证')
+        notifyLandingPublished(refreshed.landing_page)
+      }
+    },
   })
 
   const evidenceMutation = useMutation({
@@ -1117,6 +1209,16 @@ export default function MarketValidationPage() {
     Number(testBudget) > 0 &&
     !createMutation.isPending
   const landingPage = experimentDetail?.landing_page || null
+  const landingDisplay = landingPage
+    ? resolveLandingDisplayCopy({
+        language: selectedExperiment?.language || 'en',
+        market: selectedExperiment?.market || 'US',
+        productName: selectedExperiment?.product_name || '',
+        title: landingPage.title,
+        headline: landingPage.headline,
+        description: landingPage.description,
+      })
+    : null
   const latestDecision = experimentDetail?.latest_decision || null
   const deliverySummary = experimentDetail?.delivery || null
   const publicUrl = landingPage
@@ -1704,13 +1806,13 @@ export default function MarketValidationPage() {
                 <>
                   <div lang={selectedExperiment.language} className="space-y-3">
                     <p className="text-xs font-medium text-muted-foreground">
-                      {landingPage.title}
+                      {landingDisplay?.title || landingPage.title}
                     </p>
                     <p className="font-latin text-xl font-semibold leading-7">
-                      {landingPage.headline}
+                      {landingDisplay?.headline || landingPage.headline}
                     </p>
                     <p className="font-latin text-sm leading-6 text-muted-foreground">
-                      {landingPage.description}
+                      {landingDisplay?.description || landingPage.description}
                     </p>
                   </div>
                   <div className="space-y-2 border-y border-border py-3 text-xs">
@@ -1720,15 +1822,21 @@ export default function MarketValidationPage() {
                     </div>
                     <div className="flex items-start justify-between gap-3">
                       <span className="shrink-0 text-muted-foreground">公开链接</span>
-                      <a
-                        href={landingPage.public_path}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-w-0 items-center gap-1 text-right font-medium text-[var(--factory-accent)] hover:underline"
-                      >
-                        <span className="truncate">{publicUrl}</span>
-                        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                      </a>
+                      {landingPage.status === 'published' ? (
+                        <a
+                          href={landingPage.public_path}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex min-w-0 items-center gap-1 text-right font-medium text-[var(--factory-accent)] hover:underline"
+                        >
+                          <span className="truncate">{publicUrl}</span>
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                        </a>
+                      ) : (
+                        <span className="text-right text-muted-foreground">
+                          发布后可访问
+                        </span>
+                      )}
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -2345,6 +2453,34 @@ export default function MarketValidationPage() {
                         </p>
                       </div>
                     </div>
+                    <DecisionEvidencePanel
+                      compact
+                      className="mt-4"
+                      title="验证决策依据"
+                      updatedAt={latestDecision.created_at}
+                      sources={[
+                        {
+                          label: '验证证据事件',
+                          origin: 'mixed',
+                          detail: `总事件 ${evidenceSummary?.total_events ?? 0} · 合格 ${evidenceSummary?.qualified_events ?? 0}`,
+                        },
+                        {
+                          label: '目标证据与预算',
+                          origin: 'user',
+                          detail: `目标 ${latestDecision.summary.target_level} · 剩余预算 ${formatMoney(latestDecision.summary.budget_remaining, latestDecision.summary.budget_currency)}`,
+                        },
+                        {
+                          label: '规则决策快照',
+                          origin: 'derived',
+                          detail: `规则版本 ${latestDecision.rules_version}`,
+                        },
+                      ]}
+                      assumptions={[
+                        '结论基于实验启动时锁定的目标证据、预算和停止条件生成。',
+                        '已有证据不会自动变成继续投入，修改判断标准后需要重新生成快照。',
+                      ]}
+                      costNote="生成快照不会自动继续投放"
+                    />
                   </div>
                 </div>
               ) : (

@@ -22,6 +22,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   canReviewComplianceReport,
+  complianceSubjectLabel,
   complianceStatusLabel,
   coverageLabel,
   findingSeverityLabel,
@@ -30,7 +31,7 @@ import { toErrorMessage } from '@/utils/errorMessage'
 import { cn } from '@/utils/cn'
 
 
-type SubjectType = 'listing' | 'marketing_copy'
+type SubjectType = 'listing' | 'marketing_copy' | 'manual_text'
 type ReviewDecision = 'approve' | 'request_changes'
 
 interface ComplianceFinding {
@@ -126,11 +127,13 @@ const SOURCE_LABELS: Record<string, string> = {
   listing_compliance: 'Listing 规则',
   ip_risk: 'IP 初筛',
   marketing_copy: '营销文案',
+  manual_text: '直接输入',
   policy_sources: '平台政策',
 }
 
 const COVERAGE_LABELS: Record<string, string> = {
   listing_text: 'Listing 文案',
+  manual_text: '直接输入内容',
   ip_text: 'IP 文本',
   ip_image: '图片检查',
   marketing_copy_text: '营销文案',
@@ -168,11 +171,6 @@ function StatusIcon({ status, className }: { status: string; className?: string 
   return <AlertTriangle className={className} />
 }
 
-function subjectTypeLabel(value: string): string {
-  return value === 'marketing_copy' ? '营销文案' : 'Listing'
-}
-
-
 export default function ComplianceWorkbenchPage() {
   const queryClient = useQueryClient()
   const initialReportId =
@@ -180,6 +178,8 @@ export default function ComplianceWorkbenchPage() {
   const [selectedReportId, setSelectedReportId] = useState(initialReportId)
   const [subjectType, setSubjectType] = useState<SubjectType>('listing')
   const [targetId, setTargetId] = useState('')
+  const [manualText, setManualText] = useState('')
+  const [manualPlatform, setManualPlatform] = useState('amazon')
   const [reviewNote, setReviewNote] = useState('')
   const [actionError, setActionError] = useState('')
   const [actionMessage, setActionMessage] = useState('')
@@ -227,7 +227,9 @@ export default function ComplianceWorkbenchPage() {
     () =>
       subjectType === 'listing'
         ? candidates?.listings || []
-        : candidates?.marketing_copy || [],
+        : subjectType === 'marketing_copy'
+          ? candidates?.marketing_copy || []
+          : [],
     [candidates, subjectType],
   )
 
@@ -243,11 +245,12 @@ export default function ComplianceWorkbenchPage() {
     }
   }, [targetId, targetOptions])
 
-  useEffect(() => {
+  const selectReport = (reportId: string) => {
+    setSelectedReportId(reportId)
     setReviewNote('')
     setActionError('')
     setActionMessage('')
-  }, [selectedReportId])
+  }
 
   const invalidateCompliance = () => {
     queryClient.invalidateQueries({ queryKey: ['compliance-overview'] })
@@ -257,10 +260,18 @@ export default function ComplianceWorkbenchPage() {
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      const response = await apiClient.post('/compliance/reports', {
-        subject_type: subjectType,
-        subject_id: targetId,
-      })
+      const payload =
+        subjectType === 'manual_text'
+          ? {
+              subject_type: 'manual_text',
+              content: manualText.trim(),
+              platform: manualPlatform,
+            }
+          : {
+              subject_type: subjectType,
+              subject_id: targetId,
+            }
+      const response = await apiClient.post('/compliance/reports', payload)
       return response.data as ComplianceReport
     },
     onMutate: () => {
@@ -270,9 +281,13 @@ export default function ComplianceWorkbenchPage() {
     onSuccess: (report) => {
       setSelectedReportId(report.id)
       setActionMessage(
-        report.reused
-          ? '当前内容与此前一致，已复用最新合规报告。'
-          : '已完成统一合规检查。',
+        subjectType === 'manual_text'
+          ? report.reused
+            ? '输入内容与规则没有变化，已复用当前合规报告。'
+            : '已完成输入内容的统一合规检查。'
+          : report.reused
+            ? '当前内容与此前一致，已复用最新合规报告。'
+            : '已完成统一合规检查。',
       )
       invalidateCompliance()
     },
@@ -334,6 +349,10 @@ export default function ComplianceWorkbenchPage() {
     createMutation.isPending ||
     recheckMutation.isPending ||
     reviewMutation.isPending
+  const canCreate =
+    subjectType === 'manual_text'
+      ? manualText.trim().length > 0 && manualText.length <= 20000
+      : Boolean(targetId)
   const reviewable = Boolean(
     selectedReport &&
       canReviewComplianceReport(selectedReport) &&
@@ -346,7 +365,7 @@ export default function ComplianceWorkbenchPage() {
         <div className="min-w-0">
           <h1 className="page-title">合规工作台</h1>
           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
-            先处理会阻断当前版本的风险，再决定是否继续发布或投放。
+            检查当前 Listing、营销文案，或直接粘贴一段内容，先处理会阻断发布的风险。
           </p>
         </div>
         {selectedReport && (
@@ -397,72 +416,144 @@ export default function ComplianceWorkbenchPage() {
       </section>
 
       <section className="border border-border bg-[var(--factory-panel)]">
-        <div className="flex flex-col gap-3 p-4 xl:flex-row xl:items-end">
-          <div>
-            <p className="mb-2 text-xs font-medium text-muted-foreground">检查对象</p>
-            <div className="grid grid-cols-2 gap-1 border border-border bg-background p-1">
-              {[
-                ['listing', 'Listing'],
-                ['marketing_copy', '营销文案'],
-              ].map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={subjectType === value}
-                  onClick={() => setSubjectType(value as SubjectType)}
-                  className={cn(
-                    'min-h-11 rounded px-3 text-sm transition-colors',
-                    subjectType === value
-                      ? 'bg-secondary font-medium text-foreground'
-                      : 'text-muted-foreground hover:text-foreground',
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
+        <div className="space-y-4 p-4">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-end">
+            <div className="shrink-0">
+              <p className="mb-2 text-xs font-medium text-muted-foreground">检查对象</p>
+              <div className="grid grid-cols-3 gap-1 border border-border bg-background p-1 sm:w-[330px]">
+                {[
+                  ['listing', 'Listing'],
+                  ['marketing_copy', '营销文案'],
+                  ['manual_text', '直接输入'],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={subjectType === value}
+                    onClick={() => {
+                      setSubjectType(value as SubjectType)
+                      setActionError('')
+                      setActionMessage('')
+                    }}
+                    className={cn(
+                      'min-h-11 rounded px-3 text-sm transition-colors',
+                      subjectType === value
+                        ? 'bg-secondary font-medium text-foreground'
+                        : 'text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
 
-          <div className="min-w-0 flex-1">
-            <label
-              htmlFor="compliance-target"
-              className="mb-2 block text-xs font-medium text-muted-foreground"
-            >
-              选择当前版本
-            </label>
-            <select
-              id="compliance-target"
-              value={targetId}
-              onChange={(event) => setTargetId(event.target.value)}
-              className="h-11 w-full border border-border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              disabled={candidatesQuery.isLoading || targetOptions.length === 0}
-            >
-              {targetOptions.length === 0 ? (
-                <option value="">当前没有可检查对象</option>
-              ) : (
-                targetOptions.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.platform.toUpperCase()} · v{item.version} · {item.title}
-                  </option>
-                ))
-              )}
-            </select>
-          </div>
-
-          <Button
-            className="min-h-11 xl:min-w-[132px]"
-            onClick={() => createMutation.mutate()}
-            disabled={busy || !targetId}
-          >
-            {createMutation.isPending ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            {subjectType === 'manual_text' ? (
+              <div className="w-full xl:w-[200px]">
+                <label
+                  htmlFor="compliance-platform"
+                  className="mb-2 block text-xs font-medium text-muted-foreground"
+                >
+                  适用平台
+                </label>
+                <select
+                  id="compliance-platform"
+                  value={manualPlatform}
+                  onChange={(event) => setManualPlatform(event.target.value)}
+                  className="h-11 w-full border border-border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <option value="amazon">Amazon</option>
+                  <option value="tiktok_shop">TikTok Shop</option>
+                  <option value="shopify">Shopify</option>
+                  <option value="general">通用规则</option>
+                </select>
+              </div>
             ) : (
-              <ShieldCheck className="mr-2 h-4 w-4" />
+              <div className="min-w-0 flex-1">
+                <label
+                  htmlFor="compliance-target"
+                  className="mb-2 block text-xs font-medium text-muted-foreground"
+                >
+                  选择当前版本
+                </label>
+                <select
+                  id="compliance-target"
+                  value={targetId}
+                  onChange={(event) => setTargetId(event.target.value)}
+                  className="h-11 w-full border border-border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  disabled={candidatesQuery.isLoading || targetOptions.length === 0}
+                >
+                  {targetOptions.length === 0 ? (
+                    <option value="">当前没有可检查对象</option>
+                  ) : (
+                    targetOptions.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.platform.toUpperCase()} · v{item.version} · {item.title}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
             )}
-            {createMutation.isPending ? '正在检查' : '开始检查'}
-          </Button>
+
+            {subjectType !== 'manual_text' && (
+              <Button
+                className="min-h-11 xl:min-w-[132px]"
+                onClick={() => createMutation.mutate()}
+                disabled={busy || !canCreate}
+              >
+                {createMutation.isPending ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <ShieldCheck className="mr-2 h-4 w-4" />
+                )}
+                {createMutation.isPending ? '正在检查' : '开始检查'}
+              </Button>
+            )}
+          </div>
+
+          {subjectType === 'manual_text' && (
+            <div className="border-t border-border pt-4">
+              <div className="flex items-center justify-between gap-3">
+                <label
+                  htmlFor="compliance-manual-content"
+                  className="text-xs font-medium text-muted-foreground"
+                >
+                  待检查内容
+                </label>
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {manualText.length.toLocaleString('zh-CN')} / 20,000
+                </span>
+              </div>
+              <textarea
+                id="compliance-manual-content"
+                value={manualText}
+                maxLength={20000}
+                onChange={(event) => setManualText(event.target.value)}
+                placeholder="粘贴商品标题、五点描述、商品说明或营销文案..."
+                className="mt-2 min-h-[112px] w-full resize-y border border-border bg-background px-3 py-2.5 text-sm leading-6 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+              <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="max-w-2xl text-xs leading-5 text-muted-foreground">
+                  检查极限词、品牌词、授权与认证声明，并匹配所选平台的政策依据。
+                </p>
+                <Button
+                  className="min-h-11 w-full sm:w-auto sm:min-w-[144px]"
+                  onClick={() => createMutation.mutate()}
+                  disabled={busy || !canCreate}
+                >
+                  {createMutation.isPending ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="mr-2 h-4 w-4" />
+                  )}
+                  {createMutation.isPending ? '正在检查' : '检查输入内容'}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
-        {candidatesQuery.isError && (
+        {candidatesQuery.isError && subjectType !== 'manual_text' && (
           <p className="border-t border-border px-4 py-2 text-xs text-[color:var(--factory-coral)]">
             可检查对象读取失败，请刷新后重试。
           </p>
@@ -489,7 +580,7 @@ export default function ComplianceWorkbenchPage() {
             </div>
           ) : !reportsQuery.isLoading && reports.length === 0 ? (
             <div className="px-4 py-10 text-sm leading-6 text-muted-foreground">
-              还没有合规报告。选择上方 Listing 或营销文案开始第一次检查。
+              还没有合规报告。选择已有对象，或直接粘贴内容开始第一次检查。
             </div>
           ) : (
             <div className="divide-y divide-border">
@@ -498,7 +589,7 @@ export default function ComplianceWorkbenchPage() {
                   key={report.id}
                   type="button"
                   aria-current={selectedReportId === report.id}
-                  onClick={() => setSelectedReportId(report.id)}
+                  onClick={() => selectReport(report.id)}
                   className={cn(
                     'flex min-h-[78px] w-full items-start gap-3 px-4 py-3 text-left transition-colors',
                     selectedReportId === report.id
@@ -527,7 +618,7 @@ export default function ComplianceWorkbenchPage() {
                       )}
                     </span>
                     <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-                      <span>{subjectTypeLabel(report.subject_type)}</span>
+                      <span>{complianceSubjectLabel(report.subject_type)}</span>
                       <span>v{report.subject_version}</span>
                       <span>{report.finding_count} 项发现</span>
                     </span>
@@ -599,7 +690,7 @@ export default function ComplianceWorkbenchPage() {
                         )}
                       </div>
                       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                        <span>{subjectTypeLabel(selectedReport.subject_type)}</span>
+                        <span>{complianceSubjectLabel(selectedReport.subject_type)}</span>
                         <span>当前版本 v{selectedReport.subject_version}</span>
                         <span>规则版本 {selectedReport.ruleset_version}</span>
                         <span>检查于 {formatDateTime(selectedReport.checked_at)}</span>

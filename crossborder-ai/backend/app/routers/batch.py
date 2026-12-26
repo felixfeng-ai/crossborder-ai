@@ -14,7 +14,17 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -320,8 +330,13 @@ async def cron_process_batch(
 
 @router.post("/process-ai")
 async def batch_process_with_ai(
+    request: Request,
     platform: str = "amazon",
     language: str = "en",
+    execution_quote_id: Optional[str] = Header(
+        None,
+        alias="X-Execution-Quote-Id",
+    ),
     current_user: User = Depends(get_current_user),
     context: WorkspaceContext = Depends(get_web_workspace),
     db: AsyncSession = Depends(get_db),
@@ -334,6 +349,19 @@ async def batch_process_with_ai(
     3. AI 生成 Listing（标题/描述/卖点）
     4. 标记完成
     """
+    from app.services.execution_quote_service import (
+        ExecutionQuoteError,
+        consume_optional_execution_quote,
+        require_web_execution_quote,
+    )
+
+    try:
+        require_web_execution_quote(request, execution_quote_id)
+    except ExecutionQuoteError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
     if not check_feature_access(current_user, "batch_ai"):
         raise HTTPException(status_code=403, detail="批量 AI 处理仅限 Standard 及以上套餐使用")
 
@@ -351,6 +379,28 @@ async def batch_process_with_ai(
         return {"message": "没有待处理的任务", "processed": 0}
     if current_user.credits < 1:
         raise HTTPException(status_code=402, detail="积分不足")
+
+    quote_uuid = None
+    if execution_quote_id:
+        try:
+            # 必须在任务状态变化前消费：报价按当前待处理条数计价，
+            # 先处理再复核会把已完成的条目排除，导致同价校验失败。
+            quote_uuid = await consume_optional_execution_quote(
+                db,
+                execution_quote_id,
+                user=current_user,
+                workspace_id=context.workspace.id,
+                capability="batch.ai_listing",
+                target_id="pending",
+                parameters={},
+                reference_type="batch_job_batch",
+                reference_id=str(jobs[0].id),
+            )
+        except ExecutionQuoteError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+            ) from exc
 
     from app.services.ai.deepseek import DeepSeekService
     from app.services.ai.compliance import check_text, merge_banned_words
@@ -450,11 +500,13 @@ async def batch_process_with_ai(
                     feature="batch_listing",
                     reference_type="batch_job",
                     reference_id=str(job.id),
+                    quote_id=quote_uuid,
                     description="批量 AI 生成 Listing",
                 )
 
                 job.product_id = product.id
                 job.listing_id = draft.id
+                job.execution_quote_id = quote_uuid
                 job.status = "processed"
                 job.processed_at = datetime.now(timezone.utc)
                 results.append({
@@ -469,6 +521,8 @@ async def batch_process_with_ai(
                 })
         except Exception:
             logger.exception("批量任务处理失败 job_id=%s", job.id)
+            # 失败项也绑定报价，便于管理员审计时还原整批任务的结算结果。
+            job.execution_quote_id = quote_uuid
             job.status = "failed"
             job.error = "处理失败，请稍后重试"
             results.append({"job_id": str(job.id), "status": "failed", "error": "处理失败，请稍后重试"})

@@ -34,11 +34,13 @@ import {
   complianceStatusLabel,
   complianceSubjectLabel,
 } from "@/features/compliance/presentation";
+import { dateTimeText } from "@/features/time/relative";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 
 const COVERAGE_LABELS: Record<string, string> = {
   listing_text: "Listing 文案",
+  manual_text: "直接输入内容",
   ip_text: "IP 文本",
   ip_image: "图片检查",
   marketing_copy_text: "营销文案",
@@ -47,14 +49,7 @@ const COVERAGE_LABELS: Record<string, string> = {
 
 function formatDateTime(value: string | null) {
   if (!value) return "尚未记录";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "时间待同步";
-  return date.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return dateTimeText(value) ?? "时间待同步";
 }
 
 function coverageText(value: string) {

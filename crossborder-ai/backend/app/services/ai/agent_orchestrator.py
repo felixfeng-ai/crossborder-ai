@@ -1848,6 +1848,126 @@ class AgentOrchestrator:
         self._live_market_analysis_count = 0
         self._market_analysis_lock = asyncio.Lock()
 
+    async def _quote_workspace_id(self) -> UUID:
+        """没有显式工作区的旧调用先落到个人工作区，保证报价可审计归属。"""
+
+        if self.workspace_id is not None:
+            return self.workspace_id
+        from app.services.workspaces import ensure_personal_workspace
+
+        workspace = await ensure_personal_workspace(self.db, self.user)
+        return workspace.id
+
+    async def _issue_tool_quote(
+        self,
+        *,
+        capability: str,
+        target_id: str,
+        parameters: dict,
+    ) -> tuple[Any | None, dict | None]:
+        """为待确认工具动作生成服务端报价，不扣积分、不产生副作用。"""
+
+        if self.user is None or self.db is None:
+            # 纯展示单元测试可无数据库实例；真实执行路径仍强制要求报价。
+            return None, None
+        from app.services.execution_quote_service import (
+            issue_execution_quote,
+            serialize_execution_quote,
+        )
+
+        workspace_id = await self._quote_workspace_id()
+        raw_key = parameters.get("idempotency_key")
+        quote = await issue_execution_quote(
+            self.db,
+            user=self.user,
+            workspace_id=workspace_id,
+            capability=capability,
+            target_id=target_id,
+            parameters=parameters,
+            idempotency_key=(
+                f"{capability}:{raw_key}" if raw_key else None
+            ),
+        )
+        return quote, serialize_execution_quote(quote)
+
+    async def _consume_tool_quote(
+        self,
+        *,
+        capability: str,
+        target_id: str,
+        parameters: dict,
+        reference_type: str,
+        reference_id: str,
+    ) -> None:
+        """执行确认动作时消费报价；缺少报价时禁止触发付费工具。"""
+
+        from app.services.execution_quote_service import (
+            ExecutionQuoteError,
+            consume_execution_quote,
+        )
+
+        raw_quote_id = str(
+            parameters.get("quote_id")
+            or parameters.get("execution_quote_id")
+            or ""
+        ).strip()
+        if not raw_quote_id:
+            raise ExecutionQuoteError("缺少有效执行报价，请重新获取报价")
+        try:
+            quote_id = UUID(raw_quote_id)
+        except ValueError as exc:
+            raise ExecutionQuoteError("执行报价格式无效，请重新获取报价") from exc
+        workspace_id = await self._quote_workspace_id()
+        await consume_execution_quote(
+            self.db,
+            quote_id=quote_id,
+            user=self.user,
+            workspace_id=workspace_id,
+            capability=capability,
+            target_id=target_id,
+            parameters=parameters,
+            # Agent 的确认按钮会提交一条明确的“确认执行”任务；这里将该任务视为用户确认动作。
+            allow_awaiting_confirmation=True,
+            reference_type=reference_type,
+            reference_id=reference_id,
+        )
+
+    async def _validate_tool_quote(
+        self,
+        *,
+        capability: str,
+        target_id: str,
+        parameters: dict,
+    ) -> None:
+        """在创建付费任务前校验报价，失败时不消费报价也不落任务。"""
+
+        from app.services.execution_quote_service import (
+            ExecutionQuoteError,
+            validate_execution_quote,
+        )
+
+        raw_quote_id = str(
+            parameters.get("quote_id")
+            or parameters.get("execution_quote_id")
+            or ""
+        ).strip()
+        if not raw_quote_id:
+            raise ExecutionQuoteError("缺少有效执行报价，请重新获取报价")
+        try:
+            quote_id = UUID(raw_quote_id)
+        except ValueError as exc:
+            raise ExecutionQuoteError("执行报价格式无效，请重新获取报价") from exc
+        await validate_execution_quote(
+            self.db,
+            quote_id=quote_id,
+            user=self.user,
+            workspace_id=await self._quote_workspace_id(),
+            capability=capability,
+            target_id=target_id,
+            parameters=parameters,
+            allow_awaiting_confirmation=True,
+        )
+
     def tools_for_workspace(self, instruction: str) -> list[dict]:
         """返回当前工作区允许模型看到的工具，避免跨工作区误路由。"""
 
@@ -1913,7 +2033,49 @@ class AgentOrchestrator:
             func_name == "create_marketing_campaign_plan"
             and result.get("status") == "success"
         ):
-            return str(result.get("summary", ""))[:2400]
+            data = result.get("data")
+            data = data if isinstance(data, dict) else {}
+            plan = data.get("plan")
+            plan = plan if isinstance(plan, dict) else {}
+            # 完整方案由前端结构化卡片展示；模型只接收概览，避免再次复述长文。
+            overview = {
+                key: plan.get(key)
+                for key in (
+                    "title",
+                    "product_name",
+                    "objective",
+                    "platform",
+                    "market",
+                    "language",
+                    "audience",
+                    "positioning",
+                    "metrics",
+                )
+                if plan.get(key) not in (None, "", [])
+            }
+            if isinstance(plan.get("value_props"), list):
+                overview["value_props"] = plan["value_props"][:3]
+            payload = {
+                "action": func_name,
+                "status": "success",
+                "summary": result.get("summary", ""),
+                "presentation": result.get("presentation"),
+                "links": result.get("links") or [],
+                "data": {
+                    "plan_overview": overview,
+                    "campaign_id": data.get("campaign_id") or "",
+                    "campaign_bound": bool(data.get("campaign_bound")),
+                },
+                "response_guidance": (
+                    "方案已由界面完整展示。请用一句简短的话确认已生成，"
+                    "并引导用户确认或继续；不要复述完整方案。"
+                ),
+            }
+            return json.dumps(
+                payload,
+                ensure_ascii=False,
+                default=str,
+            )[:1800]
         if (
             func_name == "analyze_facebook_creative_trends"
             and result.get("status") == "success"
@@ -2908,23 +3070,62 @@ class AgentOrchestrator:
                 "status": "failed",
                 "error": "图片描述至少需要 5 个字符",
             }
+        pending_params = {
+            "prompt": prompt,
+            "num_outputs": int(params.get("num_outputs") or 1),
+        }
         if not params.get("confirmed", False):
+            quote, quote_payload = await self._issue_tool_quote(
+                capability="media.generate_product_image",
+                target_id="",
+                parameters=pending_params,
+            )
+            from app.services.image_quality import image_generation_credits
+
+            estimated_credits = (
+                quote.total_credits
+                if quote is not None
+                else image_generation_credits(
+                    "legacy",
+                    "fast",
+                    pending_params["num_outputs"],
+                )
+            )
             return {
                 "action": "generate_product_image",
                 "status": "success",
                 "data": {
                     "requires_confirmation": True,
+                    "estimated_credits": estimated_credits,
+                    **(
+                        {
+                            "quote_id": str(quote.id),
+                            "execution_quote": quote_payload,
+                        }
+                        if quote is not None
+                        else {}
+                    ),
                     "pending_action": {
                         "action": "generate_product_image",
                         "params": {
-                            "prompt": prompt,
-                            "num_outputs": int(params.get("num_outputs") or 1),
+                            **pending_params,
+                            **(
+                                {"quote_id": str(quote.id)}
+                                if quote is not None
+                                else {}
+                            ),
                         },
+                        "estimated_credits": estimated_credits,
                     },
                 },
                 "summary": "已准备图片生成方案，请确认后开始生成",
             }
         try:
+            await self._validate_tool_quote(
+                capability="media.generate_product_image",
+                target_id="",
+                parameters=params,
+            )
             task = await agent_capability_service.schedule_product_image_task(
                 self.db,
                 self.user,
@@ -2932,8 +3133,16 @@ class AgentOrchestrator:
                 prompt=prompt,
                 num_outputs=int(params.get("num_outputs") or 1),
                 campaign_id=self.campaign_id,
+                execution_quote_id=UUID(str(params.get("quote_id"))) if params.get("quote_id") else None,
             )
-        except PermissionError as exc:
+            await self._consume_tool_quote(
+                capability="media.generate_product_image",
+                target_id="",
+                parameters=params,
+                reference_type="image_generation_task",
+                reference_id=str(task.id),
+            )
+        except (PermissionError, ValueError) as exc:
             return {
                 "action": "generate_product_image",
                 "status": "failed",
@@ -2976,40 +3185,73 @@ class AgentOrchestrator:
                 "status": "failed",
                 "error": str(exc),
             }
+        pending_params = {
+            "prompt": prompt,
+            "mode": mode,
+            "quality_tier": quality_tier,
+            "aspect_ratio": str(params.get("aspect_ratio") or "1:1"),
+            "negative_prompt": str(params.get("negative_prompt") or ""),
+            "style_preset": params.get("style_preset"),
+            "use_brand_persona": params.get("use_brand_persona"),
+            "provider": str(params.get("provider") or "auto"),
+            "reference_asset_ids": [
+                str(item)
+                for item in params.get("reference_asset_ids") or []
+            ],
+            "num_outputs": int(params.get("num_outputs") or 1),
+            "idempotency_key": params.get("idempotency_key"),
+        }
         if not params.get("confirmed", False):
+            quote, quote_payload = await self._issue_tool_quote(
+                capability="media.generate_image",
+                target_id="",
+                parameters=pending_params,
+            )
+            estimated_credits = (
+                quote.total_credits if quote is not None else credits
+            )
             return {
                 "action": "generate_image_asset",
                 "status": "success",
+                "presentation": {
+                    "kind": "cost_quote",
+                    "headline": f"图片任务预计消耗 {estimated_credits} 积分，待确认",
+                },
                 "data": {
                     "requires_confirmation": True,
                     "mode": mode,
                     "quality_tier": quality_tier,
-                    "estimated_credits": credits,
+                    "estimated_credits": estimated_credits,
+                    **(
+                        {
+                            "quote_id": str(quote.id),
+                            "execution_quote": quote_payload,
+                        }
+                        if quote is not None
+                        else {}
+                    ),
                     "pending_action": {
                         "action": "generate_image_asset",
                         "params": {
-                            "prompt": prompt,
-                            "mode": mode,
-                            "quality_tier": quality_tier,
-                            "aspect_ratio": str(params.get("aspect_ratio") or "1:1"),
-                            "negative_prompt": str(params.get("negative_prompt") or ""),
-                            "style_preset": params.get("style_preset"),
-                            "use_brand_persona": params.get("use_brand_persona"),
-                            "provider": str(params.get("provider") or "auto"),
-                            "reference_asset_ids": [
-                                str(item)
-                                for item in params.get("reference_asset_ids") or []
-                            ],
-                            "num_outputs": int(params.get("num_outputs") or 1),
-                            "idempotency_key": params.get("idempotency_key"),
+                            **pending_params,
+                            **(
+                                {"quote_id": str(quote.id)}
+                                if quote is not None
+                                else {}
+                            ),
                         },
-                        "estimated_credits": credits,
+                        "estimated_credits": estimated_credits,
                     },
                 },
-                "summary": f"预计消耗 {credits} 积分，确认后开始生成图片",
+                "summary": f"预计消耗 {estimated_credits} 积分，确认后开始生成图片",
             }
 
         try:
+            await self._validate_tool_quote(
+                capability="media.generate_image",
+                target_id="",
+                parameters=params,
+            )
             task = await agent_capability_service.schedule_product_image_task(
                 self.db,
                 self.user,
@@ -3029,6 +3271,14 @@ class AgentOrchestrator:
                     for item in params.get("reference_asset_ids") or []
                 ],
                 idempotency_key=params.get("idempotency_key"),
+                execution_quote_id=UUID(str(params.get("quote_id"))) if params.get("quote_id") else None,
+            )
+            await self._consume_tool_quote(
+                capability="media.generate_image",
+                target_id="",
+                parameters=params,
+                reference_type="image_generation_task",
+                reference_id=str(task.id),
             )
         except (PermissionError, ValueError) as exc:
             return {
@@ -3065,6 +3315,15 @@ class AgentOrchestrator:
         quality_tier = str(params.get("quality_tier") or "draft")
         style_preset = str(params.get("style_preset") or "commerce_showcase")
         duration = int(params.get("duration") or 4)
+        pending_params = {
+            "source_asset_id": source_asset_id,
+            "prompt": str(params.get("prompt") or ""),
+            "template_id": str(params.get("template_id") or "clean_product"),
+            "quality_tier": quality_tier,
+            "style_preset": style_preset,
+            "duration": duration,
+            "ratio": str(params.get("ratio") or "9:16"),
+        }
         if not params.get("confirmed", False):
             from app.services.video_quality import estimate_quality_credits
 
@@ -3079,31 +3338,59 @@ class AgentOrchestrator:
                     "status": "failed",
                     "error": str(exc),
                 }
+            quote, quote_payload = await self._issue_tool_quote(
+                capability="media.generate_product_video",
+                target_id=source_asset_id,
+                parameters=pending_params,
+            )
+            quoted_credits = (
+                quote.total_credits
+                if quote is not None
+                else estimated_credits
+            )
             return {
                 "action": "generate_product_video",
                 "status": "success",
+                "presentation": {
+                    "kind": "cost_quote",
+                    "headline": (
+                        f"视频任务预计消耗 {estimated_credits} 积分，待确认"
+                    ),
+                },
                 "data": {
                     "requires_confirmation": True,
-                    "estimated_credits": estimated_credits,
+                    "estimated_credits": quoted_credits,
+                    **(
+                        {
+                            "quote_id": str(quote.id),
+                            "execution_quote": quote_payload,
+                        }
+                        if quote is not None
+                        else {}
+                    ),
                     "source_asset_id": source_asset_id,
                     "pending_action": {
                         "action": "generate_product_video",
                         "params": {
-                            "source_asset_id": source_asset_id,
-                            "prompt": str(params.get("prompt") or ""),
-                            "template_id": str(params.get("template_id") or "clean_product"),
-                            "quality_tier": quality_tier,
-                            "style_preset": style_preset,
-                            "duration": duration,
-                            "ratio": str(params.get("ratio") or "9:16"),
+                            **pending_params,
+                            **(
+                                {"quote_id": str(quote.id)}
+                                if quote is not None
+                                else {}
+                            ),
                         },
-                        "estimated_credits": estimated_credits,
+                        "estimated_credits": quoted_credits,
                     },
                 },
-                "summary": f"预计消耗 {estimated_credits} 积分，请明确确认后生成视频",
+                "summary": f"预计消耗 {quoted_credits} 积分，请明确确认后生成视频",
             }
 
         try:
+            await self._validate_tool_quote(
+                capability="media.generate_product_video",
+                target_id=source_asset_id,
+                parameters=params,
+            )
             task = await agent_capability_service.create_product_video_task(
                 self.db,
                 self.user,
@@ -3117,6 +3404,14 @@ class AgentOrchestrator:
                 ratio=str(params.get("ratio") or "9:16"),
                 reserve_credits=1,
                 campaign_id=self.campaign_id,
+                execution_quote_id=UUID(str(params.get("quote_id"))) if params.get("quote_id") else None,
+            )
+            await self._consume_tool_quote(
+                capability="media.generate_product_video",
+                target_id=source_asset_id,
+                parameters=params,
+                reference_type="video_generation_task",
+                reference_id=str(task.id),
             )
         except (PermissionError, ValueError) as exc:
             return {
@@ -3173,18 +3468,66 @@ class AgentOrchestrator:
         return {
             "action": "create_marketing_video_plan",
             "status": "success",
+            "presentation": {
+                "kind": "marketing_video_plan",
+                "headline": "已生成营销视频方案，尚未开始渲染",
+            },
             "data": {
                 "project_id": str(project.id),
                 "status": project.status,
                 "title": project.title,
+                "product_name": str(
+                    getattr(project, "product_name", "")
+                    or params.get("product_name")
+                    or ""
+                ),
+                "idea": str(
+                    getattr(project, "idea", "")
+                    or params.get("idea")
+                    or ""
+                ),
+                "platform": str(
+                    getattr(project, "platform", "")
+                    or params.get("platform")
+                    or "tiktok"
+                ),
+                "market": str(
+                    getattr(project, "market", "")
+                    or params.get("market")
+                    or "US"
+                ),
+                "language": str(
+                    getattr(project, "language", "")
+                    or params.get("language")
+                    or "en"
+                ),
                 "duration": project.duration,
+                "template_id": str(
+                    getattr(project, "template_id", "")
+                    or params.get("template_id")
+                    or ""
+                ),
+                "quality_tier": str(
+                    getattr(project, "quality_tier", "")
+                    or params.get("quality_tier")
+                    or ""
+                ),
+                "style_preset": str(
+                    getattr(project, "style_preset", "")
+                    or params.get("style_preset")
+                    or ""
+                ),
                 "estimated_credits": credits,
+                "credits_charged": int(
+                    getattr(project, "credits_charged", 0) or 0
+                ),
                 "render_started": False,
             },
             "links": [
                 {
                     "label": "查看营销方案",
                     "href": f"/app/videos?tab=marketing&project={project.id}",
+                    "variant": "primary",
                 }
             ],
             "summary": f"营销方案已生成，预计渲染消耗 {credits} 积分，尚未开始渲染",
@@ -3267,6 +3610,8 @@ class AgentOrchestrator:
             campaign.brief_json = json.dumps(brief, ensure_ascii=False)
             await self.db.flush()
 
+        raw_markdown = render_marketing_campaign_plan_markdown(plan)
+        plan_title = str(plan.get("title") or f"{product_name}营销方案")
         links = [
             {
                 "label": "继续制作营销素材",
@@ -3275,18 +3620,25 @@ class AgentOrchestrator:
                     if campaign_id
                     else "/app/marketing-agent"
                 ),
+                "variant": "primary",
             }
         ]
         return {
             "action": "create_marketing_campaign_plan",
             "status": "success",
+            "presentation": {
+                "kind": "marketing_plan",
+                "headline": "营销方案已生成，待确认素材制作",
+            },
             "data": {
                 "plan": plan,
+                # 保留原始 Markdown 供导出和历史兜底，不再作为默认长气泡展示。
+                "raw_markdown": raw_markdown,
                 "campaign_id": campaign_id,
                 "campaign_bound": bool(campaign_id),
             },
             "links": links,
-            "summary": render_marketing_campaign_plan_markdown(plan),
+            "summary": f"营销方案已生成：{plan_title}",
         }
 
     async def _do_generate_marketing_copy(self, params: dict) -> dict:

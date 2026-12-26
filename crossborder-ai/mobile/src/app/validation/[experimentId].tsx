@@ -29,19 +29,13 @@ import {
   formatMoney,
   validationStatusLabel,
 } from "@/features/validations/presentation";
+import { dateTimeText } from "@/features/time/relative";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 
 function formatDate(value?: string | null) {
   if (!value) return "尚未生成";
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return dateTimeText(value) ?? value;
 }
 
 function statusTone(status: string) {

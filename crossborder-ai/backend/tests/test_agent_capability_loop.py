@@ -378,12 +378,17 @@ async def test_agent_can_schedule_product_image_task(
         "generate_product_image",
         {"prompt": "white background product hero", "confirmed": False},
     )
+    confirmed_params = {
+        **rejected["data"]["pending_action"]["params"],
+        "confirmed": True,
+    }
     created = await orchestrator._execute_step(
         "generate_product_image",
-        {"prompt": "white background product hero", "confirmed": True},
+        confirmed_params,
     )
 
     assert rejected["data"]["requires_confirmation"] is True
+    assert rejected["data"]["execution_quote"]["charge_mode"] == "after_success"
     assert created["status"] == "success"
     task = (
         await db_session.execute(
@@ -408,18 +413,26 @@ async def test_agent_can_schedule_free_creation_image_asset(
     provider_config.clear_cache()
     orchestrator = AgentOrchestrator(user=user, db=db_session)
 
-    created = await orchestrator._execute_step(
+    rejected = await orchestrator._execute_step(
         "generate_image_asset",
         {
             "prompt": "黑白电影感几何海报，只保留产品轮廓",
             "mode": "free_creation",
             "quality_tier": "fast",
             "aspect_ratio": "4:5",
+            "confirmed": False,
+        },
+    )
+    created = await orchestrator._execute_step(
+        "generate_image_asset",
+        {
+            **rejected["data"]["pending_action"]["params"],
             "confirmed": True,
         },
     )
 
     assert created["status"] == "success"
+    assert rejected["data"]["quote_id"]
     task = (
         await db_session.execute(
             select(ImageGenerationTask).where(
@@ -432,6 +445,31 @@ async def test_agent_can_schedule_free_creation_image_asset(
     assert task.credits_cost == 3
     assert task.use_brand_persona is False
     assert task.aspect_ratio == "4:5"
+
+
+@pytest.mark.asyncio
+async def test_confirmed_paid_agent_action_without_quote_is_rejected(
+    db_session,
+):
+    """模型只返回 confirmed=true 不能绕过服务端执行报价。"""
+
+    user = await _make_user(
+        db_session,
+        email="agent-image-missing-quote@test.com",
+    )
+    orchestrator = AgentOrchestrator(user=user, db=db_session)
+    result = await orchestrator._execute_step(
+        "generate_image_asset",
+        {
+            "prompt": "生成一张干净的商品主图",
+            "mode": "free_creation",
+            "quality_tier": "fast",
+            "confirmed": True,
+        },
+    )
+
+    assert result["status"] == "failed"
+    assert "执行报价" in result["error"]
 
 
 @pytest.mark.asyncio
@@ -475,7 +513,10 @@ async def test_agent_video_requires_confirmation_and_submits_after_confirmation(
     )
     created = await orchestrator._execute_step(
         "generate_product_video",
-        {**base_params, "confirmed": True},
+        {
+            **rejected["data"]["pending_action"]["params"],
+            "confirmed": True,
+        },
     )
 
     assert rejected["data"]["requires_confirmation"] is True
@@ -524,11 +565,18 @@ async def test_agent_video_reserves_credit_for_agent_task_settlement(
     )
     orchestrator = AgentOrchestrator(user=user, db=db_session)
 
-    result = await orchestrator._execute_step(
+    rejected = await orchestrator._execute_step(
         "generate_product_video",
         {
             "source_asset_id": str(asset.id),
             "prompt": "premium product movement",
+            "confirmed": False,
+        },
+    )
+    result = await orchestrator._execute_step(
+        "generate_product_video",
+        {
+            **rejected["data"]["pending_action"]["params"],
             "confirmed": True,
         },
     )
@@ -558,11 +606,18 @@ async def test_agent_video_provider_failure_marks_task_failed_without_charging(
     )
     orchestrator = AgentOrchestrator(user=user, db=db_session)
 
-    result = await orchestrator._execute_step(
+    rejected = await orchestrator._execute_step(
         "generate_product_video",
         {
             "source_asset_id": str(asset.id),
             "prompt": "premium product movement",
+            "confirmed": False,
+        },
+    )
+    result = await orchestrator._execute_step(
+        "generate_product_video",
+        {
+            **rejected["data"]["pending_action"]["params"],
             "confirmed": True,
         },
     )

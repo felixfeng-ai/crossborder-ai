@@ -71,6 +71,12 @@ class AgentTask(Base):
         default=0,
         server_default="0",
     )
+    execution_quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("execution_quotes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     # 已尝试执行次数（僵尸任务重新入队时递增）
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 

@@ -126,6 +126,12 @@ class ImageGenerationTask(Base):
     num_outputs: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     credits_cost: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     credits_charged: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    execution_quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("execution_quotes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     # 状态: pending / processing / completed / failed
     status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)

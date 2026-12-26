@@ -6,11 +6,20 @@ import {
   MessageSquareText,
   Tag,
 } from "lucide-react-native";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type ImageSourcePropType,
+} from "react-native";
 
+import { API_BASE_URL } from "@/api/client";
 import { colors, fonts } from "@/design/tokens";
+import { buildQuietTaskRowCopy } from "@/features/activity/task-row-copy";
 import { thumbnailsOf } from "@/features/commerce/labels";
-import { relativePast } from "@/features/time/relative";
+import { PREVIEW_THUMBNAIL_DATA_URIS } from "@/features/commerce/preview-thumbnail-data";
 
 type Props = {
   title: string;
@@ -21,6 +30,17 @@ type Props = {
   occurredAt?: string;
   thumbnails?: string[];
 };
+
+function thumbnailSource(uri: string): ImageSourcePropType {
+  // Preview 数据沿用 Web 的 public 路径；data URI 可直接在原生与 Web 渲染。
+  const previewData = PREVIEW_THUMBNAIL_DATA_URIS[uri];
+  if (previewData) return { uri: previewData };
+  if (/^https?:\/\//i.test(uri)) return { uri };
+  // 生产后端正常返回绝对地址；兼容后续可能出现的 API 同源媒体路径。
+  return {
+    uri: `${API_BASE_URL}${uri.startsWith("/") ? "" : "/"}${uri}`,
+  };
+}
 
 /**
  * 图标只按「业务对象」分类，不按优先级分类：
@@ -52,17 +72,21 @@ export function QuietTaskRow({
   occurredAt,
   thumbnails,
 }: Props) {
-  const time = relativePast(occurredAt);
   const shots = thumbnailsOf(thumbnails);
-  // 相对时间跟在说明后面，不占独立一列：设计稿里它属于这句描述的一部分。
-  const detailText = [detail.replace(/[。.]\s*$/, ""), time]
-    .filter(Boolean)
-    .join(" · ");
+  // 带缩略图的行把宽度让给商品图，可见摘要不拼相对时间，避免截成「· 1…」；
+  // 无障碍标签仍保留完整时间，屏幕阅读用户不会丢信息。
+  const { detailText } = buildQuietTaskRowCopy(detail, occurredAt);
+  const { detailText: visibleDetail } = buildQuietTaskRowCopy(
+    detail,
+    occurredAt,
+    undefined,
+    shots.length === 0,
+  );
 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${title}，${detail}${time ? `，${time}` : ""}`}
+      accessibilityLabel={`${title}，${detailText}`}
       onPress={onPress}
       style={({ pressed }) => [
         styles.row,
@@ -78,7 +102,7 @@ export function QuietTaskRow({
           {title}
         </Text>
         <Text style={styles.detail} numberOfLines={1}>
-          {detailText}
+          {visibleDetail}
         </Text>
       </View>
       {shots.length > 0 ? (
@@ -86,7 +110,7 @@ export function QuietTaskRow({
           {shots.map((uri, index) => (
             <Image
               key={uri}
-              source={{ uri }}
+              source={thumbnailSource(uri)}
               style={[styles.thumb, index > 0 && styles.thumbOverlap]}
             />
           ))}

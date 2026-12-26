@@ -36,6 +36,14 @@ PROVIDER_FIELDS: dict[str, tuple[str, ...]] = {
         "asr_model",
     ),
     "doubao_asr": ("api_key", "base_url", "resource_id"),
+    "doubao_stream_asr": (
+        "api_key",
+        "app_key",
+        "access_key",
+        "ws_url",
+        "resource_id",
+        "model",
+    ),
     "replicate": (
         "api_key",
         "model",
@@ -82,6 +90,14 @@ def _env_fallback(provider: str, field: str) -> str:
         ),
         ("doubao_asr", "base_url"): settings.DOUBAO_ASR_BASE_URL,
         ("doubao_asr", "resource_id"): settings.DOUBAO_ASR_RESOURCE_ID,
+        ("doubao_stream_asr", "api_key"): (
+            settings.DOUBAO_STREAM_ASR_API_KEY or ""
+        ),
+        ("doubao_stream_asr", "app_key"): settings.DOUBAO_STREAM_ASR_APP_KEY or "",
+        ("doubao_stream_asr", "access_key"): settings.DOUBAO_STREAM_ASR_ACCESS_KEY or "",
+        ("doubao_stream_asr", "ws_url"): settings.DOUBAO_STREAM_ASR_WS_URL,
+        ("doubao_stream_asr", "resource_id"): settings.DOUBAO_STREAM_ASR_RESOURCE_ID,
+        ("doubao_stream_asr", "model"): settings.DOUBAO_STREAM_ASR_MODEL,
         ("replicate", "api_key"): settings.REPLICATE_API_KEY or "",
         ("replicate", "model"): settings.REPLICATE_MODEL,
         ("replicate", "reference_model"): settings.REPLICATE_IMAGE_REFERENCE_MODEL,

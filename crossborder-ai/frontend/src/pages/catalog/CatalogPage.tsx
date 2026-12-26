@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronRight,
   CircleDot,
-  Layers,
   Loader2,
   PackageSearch,
   Plus,
@@ -17,6 +16,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -225,17 +225,11 @@ export default function CatalogPage() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="page-title flex items-center gap-2">
-            <Layers className="h-6 w-6 text-primary" />
-            Listing 中心
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            管理变体、价格、库存、素材和多平台 Listing 就绪状态。
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <PageHeader
+        title="Listing 中心"
+        description="管理变体、价格、库存、素材和多平台 Listing 就绪状态。"
+        actions={
+          <>
           <Button variant="outline" onClick={() => navigate('/app/content')}>
             <Sparkles className="mr-2 h-4 w-4" />
             AI 生成 Listing
@@ -244,8 +238,9 @@ export default function CatalogPage() {
             <Plus className="mr-2 h-4 w-4" />
             生成变体矩阵
           </Button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {actionError && (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">

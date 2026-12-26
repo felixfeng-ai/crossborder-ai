@@ -1,7 +1,7 @@
 """add mobile agent credit reservations
 
-Revision ID: 092_mobile_credit_reservations
-Revises: 091_creem_billing_event_loop
+Revision ID: 094_mobile_credit_reservations
+Revises: 093_quote_settlement_links
 """
 
 from typing import Sequence, Union
@@ -10,8 +10,8 @@ import sqlalchemy as sa
 from alembic import op
 
 
-revision: str = "092_mobile_credit_reservations"
-down_revision: Union[str, None] = "091_creem_billing_event_loop"
+revision: str = "094_mobile_credit_reservations"
+down_revision: Union[str, None] = "093_quote_settlement_links"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

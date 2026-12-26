@@ -304,6 +304,190 @@ async def test_marketing_copy_and_other_workspace_are_supported_and_isolated(
 
 
 @pytest.mark.asyncio
+async def test_manual_text_checks_rules_reuses_snapshot_and_hides_raw_content(
+    client: AsyncClient,
+    db_session,
+):
+    email = f"compliance-manual-{uuid.uuid4().hex[:8]}@example.com"
+    headers, _ = await _register_user(client, email)
+    content = "全网最低价 · CE certified wireless earbuds"
+
+    first = await client.post(
+        "/api/v1/compliance/reports",
+        json={
+            "subject_type": "manual_text",
+            "content": content,
+            "platform": "amazon",
+        },
+        headers=headers,
+    )
+    assert first.status_code == 201, first.text
+    report = first.json()
+    assert report["subject_type"] == "manual_text"
+    assert report["status"] == "blocked"
+    assert report["risk_level"] == "high"
+    assert report["coverage"]["manual_text"] == "checked"
+    assert report["coverage"]["ip_text"] == "checked"
+    assert report["coverage"]["ip_image"] == "not_checked"
+    assert report["coverage"]["policy_reference"] in {"matched", "not_found"}
+    codes = {item["code"] for item in report["findings"]}
+    assert "MANUAL_TEXT_PROHIBITED_TERM" in codes
+    assert "CERTIFICATION_CLAIM_WITHOUT_EVIDENCE" in codes
+    assert (
+        sum(
+            item["code"] == "ABSOLUTE_OR_FALSE_CLAIM"
+            for item in report["findings"]
+        )
+        == 1
+    )
+    assert report["evidence"].get("manual_platform") == "amazon"
+    assert "manual_content" not in report["evidence"]
+    assert content not in json.dumps(report["evidence"], ensure_ascii=False)
+
+    stored = await db_session.get(ComplianceReport, uuid.UUID(report["id"]))
+    assert stored is not None
+    stored_evidence = json.loads(stored.evidence_json)
+    assert stored_evidence["manual_content"] == content
+
+    second = await client.post(
+        "/api/v1/compliance/reports",
+        json={
+            "subject_type": "manual_text",
+            "content": f"  {content}  ",
+            "platform": "amazon",
+        },
+        headers=headers,
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["id"] == report["id"]
+    assert second.json()["reused"] is True
+
+    other_headers, _ = await _register_user(
+        client,
+        f"compliance-manual-other-{uuid.uuid4().hex[:8]}@example.com",
+    )
+    denied = await client.get(
+        f"/api/v1/compliance/reports/{report['id']}",
+        headers=other_headers,
+    )
+    assert denied.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_manual_text_recheck_uses_saved_content_and_rotates_on_rule_change(
+    client: AsyncClient,
+    db_session,
+    monkeypatch,
+):
+    email = f"compliance-manual-recheck-{uuid.uuid4().hex[:8]}@example.com"
+    headers, _ = await _register_user(client, email)
+    created = await client.post(
+        "/api/v1/compliance/reports",
+        json={
+            "subject_type": "manual_text",
+            "content": "Premium wireless earbuds with a quiet charging case.",
+            "platform": "general",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    original = created.json()
+    assert original["status"] == "pass"
+
+    unchanged = await client.post(
+        f"/api/v1/compliance/reports/{original['id']}/recheck",
+        headers=headers,
+    )
+    assert unchanged.status_code == 200, unchanged.text
+    assert unchanged.json()["id"] == original["id"]
+    assert unchanged.json()["reused"] is True
+
+    monkeypatch.setattr(
+        "app.services.compliance_service.COMPLIANCE_RULESET",
+        "compliance-v9-test",
+    )
+    changed = await client.post(
+        f"/api/v1/compliance/reports/{original['id']}/recheck",
+        headers=headers,
+    )
+    assert changed.status_code == 200, changed.text
+    fresh = changed.json()
+    assert fresh["id"] != original["id"]
+    assert fresh["subject_version"] == 2
+    assert fresh["ruleset_version"].startswith("compliance-v9-test|manual_text")
+
+    old_detail = await client.get(
+        f"/api/v1/compliance/reports/{original['id']}",
+        headers=headers,
+    )
+    assert old_detail.status_code == 200, old_detail.text
+    assert old_detail.json()["is_current"] is False
+
+
+@pytest.mark.asyncio
+async def test_manual_text_rejects_empty_and_oversized_content(client: AsyncClient):
+    email = f"compliance-manual-invalid-{uuid.uuid4().hex[:8]}@example.com"
+    headers, _ = await _register_user(client, email)
+
+    empty = await client.post(
+        "/api/v1/compliance/reports",
+        json={
+            "subject_type": "manual_text",
+            "content": "   \n\t ",
+            "platform": "amazon",
+        },
+        headers=headers,
+    )
+    assert empty.status_code == 422
+
+    oversized = await client.post(
+        "/api/v1/compliance/reports",
+        json={
+            "subject_type": "manual_text",
+            "content": "A" * 20001,
+            "platform": "amazon",
+        },
+        headers=headers,
+    )
+    assert oversized.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_due_manual_text_report_rechecks_saved_input(
+    client: AsyncClient,
+    db_session,
+):
+    email = f"compliance-manual-due-{uuid.uuid4().hex[:8]}@example.com"
+    headers, _ = await _register_user(client, email)
+    created = await client.post(
+        "/api/v1/compliance/reports",
+        json={
+            "subject_type": "manual_text",
+            "content": "Premium wireless earbuds for daily commuting.",
+            "platform": "amazon",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    report_id = uuid.UUID(created.json()["id"])
+    report = await db_session.get(ComplianceReport, report_id)
+    assert report is not None
+    report.recheck_due_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+    await db_session.flush()
+
+    result = await recheck_due_compliance_reports(db_session, limit=20)
+    assert result["due"] >= 1
+    assert result["refreshed"] >= 1
+    refreshed = await db_session.get(ComplianceReport, report_id)
+    assert refreshed is not None
+    assert refreshed.is_current is True
+    refreshed_due = refreshed.recheck_due_at
+    if refreshed_due.tzinfo is None:
+        refreshed_due = refreshed_due.replace(tzinfo=timezone.utc)
+    assert refreshed_due > datetime.now(timezone.utc)
+
+
+@pytest.mark.asyncio
 async def test_due_report_is_rechecked_without_duplicate_snapshot(
     client: AsyncClient,
     db_session,

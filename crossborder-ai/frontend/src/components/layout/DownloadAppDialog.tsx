@@ -1,5 +1,5 @@
 import * as Dialog from '@radix-ui/react-dialog'
-import { CheckCircle2, Download, Smartphone, X } from 'lucide-react'
+import { CheckCircle2, Download, ExternalLink, Smartphone, X } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 
 import { BrandMark } from '@/components/brand/BrandMark'
@@ -7,6 +7,8 @@ import { Button } from '@/components/ui/button'
 import {
   MOBILE_APP_BUILD_LABEL,
   MOBILE_APP_DOWNLOAD_URL,
+  MOBILE_APP_WEB_LABEL,
+  MOBILE_APP_WEB_URL,
 } from '@/lib/mobileDownload'
 
 const APP_POINTS = [
@@ -32,7 +34,7 @@ export function DownloadAppDialog({
   triggerClassName,
   triggerVariant = 'outline',
 }: DownloadAppDialogProps) {
-  const resolvedLabel = triggerLabel ?? '下载 App'
+  const resolvedLabel = triggerLabel ?? '手机版'
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -77,7 +79,7 @@ export function DownloadAppDialog({
                 variant="ghost"
                 size="icon"
                 className="-mr-1 shrink-0"
-                aria-label="关闭下载 App"
+                aria-label="关闭手机版"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </Button>
@@ -87,24 +89,24 @@ export function DownloadAppDialog({
           <div className="grid gap-6 p-5 sm:grid-cols-[212px_minmax(0,1fr)] sm:p-6">
             <div className="mx-auto w-fit border border-[var(--factory-line)] bg-white p-3 shadow-sm">
               <QRCodeSVG
-                value={MOBILE_APP_DOWNLOAD_URL}
+                value={MOBILE_APP_WEB_URL}
                 size={184}
                 level="M"
                 marginSize={1}
                 bgColor="#FFFFFF"
                 fgColor="#0B0E12"
-                title="扫描下载 VeyaShip Android App"
+                title="扫描打开 VeyaShip 手机版"
               />
             </div>
 
             <div className="min-w-0">
               <p className="inline-flex items-center gap-1.5 border border-[var(--factory-line)] bg-secondary px-2 py-1 text-[11px] font-medium leading-4 text-muted-foreground">
                 <span className="status-dot" />
-                {MOBILE_APP_BUILD_LABEL}
+                {MOBILE_APP_WEB_LABEL}
               </p>
-              <h3 className="mt-3 text-lg font-semibold leading-7">扫码安装 Android 版</h3>
+              <h3 className="mt-3 text-lg font-semibold leading-7">扫码在手机上使用 Veya</h3>
               <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
-                用 Android 手机扫码；当前设备已经打开 Web 时，也可以直接下载安装包。
+                用手机相机扫码即可打开，不需要安装；当前设备也可以直接进入手机版。
               </p>
 
               <ul className="mt-4 space-y-2.5">
@@ -121,18 +123,28 @@ export function DownloadAppDialog({
 
               <Button asChild className="mt-5 h-10 w-full gap-2">
                 <a
-                  href={MOBILE_APP_DOWNLOAD_URL}
+                  href={MOBILE_APP_WEB_URL}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <Download className="h-4 w-4" aria-hidden="true" />
-                  直接下载 APK
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  在手机上打开 Veya
                 </a>
               </Button>
 
-              <p className="mt-3 text-[11px] leading-5 text-muted-foreground">
-                Android 首次安装内测包时，需要在系统中允许当前浏览器安装应用。
-                iOS 版本仍在准备中。
+              <p className="mt-3 flex items-start gap-2 text-[11px] leading-5 text-muted-foreground">
+                <Download className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  需要 Android 本地安装？可继续
+                  <a
+                    href={MOBILE_APP_DOWNLOAD_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="ml-1 font-medium text-foreground underline underline-offset-4"
+                  >
+                    下载 {MOBILE_APP_BUILD_LABEL}
+                  </a>
+                </span>
               </p>
             </div>
           </div>

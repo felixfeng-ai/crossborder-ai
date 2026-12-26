@@ -324,6 +324,18 @@ export type VoiceTranscriptionResponse = {
   model: string;
 };
 
+export type VoiceStreamTicketResponse = {
+  ticket: string;
+  ws_path: string;
+  subprotocol: string;
+  expires_at: string;
+  sample_rate: number;
+  channels: number;
+  encoding: string;
+  chunk_ms: number;
+  max_duration_ms: number;
+};
+
 export type SourcingSourceItem = {
   item_id: string;
   title: string;

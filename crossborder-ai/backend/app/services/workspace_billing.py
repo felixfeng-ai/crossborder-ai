@@ -238,6 +238,7 @@ async def consume_agent_task_reservation(
             feature=task.task_type,
             reference_type="agent_task",
             reference_id=str(task.id),
+            quote_id=task.execution_quote_id,
             description="AI Agent 任务执行",
         )
 
@@ -261,6 +262,7 @@ async def consume_agent_task_reservation(
         feature=task.task_type,
         reference_type="agent_task",
         reference_id=str(task.id),
+        quote_id=task.execution_quote_id,
         description="AI Agent 任务执行",
     )
 
@@ -274,6 +276,7 @@ async def deduct_workspace_credits(
     feature: str,
     reference_type: str | None = None,
     reference_id: str | None = None,
+    quote_id: UUID | None = None,
     description: str = "",
 ) -> int:
     if workspace.type == "personal":
@@ -290,6 +293,7 @@ async def deduct_workspace_credits(
             feature=feature,
             reference_type=reference_type,
             reference_id=reference_id,
+            quote_id=quote_id,
             description=description,
         )
 
@@ -328,6 +332,7 @@ async def deduct_workspace_credits(
             wallet_type=wallet_type,
             reference_type=reference_type,
             reference_id=reference_id,
+            quote_id=quote_id,
             description=description or f"扣减 {amount} 积分",
         )
     )

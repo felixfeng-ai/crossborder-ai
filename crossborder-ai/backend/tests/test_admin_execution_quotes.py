@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.models.credit_transaction import CreditTransaction
 from app.models.execution_quote import ExecutionQuote
@@ -172,6 +172,23 @@ async def test_admin_execution_quote_audit_detects_and_redacts_anomalies(
         description="测试失败未退款",
     )
 
+    credits_before_unlinked = int(user.credits)
+    await user.deduct_credits(
+        db_session,
+        3,
+        feature="ai_image",
+        reference_type="image_task",
+        reference_id=str(uuid.uuid4()),
+        description="历史无报价扣款测试",
+    )
+    unlinked_transaction = (
+        await db_session.execute(
+            select(CreditTransaction).where(
+                CreditTransaction.description == "历史无报价扣款测试"
+            )
+        )
+    ).scalar_one()
+
     expired_quote = await issue_execution_quote(
         db_session,
         user=user,
@@ -203,6 +220,14 @@ async def test_admin_execution_quote_audit_detects_and_redacts_anomalies(
     payload = listing.json()
     assert payload["summary"]["total"] >= 3
     assert payload["summary"]["anomaly_quote_count"] >= 2
+    assert payload["unlinked_summary"]["count"] >= 1
+    assert payload["unlinked_summary"]["deducted_credits"] >= 3
+    unlinked_item = next(
+        item
+        for item in payload["unlinked_deductions"]
+        if item["id"] == str(unlinked_transaction.id)
+    )
+    assert unlinked_item["refunded"] is False
 
     by_id = {item["id"]: item for item in payload["items"]}
     assert by_id[str(image_quote.id)]["anomalies"] == []
@@ -246,3 +271,37 @@ async def test_admin_execution_quote_audit_detects_and_redacts_anomalies(
     stored_quote = await db_session.get(ExecutionQuote, video_quote.id)
     assert stored_quote is not None
     assert stored_quote.status == "consumed"
+
+    refunded = await client.post(
+        (
+            "/api/v1/admin/execution-quotes/unlinked-transactions/"
+            f"{unlinked_transaction.id}/refund"
+        ),
+        json={"note": "历史无报价扣款补偿测试"},
+        headers=admin_headers,
+    )
+    assert refunded.status_code == 200, refunded.text
+    refund_payload = refunded.json()
+    assert refund_payload["refunded"] is True
+    assert refund_payload["already_refunded"] is False
+    assert refund_payload["amount"] == 3
+    await db_session.refresh(user)
+    assert int(user.credits) == credits_before_unlinked
+
+    repeated = await client.post(
+        (
+            "/api/v1/admin/execution-quotes/unlinked-transactions/"
+            f"{unlinked_transaction.id}/refund"
+        ),
+        json={"note": "重复请求"},
+        headers=admin_headers,
+    )
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json()["already_refunded"] is True
+    refund_count = await db_session.scalar(
+        select(func.count(CreditTransaction.id)).where(
+            CreditTransaction.feature == "quote_unlinked_refund",
+            CreditTransaction.reference_id == str(unlinked_transaction.id),
+        )
+    )
+    assert refund_count == 1

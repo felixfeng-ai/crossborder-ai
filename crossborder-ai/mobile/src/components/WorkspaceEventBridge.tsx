@@ -3,6 +3,7 @@ import { useEffect } from "react";
 
 import { PREVIEW_MODE } from "@/api/client";
 import { subscribeWorkspaceEvents } from "@/api/events";
+import { reportClientEvent } from "@/features/observability/client-events";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 
@@ -16,6 +17,8 @@ export function WorkspaceEventBridge() {
     return subscribeWorkspaceEvents({
       token,
       workspaceId,
+      onReconnect: () =>
+        reportClientEvent("network_failure", "sse_reconnect", 1, "/stream"),
       onEvent: (event) => {
         void queryClient.invalidateQueries({
           queryKey: ["mobile", "timeline", workspaceId],

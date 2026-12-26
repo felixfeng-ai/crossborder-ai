@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "apiBaseUrl": "http://127.0.0.1:8000",
+  "appId": "com.veyaship.agent",
+  "accounts": {
+    "standard": {
+      "id": "0a000000-0000-4000-8000-000000000001",
+      "email": "mobile.e2e.standard@example.com",
+      "username": "随身卖家",
+      "password": "VeyaE2E!2026",
+      "plan": "standard",
+      "credits": 6
+    },
+    "lowBalance": {
+      "id": "0a000000-0000-4000-8000-000000000002",
+      "email": "mobile.e2e.low@example.com",
+      "username": "零积分卖家",
+      "password": "VeyaE2E!2026",
+      "plan": "standard",
+      "credits": 0
+    },
+    "viewer": {
+      "id": "0a000000-0000-4000-8000-000000000003",
+      "email": "mobile.e2e.viewer@example.com",
+      "username": "只读成员",
+      "password": "VeyaE2E!2026",
+      "plan": "free",
+      "credits": 0
+    },
+    "resettable": {
+      "id": "0a000000-0000-4000-8000-000000000004",
+      "email": "mobile.e2e.reset@example.com",
+      "username": "改密测试",
+      "password": "OldPassword!2026",
+      "newPassword": "NewPassword!2026",
+      "plan": "standard",
+      "credits": 2
+    }
+  },
+  "workspace": {
+    "id": "0b000000-0000-4000-8000-000000000001",
+    "name": "随身出海 E2E 工作区",
+    "timezone": "Asia/Shanghai",
+    "deviceTravelTimezone": "America/New_York",
+    "store": {
+      "id": "0c000000-0000-4000-8000-000000000001",
+      "channelType": "shopify",
+      "name": "e2e-harbor.myshopify.com",
+      "status": "active"
+    }
+  },
+  "workItems": {
+    "primary": {
+      "id": "0d000000-0000-4000-8000-000000000001",
+      "title": "确认今日加急订单",
+      "summary": "E2E 加急订单等待确认",
+      "status": "waiting_user",
+      "priority": "urgent",
+      "requiresAction": "confirm"
+    },
+    "completed": {
+      "id": "0d000000-0000-4000-8000-000000000002",
+      "title": "同步店铺库存",
+      "summary": "E2E 库存同步已完成",
+      "status": "succeeded",
+      "priority": "normal",
+      "requiresAction": "none"
+    }
+  },
+  "agent": {
+    "expectedCredits": 1,
+    "sufficientInput": "帮我整理今天最需要确认的订单",
+    "blockedInput": "这条指令在零积分时不能创建任务",
+    "followUpInput": "优先处理加急订单，并告诉我下一步",
+    "cancelMarker": "E2E 可取消任务",
+    "retryMarker": "E2E 失败后重试任务"
+  },
+  "notifications": {
+    "today": {
+      "type": "morning_brief",
+      "title": "今日计划已生成",
+      "body": "有 1 件需要你决定",
+      "deepLink": "/app/today?workspaceId=0b000000-0000-4000-8000-000000000001"
+    },
+    "task": {
+      "type": "needs_action",
+      "title": "有一项订单等待确认",
+      "body": "点击进入任务详情",
+      "deepLink": "/app/tasks/0d000000-0000-4000-8000-000000000001?workspaceId=0b000000-0000-4000-8000-000000000001"
+    },
+    "release": {
+      "type": "product_release",
+      "title": "VeyaShip v1.4.23 已发布",
+      "body": "查看本次正式版本更新",
+      "version": "v1.4.23",
+      "deepLink": "/app/releases/v1.4.23"
+    }
+  },
+  "offline": {
+    "expectedDisplayName": "随身卖家",
+    "cacheNoticeFragment": "当前离线"
+  },
+  "release": {
+    "version": "v1.4.23",
+    "pageTitle": "版本更新"
+  },
+  "passwordReset": {
+    "requestMessageFragment": "如果账号存在",
+    "newPassword": "ResetPassword!2026"
+  },
+  "deletion": {
+    "confirmation": "注销账号"
+  }
+}

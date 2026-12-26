@@ -7,10 +7,11 @@ import {
   Save,
   TimerReset,
 } from "lucide-react-native";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Modal,
   Pressable,
   ScrollView,
@@ -44,6 +45,13 @@ import {
   getTimeZoneGroups,
 } from "@/features/time/timezones";
 import { resolveQueryState } from "@/features/query-state/query-state";
+import {
+  getPushPermissionStatus,
+  openPushSystemSettings,
+  requestAndRegisterPush,
+  syncPushRegistrationIfGranted,
+  type PushPermissionStatus,
+} from "@/features/notifications/push";
 import { useAuthStore } from "@/stores/auth";
 import { useWorkspaceStore } from "@/stores/workspace";
 
@@ -118,6 +126,9 @@ export default function NotificationSettingsScreen() {
   }>({ workspaceId: null, changes: {} });
   const [error, setError] = useState("");
   const [timeZonePickerOpen, setTimeZonePickerOpen] = useState(false);
+  const [pushStatus, setPushStatus] =
+    useState<PushPermissionStatus>("undetermined");
+  const [pushBusy, setPushBusy] = useState(false);
   const editable = canEditNotificationPreferences(workspace?.role);
   const queryState = resolveQueryState({
     isLoading: preferences.isLoading,
@@ -130,6 +141,30 @@ export default function NotificationSettingsScreen() {
   const draft = preferences.data
     ? { ...preferences.data, ...changes }
     : null;
+
+  useEffect(() => {
+    let mounted = true;
+    const refresh = async () => {
+      const status = await getPushPermissionStatus();
+      if (mounted) setPushStatus(status);
+      if (status === "granted" && token && !PREVIEW_MODE) {
+        await syncPushRegistrationIfGranted(token).catch(
+          () => undefined,
+        );
+      }
+    };
+    void refresh();
+    const subscription = AppState.addEventListener(
+      "change",
+      (nextState) => {
+        if (nextState === "active") void refresh();
+      },
+    );
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, [token]);
 
   const updateDraft = (changesToApply: Partial<NotificationPreferences>) => {
     setDraftState({
@@ -163,6 +198,25 @@ export default function NotificationSettingsScreen() {
     } catch {
       setDraftState({ workspaceId, changes: {} });
       Alert.alert("没有保存", "通知偏好已恢复，请稍后重试。");
+    }
+  };
+
+  const enablePush = async () => {
+    if (!token || PREVIEW_MODE || pushBusy) return;
+    setPushBusy(true);
+    try {
+      const status = await requestAndRegisterPush(token);
+      setPushStatus(status);
+      if (status === "denied") {
+        Alert.alert(
+          "系统通知未开启",
+          "你可以在系统设置中重新开启，VeyaShip 不会再次自动弹出权限。",
+        );
+      }
+    } catch {
+      Alert.alert("暂时无法开启通知", "请稍后再试。");
+    } finally {
+      setPushBusy(false);
     }
   };
 
@@ -219,6 +273,61 @@ export default function NotificationSettingsScreen() {
             </Text>
           </View>
         )}
+
+        <View style={styles.card}>
+          <View style={styles.cardTitleRow}>
+            <BellRing color={colors.mutedStrong} size={17} strokeWidth={1.7} />
+            <Text style={styles.cardTitle}>系统通知</Text>
+          </View>
+          <View style={styles.pushBody}>
+            <Text style={styles.pushTitle}>
+              {pushStatus === "granted"
+                ? "通知已开启"
+                : pushStatus === "denied"
+                  ? "系统通知已关闭"
+                  : pushStatus === "unavailable"
+                    ? "当前构建不接收系统推送"
+                    : "等待你主动开启"}
+            </Text>
+            <Text style={styles.pushDetail}>
+              等待确认、任务完成、异常和授权失效时提醒你。登录后不会自动弹出系统权限。
+            </Text>
+            {pushStatus === "undetermined" && token && !PREVIEW_MODE && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="开启系统通知"
+                disabled={pushBusy}
+                onPress={() => void enablePush()}
+                style={({ pressed }) => [
+                  styles.pushButton,
+                  pressed && styles.pressed,
+                ]}
+              >
+                {pushBusy ? (
+                  <ActivityIndicator color={colors.white} size="small" />
+                ) : (
+                  <Text style={styles.pushButtonText}>开启系统通知</Text>
+                )}
+              </Pressable>
+            )}
+            {pushStatus === "denied" && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="前往系统设置"
+                onPress={() => void openPushSystemSettings()}
+                style={({ pressed }) => [
+                  styles.pushButton,
+                  styles.pushButtonSecondary,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.pushButtonSecondaryText}>
+                  前往系统设置
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
 
         <View style={styles.card}>
           <View style={styles.cardTitleRow}>
@@ -294,7 +403,7 @@ export default function NotificationSettingsScreen() {
         <View style={styles.card}>
           <View style={styles.cardTitleRow}>
             <TimerReset color={colors.mutedStrong} size={17} strokeWidth={1.7} />
-            <Text style={styles.cardTitle}>时区</Text>
+            <Text style={styles.cardTitle}>工作区业务时区</Text>
           </View>
           <View style={styles.timezoneBody}>
             <Pressable
@@ -328,7 +437,7 @@ export default function NotificationSettingsScreen() {
               )}
             </Pressable>
             <Text style={styles.rowDetail}>
-              用于计算晨间计划、日结和免打扰时段。
+              整个工作区共用这一时区计算“今天”、计划和提醒。设备当地时间不会改变业务日期。
             </Text>
             {!!error && <Text style={styles.errorText}>{error}</Text>}
           </View>
@@ -336,7 +445,12 @@ export default function NotificationSettingsScreen() {
       </ScrollView>
 
       {editable && (
-        <View style={styles.footer}>
+        <View
+          style={[
+            styles.footer,
+            { paddingBottom: Math.max(insets.bottom, 16) },
+          ]}
+        >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="保存通知偏好"
@@ -382,7 +496,7 @@ export default function NotificationSettingsScreen() {
               <View style={styles.timezoneSheetCopy}>
                 <Text style={styles.timezoneSheetTitle}>选择时区</Text>
                 <Text style={styles.timezoneSheetDetail}>
-                  用于晨间计划、日结和免打扰时间。
+                  所有成员和定时任务统一使用这个业务时区。
                 </Text>
               </View>
               <Pressable
@@ -504,7 +618,7 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 20,
     paddingTop: 6,
-    paddingBottom: 100,
+    paddingBottom: 132,
   },
   readOnly: {
     marginBottom: 12,
@@ -517,6 +631,45 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: typeScale.meta,
     lineHeight: 20,
+  },
+  pushBody: {
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+    gap: 8,
+  },
+  pushTitle: {
+    color: colors.ink,
+    fontFamily: fonts.medium,
+    fontSize: typeScale.body,
+    lineHeight: 21,
+  },
+  pushDetail: {
+    color: colors.muted,
+    fontFamily: fonts.medium,
+    fontSize: typeScale.caption,
+    lineHeight: 18,
+  },
+  pushButton: {
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.small,
+    backgroundColor: colors.ink,
+  },
+  pushButtonSecondary: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.cardBorder,
+    backgroundColor: colors.surface,
+  },
+  pushButtonText: {
+    color: colors.white,
+    fontFamily: fonts.semibold,
+    fontSize: typeScale.meta,
+  },
+  pushButtonSecondaryText: {
+    color: colors.ink,
+    fontFamily: fonts.semibold,
+    fontSize: typeScale.meta,
   },
   card: {
     marginTop: 14,
@@ -661,9 +814,12 @@ const styles = StyleSheet.create({
   },
   footer: {
     position: "absolute",
-    right: 18,
-    bottom: 18,
-    left: 18,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    backgroundColor: colors.background,
   },
   primary: {
     minHeight: 52,

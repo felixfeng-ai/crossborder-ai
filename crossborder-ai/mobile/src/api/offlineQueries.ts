@@ -1,4 +1,5 @@
 import { readOfflineCache, writeOfflineCache } from "../storage/offlineCache";
+import { useOfflineStatusStore } from "../storage/offlineStatus";
 
 export interface OfflineQueryResult<T> {
   value: T;
@@ -22,18 +23,23 @@ function canFallbackToCache(error: unknown) {
 export async function fetchWithOfflineCache<T>(
   cacheKey: string,
   fetcher: () => Promise<T>,
+  maxAgeMs: number = 24 * 60 * 60 * 1000,
 ): Promise<OfflineQueryResult<T>> {
   try {
     const value = await fetcher();
     const cachedAt = new Date().toISOString();
     await writeOfflineCache(cacheKey, value);
+    useOfflineStatusStore.getState().clearFallback(cacheKey);
     return { value, cached: false, cachedAt };
   } catch (error) {
     if (!canFallbackToCache(error)) {
       throw error;
     }
-    const cached = await readOfflineCache<T>(cacheKey);
+    const cached = await readOfflineCache<T>(cacheKey, maxAgeMs);
     if (cached) {
+      useOfflineStatusStore
+        .getState()
+        .markFallback(cacheKey, cached.cachedAt);
       return {
         value: cached.value,
         cached: true,
@@ -42,4 +48,18 @@ export async function fetchWithOfflineCache<T>(
     }
     throw error;
   }
+}
+
+/** 只返回业务值的缓存查询，适合沿用现有页面数据结构的核心读取。 */
+export async function fetchWithOfflineCacheValue<T>(
+  cacheKey: string,
+  fetcher: () => Promise<T>,
+  maxAgeMs?: number,
+): Promise<T> {
+  const result = await fetchWithOfflineCache(
+    cacheKey,
+    fetcher,
+    maxAgeMs,
+  );
+  return result.value;
 }

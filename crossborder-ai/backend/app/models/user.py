@@ -125,6 +125,7 @@ class User(Base):
                 get_personal_workspace,
                 sync_legacy_wallet_mirror,
                 workspace_wallet_balance,
+                workspace_wallet_available,
             )
 
             # 个人工作区钱包是唯一权威源，旧字段只做兼容镜像。
@@ -153,7 +154,8 @@ class User(Base):
                 workspace=personal_workspace,
                 lock=True,
             )
-            available = workspace_wallet_balance(wallet)
+            # 已被其他运行中任务预留的积分不能再次消费，避免并发击穿余额。
+            available = workspace_wallet_available(wallet)
             if available < amount:
                 raise InsufficientCreditsError(
                     f"积分不足，需要 {amount}，当前 {available}"

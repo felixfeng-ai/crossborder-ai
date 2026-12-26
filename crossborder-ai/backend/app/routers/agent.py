@@ -18,13 +18,20 @@ from app.core.database import get_db
 from app.core.rate_limit import RateLimit
 from app.core.access_control import check_feature_access
 from app.dependencies import WorkspaceContext, get_current_user, get_web_workspace
-from app.models.user import User
+from app.models.user import InsufficientCreditsError, User
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.agent_task import AgentTask
 from app.models.marketing_campaign import MarketingCampaign
 from app.services.workspace_scope import workspace_access_filter
 from app.services.work_items import create_work_item
-from app.services.agent_quote import AGENT_RUN_COST, build_agent_quote
+from app.services.agent_quote import (
+    AGENT_RUN_COST,
+    build_workspace_agent_quote,
+)
+from app.services.workspace_billing import (
+    release_workspace_credits,
+    reserve_workspace_credits,
+)
 from pydantic import BaseModel, Field, field_validator
 
 router = APIRouter(prefix="/agent", tags=["AI 智能助手"])
@@ -332,7 +339,11 @@ async def quote_agent_run(
         ).scalar_one_or_none()
         if campaign is None:
             raise HTTPException(status_code=404, detail="营销活动不存在")
-    return build_agent_quote(current_user)
+    return await build_workspace_agent_quote(
+        db,
+        current_user,
+        context.workspace,
+    )
 
 
 @router.post("/run", status_code=status.HTTP_202_ACCEPTED)
@@ -353,7 +364,11 @@ async def run_agent(
     from uuid import UUID
 
     cost = AGENT_RUN_COST
-    quote = build_agent_quote(current_user)
+    quote = await build_workspace_agent_quote(
+        db,
+        current_user,
+        context.workspace,
+    )
     if not quote["entitled"]:
         raise HTTPException(status_code=403, detail=quote["blocking_reason"])
 
@@ -449,6 +464,17 @@ async def run_agent(
         cost=cost,
     )
     db.add(task)
+    await db.flush()
+    try:
+        task.reserved_credits = await reserve_workspace_credits(
+            db,
+            workspace=context.workspace,
+            actor_user_id=current_user.id,
+            amount=cost,
+        )
+    except InsufficientCreditsError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=402, detail=str(exc)) from exc
     await db.commit()
 
     return _task_response(task)
@@ -610,6 +636,13 @@ async def cancel_agent_task(
         task.status = "cancelled"
         task.error = "用户已取消任务"
         task.finished_at = datetime.now(timezone.utc)
+        if task.workspace_id is not None:
+            await release_workspace_credits(
+                db,
+                workspace_id=task.workspace_id,
+                amount=int(task.reserved_credits or 0),
+            )
+            task.reserved_credits = 0
         await db.commit()
         return _task_response(task)
     if task.status == "running":
@@ -653,7 +686,14 @@ async def retry_agent_task(
             status_code=409,
             detail="只有失败、取消或部分完成的任务可以重试",
         )
-    if current_user.credits < previous.cost:
+    quote = await build_workspace_agent_quote(
+        db,
+        current_user,
+        context.workspace,
+    )
+    if not quote["entitled"]:
+        raise HTTPException(status_code=403, detail=quote["blocking_reason"])
+    if not quote["sufficient_credits"]:
         raise HTTPException(status_code=402, detail="积分不足")
     task = AgentTask(
         user_id=current_user.id,
@@ -666,6 +706,16 @@ async def retry_agent_task(
     )
     db.add(task)
     await db.flush()
+    try:
+        task.reserved_credits = await reserve_workspace_credits(
+            db,
+            workspace=context.workspace,
+            actor_user_id=current_user.id,
+            amount=previous.cost,
+        )
+    except InsufficientCreditsError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=402, detail=str(exc)) from exc
     try:
         previous_input = json.loads(previous.input or "{}")
     except (TypeError, json.JSONDecodeError):

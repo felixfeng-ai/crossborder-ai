@@ -488,6 +488,20 @@ export default function SignInScreen() {
             ) : null}
 
             {mode === "login" && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="忘记密码？"
+                onPress={() => router.push("/forgot-password" as Href)}
+                style={({ pressed }) => [
+                  styles.forgotPassword,
+                  pressed && styles.allLegalButtonPressed,
+                ]}
+              >
+                <Text style={styles.forgotPasswordText}>忘记密码？</Text>
+              </Pressable>
+            )}
+
+            {mode === "login" && (
               <View
                 accessibilityLabel={loginConsentCopy}
                 style={styles.legalRow}
@@ -755,6 +769,17 @@ const styles = StyleSheet.create({
     fontSize: SIGN_IN_TYPE.legal,
     lineHeight: 18,
     textAlign: "center",
+  },
+  forgotPassword: {
+    minHeight: 44,
+    alignItems: "flex-end",
+    justifyContent: "center",
+  },
+  forgotPasswordText: {
+    color: SIGN_IN_COLORS.secondary,
+    fontFamily: fonts.medium,
+    fontSize: SIGN_IN_TYPE.legal,
+    lineHeight: 18,
   },
   allLegalButton: {
     minHeight: 44,

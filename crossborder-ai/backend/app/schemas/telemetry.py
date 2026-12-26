@@ -12,13 +12,26 @@ WEB_VITAL_RATINGS = {"good", "needs-improvement", "poor"}
 class TelemetryEventIn(BaseModel):
     """单条匿名遥测事件。"""
 
-    event_type: Literal["page_view", "web_vital"]
+    event_type: Literal[
+        "page_view",
+        "web_vital",
+        "client_error",
+        "network_failure",
+        "app_lifecycle",
+    ]
     visitor_id: str = Field(..., min_length=8, max_length=64)
     session_id: str = Field(..., min_length=8, max_length=64)
     path: str = Field(..., min_length=1, max_length=500)
     referrer_host: str = Field("", max_length=255)
     country_hint: str | None = Field(None, max_length=8)
-    device_type: Literal["desktop", "tablet", "mobile", "unknown"] = "unknown"
+    device_type: Literal[
+        "desktop",
+        "tablet",
+        "mobile",
+        "ios",
+        "android",
+        "unknown",
+    ] = "unknown"
     viewport_width: int | None = Field(None, ge=200, le=10000)
     connection_type: str | None = Field(None, max_length=20)
     metric_name: str | None = Field(None, max_length=16)

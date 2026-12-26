@@ -69,10 +69,13 @@ from app.schemas.mobile import (
     AgentPolicyUpsertRequest,
     AgentTurnRequest,
     AgentTurnResponse,
+    AgentQuoteResponse,
+    AgentTurnControlResponse,
     AgentStepSummary,
     AgentTurnDetailResponse,
     AvailableAction,
     BootstrapResponse,
+    MobileAppConfigResponse,
     CommerceStoreSummary,
     CustomerContext,
     CustomerAttachmentSummary,
@@ -130,9 +133,15 @@ from app.services.agent_turns import (
     AgentTurnAssetError,
     AgentTurnConflict,
     AgentTurnContextError,
+    AgentTurnInsufficientCredits,
+    AgentTurnPlanRequired,
+    AgentTurnStateError,
+    cancel_agent_turn,
     create_agent_turn,
     get_agent_turn_detail,
+    retry_agent_turn,
 )
+from app.services.agent_quote import build_workspace_agent_quote
 from app.services.mobile_events import stream_workspace_events
 from app.services.mobile_outbound import (
     MobileOutboundNotFound,
@@ -184,10 +193,26 @@ from app.services.work_items import (
 )
 from app.services.workspaces import list_user_workspaces
 from app.services.business_time import business_date_in_timezone
+from app.services.workspace_time import (
+    get_workspace_timezone,
+    set_workspace_timezone,
+)
 
 
 router = APIRouter(prefix="/api/mobile/v1", tags=["Mobile App"])
 logger = logging.getLogger("veyaship")
+
+
+@router.get("/app-config", response_model=MobileAppConfigResponse)
+async def get_mobile_app_config():
+    """无需登录即可读取最低版本与下载地址。"""
+
+    return MobileAppConfigResponse(
+        minimum_version=settings.MOBILE_MIN_VERSION,
+        recommended_version=settings.MOBILE_RECOMMENDED_VERSION,
+        force_update_below=settings.MOBILE_FORCE_UPDATE_BELOW,
+        download_url=settings.MOBILE_DOWNLOAD_URL,
+    )
 
 ACTION_LABELS = {
     "confirm": "确认处理",
@@ -629,6 +654,7 @@ async def _daily_plan_response(
         brief = {}
     return DailyPlanResponse(
         business_date=day.business_date.isoformat(),
+        timezone=day.timezone,
         status=day.status,
         overview=brief.get("overview") or "今天的计划已准备",
         decision_count=counts["decision"],
@@ -942,6 +968,10 @@ async def read_notification_preferences(
         user_id=context.membership.user_id,
         workspace_id=context.workspace.id,
     )
+    workspace_timezone = await get_workspace_timezone(
+        db,
+        context.workspace,
+    )
     return NotificationPreferenceResponse(
         morning_brief=preference.morning_brief,
         day_closeout=preference.day_closeout,
@@ -950,7 +980,7 @@ async def read_notification_preferences(
         authorization_expired=preference.authorization_expired,
         quiet_start_hour=preference.quiet_start_hour,
         quiet_end_hour=preference.quiet_end_hour,
-        timezone=preference.timezone,
+        timezone=workspace_timezone,
     )
 
 
@@ -965,11 +995,28 @@ async def save_notification_preferences(
     ),
     db: AsyncSession = Depends(get_db),
 ):
+    values = payload.model_dump(exclude_none=True)
+    incoming_timezone = values.get("timezone")
+    try:
+        if incoming_timezone is not None:
+            workspace_timezone = await set_workspace_timezone(
+                db,
+                context.workspace,
+                str(incoming_timezone),
+            )
+        else:
+            workspace_timezone = await get_workspace_timezone(
+                db,
+                context.workspace,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    values["timezone"] = workspace_timezone
     preference = await update_notification_preference(
         db,
         user_id=context.membership.user_id,
         workspace_id=context.workspace.id,
-        values=payload.model_dump(exclude_none=True),
+        values=values,
     )
     return NotificationPreferenceResponse(
         morning_brief=preference.morning_brief,
@@ -979,7 +1026,7 @@ async def save_notification_preferences(
         authorization_expired=preference.authorization_expired,
         quiet_start_hour=preference.quiet_start_hour,
         quiet_end_hour=preference.quiet_end_hour,
-        timezone=preference.timezone,
+        timezone=workspace_timezone,
     )
 
 
@@ -2164,17 +2211,25 @@ async def get_timeline(
     _context: WorkspaceContext = Depends(get_current_workspace),
     db: AsyncSession = Depends(get_db),
 ):
-    selected_date = business_date or business_date_in_timezone(timezone_name)
+    # 查询参数 timezone 仅为旧客户端兼容保留，业务日期只认工作区时区。
+    workspace_timezone = await get_workspace_timezone(
+        db,
+        _context.workspace,
+    )
+    selected_date = business_date or business_date_in_timezone(
+        workspace_timezone
+    )
     items = await list_work_items_for_date(
         db,
         workspace_id=_context.workspace.id,
         business_date=selected_date,
-        timezone_name=timezone_name,
+        timezone_name=workspace_timezone,
         channel_type=channel_type,
         channel_id=channel_id,
     )
     return TimelineResponse(
         business_date=selected_date.isoformat(),
+        timezone=workspace_timezone,
         items=[
             TimelineItem(
                 id=item.id,
@@ -2306,7 +2361,13 @@ async def get_workspace_daily_plan(
     context: WorkspaceContext = Depends(get_current_workspace),
     db: AsyncSession = Depends(get_db),
 ):
-    selected_date = business_date or _date_in_timezone(timezone_name)
+    workspace_timezone = await get_workspace_timezone(
+        db,
+        context.workspace,
+    )
+    selected_date = business_date or business_date_in_timezone(
+        workspace_timezone
+    )
     day = await get_agent_day(
         db,
         workspace_id=context.workspace.id,
@@ -2317,7 +2378,7 @@ async def get_workspace_daily_plan(
             db,
             workspace_id=context.workspace.id,
             business_date=selected_date,
-            timezone_name=timezone_name,
+            timezone_name=workspace_timezone,
         )
     items = await get_daily_plan(
         db,
@@ -2356,7 +2417,13 @@ async def close_workspace_daily_plan(
     ),
     db: AsyncSession = Depends(get_db),
 ):
-    selected_date = business_date or _date_in_timezone(timezone_name)
+    workspace_timezone = await get_workspace_timezone(
+        db,
+        context.workspace,
+    )
+    selected_date = business_date or business_date_in_timezone(
+        workspace_timezone
+    )
     day = await get_agent_day(
         db,
         workspace_id=context.workspace.id,
@@ -2367,7 +2434,7 @@ async def close_workspace_daily_plan(
             db,
             workspace_id=context.workspace.id,
             business_date=selected_date,
-            timezone_name=timezone_name,
+            timezone_name=workspace_timezone,
         )
     day = await close_daily_plan(
         db,
@@ -2743,6 +2810,28 @@ async def submit_command(
 
 
 @router.post(
+    "/workspaces/{workspace_id}/agent-quote",
+    response_model=AgentQuoteResponse,
+)
+async def quote_mobile_agent_turn(
+    context: WorkspaceContext = Depends(get_current_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """在 App 创建任务前返回工作区余额、预留和套餐资格。"""
+
+    current_user = await db.get(User, context.membership.user_id)
+    if current_user is None:
+        raise HTTPException(status_code=404, detail="账号不存在")
+    return AgentQuoteResponse(
+        **await build_workspace_agent_quote(
+            db,
+            current_user,
+            context.workspace,
+        )
+    )
+
+
+@router.post(
     "/workspaces/{workspace_id}/agent-turns",
     response_model=AgentTurnResponse,
     status_code=status.HTTP_202_ACCEPTED,
@@ -2777,6 +2866,10 @@ async def create_turn(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except AgentTurnContextError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentTurnPlanRequired as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except AgentTurnInsufficientCredits as exc:
+        raise HTTPException(status_code=402, detail=str(exc)) from exc
 
     try:
         task_input = json.loads(task.input or "{}")
@@ -2963,6 +3056,95 @@ async def get_turn_detail(
         task_status=task.status if task else None,
         result_summary=result_summary,
         error=task.error if task else None,
+        task_id=task.id if task else None,
+        can_cancel=bool(
+            task is not None
+            and task.status in {"pending", "running"}
+        ),
+        can_retry=bool(
+            task is not None
+            and task.status in {"failed", "cancelled", "partial"}
+        ),
         steps=steps,
         created_work_item_ids=created_work_item_ids,
+    )
+
+
+@router.post(
+    "/workspaces/{workspace_id}/agent-turns/{turn_id}/cancel",
+    response_model=AgentTurnControlResponse,
+)
+async def cancel_turn(
+    turn_id: UUID,
+    context: WorkspaceContext = Depends(
+        require_workspace_role("owner", "admin", "operator")
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """停止当前用户的待执行任务或请求运行中任务协作式取消。"""
+
+    try:
+        turn, task = await cancel_agent_turn(
+            db,
+            workspace_id=context.workspace.id,
+            actor_user_id=context.membership.user_id,
+            turn_id=turn_id,
+        )
+    except AgentTurnContextError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentTurnStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return AgentTurnControlResponse(
+        agent_turn_id=turn.id,
+        task_id=task.id if task is not None else None,
+        status=turn.status,
+        task_status=task.status if task is not None else None,
+    )
+
+
+@router.post(
+    "/workspaces/{workspace_id}/agent-turns/{turn_id}/retry",
+    response_model=AgentTurnResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def retry_turn(
+    turn_id: UUID,
+    idempotency_key: str = Header(alias="Idempotency-Key", min_length=8),
+    context: WorkspaceContext = Depends(
+        require_workspace_role("owner", "admin", "operator")
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """失败或取消后创建一条新任务，不覆盖原输入与历史记录。"""
+
+    try:
+        turn, task, work_item = await retry_agent_turn(
+            db,
+            workspace_id=context.workspace.id,
+            actor_user_id=context.membership.user_id,
+            turn_id=turn_id,
+            idempotency_key=idempotency_key,
+        )
+    except AgentTurnContextError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except AgentTurnStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except AgentTurnPlanRequired as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except AgentTurnInsufficientCredits as exc:
+        raise HTTPException(status_code=402, detail=str(exc)) from exc
+    try:
+        task_input = json.loads(task.input or "{}")
+        conversation_id = UUID(str(task_input["conversation_id"]))
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=500,
+            detail="Agent 对话上下文未正确保存",
+        ) from exc
+    return AgentTurnResponse(
+        agent_turn_id=turn.id,
+        status=turn.status,
+        conversation_id=conversation_id,
+        created_work_item_ids=[work_item.id],
+        stream_url=f"/api/mobile/v1/workspaces/{context.workspace.id}/stream",
     )

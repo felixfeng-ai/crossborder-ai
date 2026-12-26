@@ -8,17 +8,20 @@ import {
   Camera,
   Check,
   ChevronRight,
+  KeyRound,
   LogOut,
   Power,
   Scale,
   ShieldCheck,
   Smartphone,
   Store,
+  Trash2,
   UserRound,
 } from "lucide-react-native";
 import { useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -111,6 +114,20 @@ export default function AccountScreen() {
     await logoutAll();
     await clearRuntimeState();
     router.replace("/sign-in");
+  };
+  const confirmSignOutAll = () => {
+    Alert.alert(
+      "退出全部设备？",
+      "所有设备都需要重新登录，正在等待确认的动作不会自动执行。",
+      [
+        { text: "取消", style: "cancel" },
+        {
+          text: "退出全部设备",
+          style: "destructive",
+          onPress: () => void signOutAll(),
+        },
+      ],
+    );
   };
 
   const chooseAvatar = async () => {
@@ -400,10 +417,30 @@ export default function AccountScreen() {
           <View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="退出全部设备"
-              onPress={signOutAll}
+              accessibilityLabel="修改密码"
+              onPress={() => router.push("/change-password" as Href)}
               style={({ pressed }) => [
                 styles.row,
+                pressed && styles.pressed,
+              ]}
+            >
+              <RowIcon>
+                <KeyRound
+                  color={colors.mutedStrong}
+                  size={16}
+                  strokeWidth={1.7}
+                />
+              </RowIcon>
+              <Text style={styles.rowLabel}>修改密码</Text>
+              <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="退出全部设备"
+              onPress={confirmSignOutAll}
+              style={({ pressed }) => [
+                styles.row,
+                styles.rowDivided,
                 pressed && styles.pressed,
               ]}
             >
@@ -415,6 +452,24 @@ export default function AccountScreen() {
                 />
               </RowIcon>
               <Text style={styles.rowLabel}>退出全部设备</Text>
+              <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="注销账号"
+              onPress={() => router.push("/delete-account" as Href)}
+              style={({ pressed }) => [
+                styles.row,
+                styles.rowDivided,
+                pressed && styles.pressed,
+              ]}
+            >
+              <RowIcon>
+                <Trash2 color={colors.danger} size={16} strokeWidth={1.7} />
+              </RowIcon>
+              <Text style={[styles.rowLabel, styles.dangerText]}>
+                注销账号
+              </Text>
               <ChevronRight color={colors.faint} size={16} strokeWidth={2} />
             </Pressable>
             <Pressable
@@ -438,7 +493,8 @@ export default function AccountScreen() {
         </View>
 
         <Text style={styles.version}>
-          VeyaShip {Constants.expoConfig?.version ?? "1.0.0"} · 预览版
+          VeyaShip {Constants.expoConfig?.version ?? "1.0.0"}
+          {PREVIEW_MODE ? " · 界面预览" : ""}
         </Text>
       </ScrollView>
 

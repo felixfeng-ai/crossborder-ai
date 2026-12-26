@@ -17,6 +17,11 @@ from app.models.notification import (
     NotificationOutbox,
     NotificationPreference,
 )
+from app.models.workspace import Workspace
+from app.services.workspace_time import (
+    DEFAULT_WORKSPACE_TIMEZONE,
+    get_workspace_timezone,
+)
 
 
 @dataclass
@@ -158,6 +163,12 @@ async def get_notification_preference(
     user_id: UUID,
     workspace_id: UUID,
 ) -> NotificationPreference:
+    workspace = await db.get(Workspace, workspace_id)
+    workspace_timezone = (
+        await get_workspace_timezone(db, workspace)
+        if workspace is not None
+        else DEFAULT_WORKSPACE_TIMEZONE
+    )
     preference = (
         await db.execute(
             select(NotificationPreference).where(
@@ -170,8 +181,13 @@ async def get_notification_preference(
         preference = NotificationPreference(
             user_id=user_id,
             workspace_id=workspace_id,
+            timezone=workspace_timezone,
         )
         db.add(preference)
+        await db.flush()
+    elif preference.timezone != workspace_timezone:
+        # 通知偏好不再单独决定业务日期，统一跟随工作区时区。
+        preference.timezone = workspace_timezone
         await db.flush()
     return preference
 
@@ -188,6 +204,13 @@ async def update_notification_preference(
         user_id=user_id,
         workspace_id=workspace_id,
     )
+    if "timezone" not in values:
+        workspace = await db.get(Workspace, workspace_id)
+        if workspace is not None:
+            values = {
+                **values,
+                "timezone": await get_workspace_timezone(db, workspace),
+            }
     for field in (
         "morning_brief",
         "day_closeout",

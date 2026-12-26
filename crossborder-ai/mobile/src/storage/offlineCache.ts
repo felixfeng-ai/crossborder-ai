@@ -5,6 +5,7 @@ import {
   writeOfflineCachePayload,
   type OfflineCachePayload,
 } from "./offline-cache";
+import { useOfflineStatusStore } from "./offlineStatus";
 
 const DATABASE_NAME = "veyaship-offline.db";
 const TABLE_NAME = "offline_cache";
@@ -58,6 +59,7 @@ export async function readOfflineCache<T>(
 }
 
 export async function clearOfflineCache() {
+  useOfflineStatusStore.getState().reset();
   try {
     const database = await getDatabase();
     await database.runAsync(`DELETE FROM ${TABLE_NAME}`);

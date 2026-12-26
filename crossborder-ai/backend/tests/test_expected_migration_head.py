@@ -16,4 +16,7 @@ def test_expected_head_uses_manifest_when_stray_head_exists(tmp_path: Path):
         encoding="utf-8",
     )
 
-    assert get_expected_migration_head(target) == "091_creem_billing_event_loop"
+    assert (
+        get_expected_migration_head(target)
+        == "092_mobile_credit_reservations"
+    )

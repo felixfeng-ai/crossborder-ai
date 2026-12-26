@@ -72,6 +72,7 @@ export type TimelineItem = {
 
 export type TimelineResponse = {
   business_date: string;
+  timezone?: string;
   items: TimelineItem[];
   next_cursor: string | null;
 };
@@ -238,6 +239,27 @@ export type AgentTurnResponse = {
   contract_version: string;
 };
 
+export type AgentQuote = {
+  action: string;
+  feature: string;
+  estimated_credits: number;
+  available_credits: number;
+  reserved_credits: number;
+  plan: string;
+  entitled: boolean;
+  sufficient_credits: boolean;
+  can_execute: boolean;
+  blocking_code: string | null;
+  blocking_reason: string | null;
+};
+
+export type AgentTurnControl = {
+  agent_turn_id: string;
+  task_id: string | null;
+  status: string;
+  task_status: string | null;
+};
+
 export type AgentPolicy = {
   id: string;
   action_id: string;
@@ -399,6 +421,9 @@ export type AgentTurnDetail = {
   task_status: string | null;
   result_summary: string | null;
   error: string | null;
+  task_id?: string | null;
+  can_cancel?: boolean;
+  can_retry?: boolean;
   steps: AgentStep[];
   created_work_item_ids: string[];
 };
@@ -416,6 +441,7 @@ export type DailyPlanItem = {
 
 export type DailyPlanResponse = {
   business_date: string;
+  timezone?: string;
   status: string;
   overview: string;
   decision_count: number;
@@ -423,6 +449,28 @@ export type DailyPlanResponse = {
   monitor_count: number;
   carryover_count: number;
   items: DailyPlanItem[];
+};
+
+export type MobileAppConfig = {
+  minimum_version: string;
+  recommended_version: string;
+  force_update_below: string;
+  download_url: string;
+};
+
+export type ReleaseSection = {
+  kind: "new" | "improved" | "fixed" | string;
+  title: string;
+  items: string[];
+};
+
+export type ReleaseDetail = {
+  id: string;
+  version: string;
+  released_at: string;
+  title: string;
+  summary: string;
+  sections: ReleaseSection[];
 };
 
 export type NotificationItem = {

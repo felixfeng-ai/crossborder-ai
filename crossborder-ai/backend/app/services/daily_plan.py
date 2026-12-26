@@ -3,7 +3,7 @@
 import json
 from datetime import date, datetime, timezone
 from uuid import UUID
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,10 @@ from app.models.daily_plan import AgentDay, DailyPlanItem
 from app.models.workspace import Workspace
 from app.services.notifications import create_notification
 from app.services.business_time import business_day_utc_bounds
+from app.services.workspace_time import (
+    get_workspace_timezone,
+    normalize_timezone_name,
+)
 
 
 def _json(value: dict) -> str:
@@ -105,9 +109,16 @@ async def build_daily_plan(
     *,
     workspace_id: UUID,
     business_date: date,
-    timezone_name: str = "Asia/Shanghai",
+    timezone_name: str | None = None,
 ) -> AgentDay:
     """读取真实开放工作项，生成不重复、可追溯到工作项的晨报。"""
+
+    workspace = await db.get(Workspace, workspace_id)
+    if workspace is None:
+        raise ValueError("工作区不存在")
+    selected_timezone = normalize_timezone_name(timezone_name)
+    if selected_timezone is None:
+        selected_timezone = await get_workspace_timezone(db, workspace)
 
     existing = await get_agent_day(
         db,
@@ -119,7 +130,7 @@ async def build_daily_plan(
 
     day_start, day_end = business_day_utc_bounds(
         business_date,
-        timezone_name,
+        selected_timezone,
     )
     items = (
         await db.execute(
@@ -142,7 +153,7 @@ async def build_daily_plan(
     day = AgentDay(
         workspace_id=workspace_id,
         business_date=business_date,
-        timezone=timezone_name,
+        timezone=selected_timezone,
         status="active",
         plan_version=1,
         morning_brief_at=datetime.now(timezone.utc),
@@ -207,7 +218,6 @@ async def build_daily_plan(
         ],
     }
     day.morning_brief_json = _json(brief)
-    workspace = await db.get(Workspace, workspace_id)
     if workspace is not None:
         await create_notification(
             db,
@@ -306,18 +316,8 @@ async def run_scheduled_daily_plans(db: AsyncSession) -> dict:
     ).scalars().all()
     result = {"workspaces_checked": len(workspaces), "plans": 0, "closed": 0}
     for workspace in workspaces:
-        try:
-            settings = json.loads(workspace.settings_json or "{}")
-        except json.JSONDecodeError:
-            settings = {}
-        timezone_name = str(
-            settings.get("timezone") or "Asia/Shanghai"
-        )
-        try:
-            local_now = datetime.now(ZoneInfo(timezone_name))
-        except ZoneInfoNotFoundError:
-            timezone_name = "UTC"
-            local_now = datetime.now(timezone.utc)
+        timezone_name = await get_workspace_timezone(db, workspace)
+        local_now = datetime.now(ZoneInfo(timezone_name))
         business_date = local_now.date()
         if local_now.hour == 8:
             await build_daily_plan(

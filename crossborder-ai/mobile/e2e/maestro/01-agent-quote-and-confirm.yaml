@@ -1,0 +1,12 @@
+appId: ${APP_ID}
+name: "Agent 提交前报价确认"
+---
+- runFlow: 00-login.yaml
+- tapOn: "给 Veya 发消息"
+- inputText: ${AGENT_INPUT}
+- tapOn: "发送"
+- assertVisible: "确认开始处理"
+- assertVisible: "本次预计消耗 1 积分"
+- tapOn: "确认并开始"
+- assertVisible: "执行结果"
+- assertVisible: "处理中"

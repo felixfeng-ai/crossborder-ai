@@ -32,6 +32,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.rate_limit import RateLimit
 from app.core.security import (
+    decode_token_safe,
     hash_password,
     verify_password,
 )
@@ -59,6 +60,12 @@ from app.services.notifications import (
 )
 from app.services.user_lifecycle import delete_user_account
 from app.services.user_profiles import build_user_response
+from app.services.password_reset import (
+    PASSWORD_RESET_PURPOSE,
+    create_password_reset_token,
+    reset_token_matches_user,
+    send_password_reset_email,
+)
 from app.services.workspaces import ensure_personal_workspace
 
 # ── 创建路由实例 ──────────────────────────────────────────────
@@ -96,6 +103,20 @@ class AccountDeletionRequest(BaseModel):
 class UsernameAvailabilityResponse(BaseModel):
     username: str
     available: bool
+
+
+class PasswordResetRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=255)
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=20, max_length=2048)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class PasswordResetRequestResponse(BaseModel):
+    message: str
+    reset_token: str | None = None
 
 
 @router.get(
@@ -261,6 +282,80 @@ async def login(
     await ensure_personal_workspace(db, user)
 
     return await _issue_session(db, request, user)
+
+
+@router.post(
+    "/password-reset/request",
+    response_model=PasswordResetRequestResponse,
+)
+async def request_password_reset(
+    payload: PasswordResetRequest,
+    _ratelimit=Depends(RateLimit("auth")),
+    db: AsyncSession = Depends(get_db),
+):
+    """发送找回密码邮件；对不存在账号也返回同一文案。"""
+
+    email = payload.email.strip().lower()
+    user = (
+        await db.execute(
+            select(User).where(
+                func.lower(User.email) == email,
+                User.deleted_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    reset_token: str | None = None
+    if user is not None:
+        reset_token = create_password_reset_token(user)
+        await send_password_reset_email(
+            email=user.email,
+            token=reset_token,
+        )
+    message = "如果账号存在，我们已发送重置密码邮件，请稍候查看。"
+    # 本地 SQLite 调试/自动化环境返回令牌；生产 PostgreSQL 永不返回。
+    exposed = reset_token if settings.USE_SQLITE else None
+    return PasswordResetRequestResponse(
+        message=message,
+        reset_token=exposed,
+    )
+
+
+@router.post(
+    "/password-reset/confirm",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def confirm_password_reset(
+    payload: PasswordResetConfirmRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """校验一次性令牌并更新密码，同时撤销全部旧会话。"""
+
+    decoded = decode_token_safe(payload.token)
+    if decoded is None or decoded.get("purpose") != PASSWORD_RESET_PURPOSE:
+        raise HTTPException(status_code=400, detail="重置链接无效或已过期")
+    try:
+        user_id = UUID(str(decoded.get("sub") or ""))
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail="重置链接无效或已过期",
+        ) from exc
+    user = await db.get(User, user_id)
+    if (
+        user is None
+        or user.deleted_at is not None
+        or not reset_token_matches_user(decoded, user)
+    ):
+        raise HTTPException(status_code=400, detail="重置链接无效或已过期")
+    user.password_hash = hash_password(payload.new_password)
+    await revoke_all_sessions(
+        db,
+        user_id=user.id,
+        reason="password_reset",
+    )
+    await revoke_all_mobile_devices(db, user_id=user.id)
+    await db.commit()
+    return None
 
 
 @router.post("/refresh", response_model=TokenResponse)

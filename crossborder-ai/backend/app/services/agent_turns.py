@@ -18,7 +18,17 @@ from app.models.audio_asset import AudioAsset
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.image_asset import ImageAsset
 from app.models.marketing_campaign import MarketingCampaign
+from app.models.user import User
+from app.models.workspace import Workspace
+from app.services.agent_quote import (
+    AGENT_RUN_COST,
+    build_workspace_agent_quote,
+)
 from app.services.agent_result_state import result_needs_user_input
+from app.services.workspace_billing import (
+    release_agent_task_reservation,
+    reserve_workspace_credits,
+)
 from app.services.work_items import (
     complete_work_item_from_agent_task,
     create_work_item,
@@ -35,6 +45,18 @@ class AgentTurnAssetError(ValueError):
 
 class AgentTurnContextError(ValueError):
     """对话、活动或关联工作项不属于当前工作区。"""
+
+
+class AgentTurnInsufficientCredits(ValueError):
+    """当前工作区没有足够可用积分，任务不得创建。"""
+
+
+class AgentTurnPlanRequired(ValueError):
+    """当前工作区套餐不支持 Agent 执行。"""
+
+
+class AgentTurnStateError(ValueError):
+    """当前任务状态不允许取消或重试。"""
 
 
 TURN_STATUS_BY_TASK_STATUS = {
@@ -329,6 +351,27 @@ async def create_agent_turn(
         ).scalar_one()
         return existing, task, work_item
 
+    workspace = await db.get(Workspace, workspace_id)
+    user = await db.get(User, actor_user_id)
+    if workspace is None or user is None:
+        raise AgentTurnContextError("当前工作区或账号不可用")
+    quote = await build_workspace_agent_quote(db, user, workspace)
+    if not quote["entitled"]:
+        raise AgentTurnPlanRequired(
+            str(quote.get("blocking_reason") or "当前套餐不支持 Agent")
+        )
+    if not quote["sufficient_credits"]:
+        raise AgentTurnInsufficientCredits(
+            str(quote.get("blocking_reason") or "积分不足")
+        )
+    # 任务创建前锁定积分，避免两个并发提交同时通过报价检查。
+    reserved_credits = await reserve_workspace_credits(
+        db,
+        workspace=workspace,
+        actor_user_id=actor_user_id,
+        amount=AGENT_RUN_COST,
+    )
+
     instruction = final_text or source_url or f"移动端 {input_type} 输入"
     conversation = await _resolve_shared_conversation(
         db,
@@ -398,6 +441,8 @@ async def create_agent_turn(
     effective_campaign_id = campaign_id or conversation.campaign_id
     task = AgentTask(
         user_id=actor_user_id,
+        # 与移动输入保持一致的工作区归属，取消、扣费和审计才能定位钱包。
+        workspace_id=workspace_id,
         task_type="agent_run",
         status="pending",
         input=json.dumps(
@@ -434,7 +479,8 @@ async def create_agent_turn(
             ensure_ascii=False,
         ),
         idempotency_key=f"mobile:{turn.id}",
-        cost=1,
+        cost=AGENT_RUN_COST,
+        reserved_credits=reserved_credits,
     )
     db.add(task)
     await db.flush()
@@ -486,6 +532,163 @@ async def create_agent_turn(
             )
     await db.flush()
     return turn, task, work_item
+
+
+async def _find_turn_task(
+    db: AsyncSession,
+    *,
+    turn: AgentTurn,
+) -> AgentTask | None:
+    """读取移动输入对应的后台任务。"""
+
+    return (
+        await db.execute(
+            select(AgentTask).where(
+                AgentTask.user_id == turn.created_by_user_id,
+                AgentTask.idempotency_key == f"mobile:{turn.id}",
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def cancel_agent_turn(
+    db: AsyncSession,
+    *,
+    workspace_id: UUID,
+    actor_user_id: UUID,
+    turn_id: UUID,
+) -> tuple[AgentTurn, AgentTask | None]:
+    """取消待执行任务或请求运行中任务协作式停止。"""
+
+    turn = (
+        await db.execute(
+            select(AgentTurn).where(
+                AgentTurn.workspace_id == workspace_id,
+                AgentTurn.id == turn_id,
+                AgentTurn.created_by_user_id == actor_user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if turn is None:
+        raise AgentTurnContextError("Agent 输入不存在")
+    task = await _find_turn_task(db, turn=turn)
+    if task is None:
+        raise AgentTurnStateError("Agent 任务尚未创建")
+    if task.status in {"cancelled", "cancel_requested"}:
+        await sync_agent_turn_status(
+            db,
+            turn=turn,
+            task_status=task.status,
+        )
+        return turn, task
+    if task.status == "pending":
+        task.status = "cancelled"
+        task.error = "用户已取消任务"
+        task.finished_at = datetime.now(timezone.utc)
+        await release_agent_task_reservation(db, task)
+    elif task.status == "running":
+        # 运行中的任务只能请求停止，由执行器在下一个步骤边界完成取消。
+        task.status = "cancel_requested"
+        task.error = "用户已请求取消任务"
+    else:
+        raise AgentTurnStateError("当前任务状态不能取消")
+    await sync_agent_turn_status(
+        db,
+        turn=turn,
+        task_status=task.status,
+    )
+    await db.flush()
+    return turn, task
+
+
+async def retry_agent_turn(
+    db: AsyncSession,
+    *,
+    workspace_id: UUID,
+    actor_user_id: UUID,
+    turn_id: UUID,
+    idempotency_key: str,
+) -> tuple[AgentTurn, AgentTask, WorkItem]:
+    """从失败或取消输入创建新任务，沿用会话与工作项上下文。"""
+
+    previous_turn = (
+        await db.execute(
+            select(AgentTurn).where(
+                AgentTurn.workspace_id == workspace_id,
+                AgentTurn.id == turn_id,
+                AgentTurn.created_by_user_id == actor_user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if previous_turn is None:
+        raise AgentTurnContextError("Agent 输入不存在")
+    previous_task = await _find_turn_task(db, turn=previous_turn)
+    if previous_task is None or previous_task.status not in {
+        "failed",
+        "cancelled",
+        "partial",
+    }:
+        raise AgentTurnStateError("只有失败、取消或部分完成的任务可以重试")
+    try:
+        task_input = json.loads(previous_task.input or "{}")
+    except (TypeError, json.JSONDecodeError):
+        task_input = {}
+    page_context = task_input.get("page_context")
+    if not isinstance(page_context, dict):
+        page_context = {}
+    raw_conversation_id = task_input.get("conversation_id")
+    conversation_id = None
+    if raw_conversation_id:
+        try:
+            conversation_id = UUID(str(raw_conversation_id))
+        except (TypeError, ValueError):
+            conversation_id = None
+    previous_work_item = (
+        await db.execute(
+            select(WorkItem).where(
+                WorkItem.workspace_id == workspace_id,
+                WorkItem.source_type == "agent_task",
+                WorkItem.source_id == str(previous_task.id),
+            )
+        )
+    ).scalar_one_or_none()
+    asset_ids = []
+    for raw_asset_id in page_context.get("asset_ids") or []:
+        try:
+            asset_ids.append(UUID(str(raw_asset_id)))
+        except (TypeError, ValueError):
+            continue
+    audio_asset_id = None
+    if page_context.get("audio_asset_id"):
+        try:
+            audio_asset_id = UUID(str(page_context["audio_asset_id"]))
+        except (TypeError, ValueError):
+            audio_asset_id = None
+    campaign_id = None
+    if page_context.get("campaign_id"):
+        try:
+            campaign_id = UUID(str(page_context["campaign_id"]))
+        except (TypeError, ValueError):
+            campaign_id = None
+    return await create_agent_turn(
+        db,
+        workspace_id=workspace_id,
+        actor_user_id=actor_user_id,
+        input_type=previous_turn.input_type,
+        text=previous_turn.text,
+        source_url=page_context.get("source_url"),
+        asset_ids=asset_ids,
+        audio_asset_id=audio_asset_id,
+        idempotency_key=idempotency_key,
+        parent_work_item_id=(
+            previous_work_item.id if previous_work_item is not None else None
+        ),
+        conversation_id=conversation_id,
+        campaign_id=campaign_id,
+        work_item_id=(
+            previous_work_item.id if previous_work_item is not None else None
+        ),
+    )
 
 
 async def get_agent_turn_detail(

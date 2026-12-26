@@ -47,4 +47,38 @@ describe("App 深链解析", () => {
     ).toEqual({ kind: "task", workItemId: taskId });
     expect(parseAppDeepLink("/unknown")).toBeNull();
   });
+
+  it("解析 Web 通知使用的 /app 白名单路由", () => {
+    expect(
+      parseAppDeepLink(`/app/today?workspaceId=${workspaceId}`),
+    ).toEqual({ kind: "today", workspaceId });
+    expect(
+      parseAppDeepLink(
+        `/app/tasks/${taskId}?workspaceId=${workspaceId}`,
+      ),
+    ).toEqual({
+      kind: "task",
+      workItemId: taskId,
+      workspaceId,
+    });
+    expect(parseAppDeepLink("/app/releases/v1.4.23")).toEqual({
+      kind: "release",
+      version: "v1.4.23",
+    });
+    expect(parseAppDeepLink("/app/validations")).toEqual({
+      kind: "validations",
+    });
+    expect(parseAppDeepLink("/app/advertising")).toEqual({
+      kind: "advertising",
+    });
+    expect(parseAppDeepLink("/app/compliance")).toEqual({
+      kind: "compliance",
+    });
+  });
+
+  it("拒绝未列入白名单的版本号和嵌套路径", () => {
+    expect(parseAppDeepLink("/app/releases/latest")).toBeNull();
+    expect(parseAppDeepLink("/app/settings/password")).toBeNull();
+    expect(parseAppDeepLink("/app/tasks/not-a-uuid")).toBeNull();
+  });
 });

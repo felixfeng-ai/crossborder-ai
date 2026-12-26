@@ -319,6 +319,15 @@ class Settings(BaseSettings):
     SENTRY_DSN: str = ""
     SENTRY_TRACES_SAMPLE_RATE: float = 0.1
 
+    # --- 移动端发布与账号邮件 ---
+    MOBILE_MIN_VERSION: str = "1.0.0"
+    MOBILE_RECOMMENDED_VERSION: str = "1.0.0"
+    MOBILE_FORCE_UPDATE_BELOW: str = "1.0.0"
+    MOBILE_DOWNLOAD_URL: str = "https://veyaship.com/#download"
+    PUBLIC_APP_URL: str = "https://veyaship.com"
+    RESEND_API_KEY: Optional[str] = None
+    PASSWORD_RESET_FROM_EMAIL: str = "VeyaShip <no-reply@veyaship.com>"
+
     # --- Admin ---
     # 平台管理员邮箱列表（可配置多个），有权限审批套餐升级申请等后台操作。
     # 通过 require_admin 依赖校验，生产环境用 .env 覆盖。

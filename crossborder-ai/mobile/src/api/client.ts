@@ -3,9 +3,12 @@ import { Platform } from "react-native";
 
 import { shouldApplyJsonContentType } from "./request-body";
 import { shouldRetryIdempotentUpload } from "../features/media/upload-retry";
+import { reportClientEvent } from "../features/observability/client-events";
 import type {
   BootstrapResponse,
   AgentControl,
+  AgentQuote,
+  AgentTurnControl,
   AgentTurnResponse,
   AgentTurnDetail,
   CommandResponse,
@@ -18,6 +21,8 @@ import type {
   MarketingCampaign,
   NotificationItem,
   NotificationPreferences,
+  MobileAppConfig,
+  ReleaseDetail,
   ComplianceReportDetail,
   ComplianceReportListResponse,
   ReplyDraft,
@@ -86,12 +91,24 @@ async function request<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch (error) {
+    reportClientEvent("network_failure", "api_failure", 0, path);
+    throw error;
+  }
 
   if (!response.ok) {
+    reportClientEvent(
+      "client_error",
+      `http_${Math.floor(response.status / 100)}xx`,
+      response.status,
+      path,
+    );
     if (response.status === 401 && token && allowRefresh) {
       const { useAuthStore } = await import("@/stores/auth");
       const refreshedToken = await useAuthStore
@@ -217,13 +234,32 @@ export async function refreshAuthSession(refreshToken: string) {
 }
 
 export async function requestPasswordReset(email: string) {
-  return request<{ message: string }>(
+  return request<{ message: string; reset_token?: string | null }>(
     "/api/v1/auth/password-reset/request",
     {
       method: "POST",
       body: JSON.stringify({ email }),
     },
     null,
+    false,
+  );
+}
+
+export async function deleteAccount(token: string, password: string) {
+  return request<{
+    status?: string;
+    message?: string;
+    workspace_data_preserved?: boolean;
+  }>(
+    "/api/v1/auth/delete-account",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        password,
+        confirmation: "注销账号",
+      }),
+    },
+    token,
     false,
   );
 }
@@ -349,6 +385,59 @@ export async function getAgentTurn(
 ) {
   return request<AgentTurnDetail>(
     `/api/mobile/v1/workspaces/${workspaceId}/agent-turns/${turnId}`,
+    {},
+    token,
+  );
+}
+
+export async function getAgentQuote(
+  token: string,
+  workspaceId: string,
+) {
+  return request<AgentQuote>(
+    `/api/mobile/v1/workspaces/${workspaceId}/agent-quote`,
+    { method: "POST" },
+    token,
+  );
+}
+
+export async function cancelAgentTurn(
+  token: string,
+  workspaceId: string,
+  turnId: string,
+) {
+  return request<AgentTurnControl>(
+    `/api/mobile/v1/workspaces/${workspaceId}/agent-turns/${turnId}/cancel`,
+    { method: "POST" },
+    token,
+  );
+}
+
+export async function retryAgentTurn(
+  token: string,
+  workspaceId: string,
+  turnId: string,
+  idempotencyKey: string,
+) {
+  return request<AgentTurnResponse>(
+    `/api/mobile/v1/workspaces/${workspaceId}/agent-turns/${turnId}/retry`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+    },
+    token,
+  );
+}
+
+/** 无需登录读取服务端最低版本策略。 */
+export async function getMobileAppConfig() {
+  return request<MobileAppConfig>("/api/mobile/v1/app-config", {});
+}
+
+/** 读取 App 原生版本公告内容。 */
+export async function getReleaseDetail(token: string, version: string) {
+  return request<ReleaseDetail>(
+    `/api/v1/releases/${encodeURIComponent(version)}`,
     {},
     token,
   );

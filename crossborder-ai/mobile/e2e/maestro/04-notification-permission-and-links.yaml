@@ -1,0 +1,21 @@
+appId: ${APP_ID}
+name: "通知主动授权、拒绝恢复与深链"
+---
+- runFlow: 00-login.yaml
+- tapOn: "打开全部功能"
+- tapOn: "账号与工作区"
+- tapOn: "通知偏好"
+- assertVisible: "系统通知"
+- tapOn: "开启系统通知"
+- assertVisible: "通知已开启"
+- tapOn: "返回"
+- openLink: "veyaship://activity?workspaceId=${WORKSPACE_ID}"
+- assertVisible: "通知"
+- tapOn: "VeyaShip v1.4.23 已发布"
+- assertVisible: "版本更新"
+- assertVisible: "v1.4.23"
+- tapOn: "返回"
+- openLink: "veyaship://app/today?workspaceId=${WORKSPACE_ID}"
+- assertVisible: "早上好"
+- openLink: "veyaship://app/tasks/${PRIMARY_WORK_ITEM_ID}?workspaceId=${WORKSPACE_ID}"
+- assertVisible: "确认今日加急订单"

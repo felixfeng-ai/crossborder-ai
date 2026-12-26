@@ -25,6 +25,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  useAgentQuoteMutation,
   useBootstrapQuery,
   useCommerceStoresQuery,
   useDailyPlanQuery,
@@ -43,9 +44,13 @@ import {
 } from "@/components/Composer";
 import { GreetingHeader } from "@/components/GreetingHeader";
 import { PageLoader } from "@/components/PageLoader";
+import { OfflineReadNotice } from "@/components/OfflineReadNotice";
+import { QueryErrorState } from "@/components/QueryErrorState";
 import { PrimaryTaskCard } from "@/components/PrimaryTaskCard";
 import { QuietTaskRow } from "@/components/QuietTaskRow";
 import { formatGreetingName } from "@/features/account/display-name";
+import { confirmAgentQuote } from "@/features/agent/quote-confirmation";
+import { formatBusinessDate } from "@/features/time/workspace-time";
 import { storeStatusLabel } from "@/features/stores/providers";
 import { untilHour } from "@/features/time/relative";
 import {
@@ -58,7 +63,9 @@ import {
 import { useAuthStore } from "@/stores/auth";
 import { useAgentComposerStore } from "@/stores/agentComposer";
 import { describeQueryError } from "@/features/query-state/query-error";
+import { useNetworkStatus } from "@/features/connectivity/useNetworkStatus";
 import { useWorkspaceStore } from "@/stores/workspace";
+import { useOfflineStatusStore } from "@/storage/offlineStatus";
 
 /**
  * 空状态不是「没内容」，而是「没有待办时也要能一步开工」。
@@ -73,20 +80,13 @@ const QUICK_STARTERS = [
   { label: "回复客户消息", prompt: "有哪些客户消息还没回？帮我起草回复" },
 ] as const;
 
-function formatDate() {
-  const date = new Date();
-  const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-  return `${date.getMonth() + 1}月${date.getDate()}日 · ${
-    weekdays[date.getDay()]
-  }`;
-}
-
 function createIdempotencyKey(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const { online } = useNetworkStatus();
   const token = useAuthStore((state) => state.token);
   const hydrated = useAuthStore((state) => state.hydrated);
   const activeWorkspaceId = useWorkspaceStore(
@@ -132,6 +132,8 @@ export default function HomeScreen() {
   );
   const commerceStores = useCommerceStoresQuery(effectiveToken, workspaceId);
   const sendTurn = useSubmitAgentTurnMutation(effectiveToken, workspaceId);
+  const quoteMutation = useAgentQuoteMutation(effectiveToken, workspaceId);
+  const offlineCachedAt = useOfflineStatusStore((state) => state.cachedAt);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [voiceProcessing, setVoiceProcessing] = useState(false);
   const [storePickerOpen, setStorePickerOpen] = useState(false);
@@ -145,6 +147,18 @@ export default function HomeScreen() {
   if (!hydrated && !PREVIEW_MODE) return <PageLoader />;
   if (!effectiveToken) return <Redirect href="/sign-in" />;
   if (bootstrap.isLoading) return <PageLoader />;
+  if (bootstrap.isError && !bootstrap.data) {
+    return (
+      <SafeAreaView style={styles.safe} edges={["left", "right", "bottom"]}>
+        <QueryErrorState
+          error={bootstrap.error}
+          title="账号与工作区暂时无法同步"
+          description="没有缓存时不会显示成空工作区，请检查网络后重试。"
+          onRetry={() => void bootstrap.refetch()}
+        />
+      </SafeAreaView>
+    );
+  }
 
   const items = timeline.data?.items ?? [];
   const campaignContext =
@@ -173,7 +187,23 @@ export default function HomeScreen() {
     });
   };
 
+  const confirmCost = async () => {
+    if (!workspaceId) {
+      Alert.alert("工作区尚未准备好", "请稍候再让 Agent 开始处理。");
+      return false;
+    }
+    try {
+      const quote = await quoteMutation.mutateAsync();
+      return await confirmAgentQuote(quote);
+    } catch (reason) {
+      const copy = describeQueryError(reason);
+      Alert.alert(copy.title, copy.description);
+      return false;
+    }
+  };
+
   const sendText = async (text: string) => {
+    if (!(await confirmCost())) return false;
     try {
       const isLink = /^https?:\/\/\S+$/i.test(text.trim());
       const turn = await sendTurn.mutateAsync({
@@ -191,9 +221,11 @@ export default function HomeScreen() {
           workItemId: turn.created_work_item_ids[0] ?? "",
         },
       });
+      return true;
     } catch (reason) {
       const copy = describeQueryError(reason);
       Alert.alert(copy.title, `${copy.description} 不会重复创建任务。`);
+      return false;
     }
   };
 
@@ -206,6 +238,7 @@ export default function HomeScreen() {
       );
       return;
     }
+    if (!(await confirmCost())) return;
     setUploadingImage(true);
     try {
       const assetId = PREVIEW_MODE
@@ -252,6 +285,7 @@ export default function HomeScreen() {
       );
       return;
     }
+    if (!(await confirmCost())) return;
     setVoiceProcessing(true);
     try {
       const transcription = PREVIEW_MODE
@@ -299,7 +333,12 @@ export default function HomeScreen() {
       >
         <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
           <View style={styles.dateRow}>
-            <Text style={styles.date}>{formatDate()}</Text>
+            <Text style={styles.date}>
+              {formatBusinessDate(
+                timeline.data?.business_date ??
+                  dailyPlan.data?.business_date,
+              )}
+            </Text>
             <View style={styles.dateActions}>
               <Pressable
                 accessibilityRole="button"
@@ -339,7 +378,7 @@ export default function HomeScreen() {
           </View>
           <GreetingHeader
             displayName={formatGreetingName(
-              bootstrap.data?.display_name ?? "Felix",
+              bootstrap.data?.display_name ?? "朋友",
             )}
             avatarUri={bootstrap.data?.avatar_url}
             avatarHeaders={
@@ -347,6 +386,8 @@ export default function HomeScreen() {
                 ? { Authorization: `Bearer ${effectiveToken}` }
                 : undefined
             }
+            agentState={online ? "小 Veya 在线" : "离线 · 显示最近同步"}
+            online={online}
             onOpenNotifications={() => router.push("/activity")}
           />
         </View>
@@ -359,6 +400,9 @@ export default function HomeScreen() {
           ]}
           showsVerticalScrollIndicator={false}
         >
+          {offlineCachedAt ? (
+            <OfflineReadNotice cachedAt={offlineCachedAt} />
+          ) : null}
           {timeline.isError && (
             <View style={styles.notice}>
               <Text style={styles.noticeTitle}>
@@ -506,7 +550,12 @@ export default function HomeScreen() {
             </View>
           )}
           <Composer
-            sending={sendTurn.isPending || uploadingImage || voiceProcessing}
+            sending={
+              sendTurn.isPending ||
+              quoteMutation.isPending ||
+              uploadingImage ||
+              voiceProcessing
+            }
             voiceProcessing={voiceProcessing}
             onSendText={sendText}
             onPickedImage={sendImage}

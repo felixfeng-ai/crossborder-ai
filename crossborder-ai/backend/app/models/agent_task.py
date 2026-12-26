@@ -64,6 +64,13 @@ class AgentTask(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # 任务消耗积分（agent_run=1，agent_workflow=2），成功才扣
     cost: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    # 本任务提交时在工作区钱包锁定的积分，终态时必须消费或释放。
+    reserved_credits: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
     # 已尝试执行次数（僵尸任务重新入队时递增）
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 

@@ -7,12 +7,13 @@ function formatCacheTime(value: string | null) {
   if (!value) return "最近一次同步";
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return "最近一次同步";
-  return parsed.toLocaleString("zh-CN", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  // Hermes 在部分 Android 机型上会把 zh-CN 回退成英文 12 小时制，这里固定为
+  // 与其余业务时间一致的 24 小时中文格式。
+  const month = String(parsed.getMonth() + 1).padStart(2, "0");
+  const day = String(parsed.getDate()).padStart(2, "0");
+  const hour = String(parsed.getHours()).padStart(2, "0");
+  const minute = String(parsed.getMinutes()).padStart(2, "0");
+  return `${month}-${day} ${hour}:${minute}`;
 }
 
 export function OfflineReadNotice({ cachedAt }: { cachedAt: string | null }) {

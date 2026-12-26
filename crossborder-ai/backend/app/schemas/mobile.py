@@ -22,6 +22,15 @@ class BootstrapResponse(BaseModel):
     contract_version: str = "1"
 
 
+class MobileAppConfigResponse(BaseModel):
+    """App 发布与强制更新策略。"""
+
+    minimum_version: str
+    recommended_version: str
+    force_update_below: str
+    download_url: str
+
+
 class CommerceStoreSummary(BaseModel):
     """移动端店铺筛选的安全连接摘要。"""
 
@@ -77,6 +86,7 @@ class TimelineItem(BaseModel):
 
 class TimelineResponse(BaseModel):
     business_date: str
+    timezone: str = "Asia/Shanghai"
     items: list[TimelineItem]
     next_cursor: str | None = None
 
@@ -305,6 +315,7 @@ class DailyPlanItemSummary(BaseModel):
 
 class DailyPlanResponse(BaseModel):
     business_date: str
+    timezone: str = "Asia/Shanghai"
     status: str
     overview: str
     decision_count: int
@@ -465,6 +476,31 @@ class AgentTurnResponse(BaseModel):
     contract_version: str = "1"
 
 
+class AgentQuoteResponse(BaseModel):
+    """移动端提交前报价；字段与 Web /agent/quote 保持一致。"""
+
+    action: str
+    feature: str
+    estimated_credits: int
+    available_credits: int
+    reserved_credits: int = 0
+    plan: str
+    entitled: bool
+    sufficient_credits: bool
+    can_execute: bool
+    blocking_code: str | None = None
+    blocking_reason: str | None = None
+
+
+class AgentTurnControlResponse(BaseModel):
+    """取消操作返回的真实任务状态。"""
+
+    agent_turn_id: UUID
+    task_id: UUID | None = None
+    status: str
+    task_status: str | None = None
+
+
 class AgentStepSummary(BaseModel):
     label: str
     status: str
@@ -486,5 +522,8 @@ class AgentTurnDetailResponse(BaseModel):
     task_status: str | None = None
     result_summary: str | None = None
     error: str | None = None
+    task_id: UUID | None = None
+    can_cancel: bool = False
+    can_retry: bool = False
     steps: list[AgentStepSummary] = Field(default_factory=list)
     created_work_item_ids: list[UUID] = Field(default_factory=list)

@@ -1,0 +1,36 @@
+appId: ${APP_ID}
+name: "找回密码、修改密码和注销账号"
+---
+- launchApp:
+    clearState: true
+- tapOn: "忘记密码？"
+- tapOn: "name@company.com"
+- inputText: ${RESET_EMAIL}
+- tapOn: "发送重置邮件"
+- assertVisible: "如果账号存在"
+- openLink: "veyaship://forgot-password?token=${RESET_TOKEN}"
+- tapOn: "输入新密码"
+- inputText: ${NEW_PASSWORD}
+- tapOn: "再次输入新密码"
+- inputText: ${NEW_PASSWORD}
+- tapOn: "确认新密码"
+- assertVisible: "密码已更新"
+- tapOn: "返回登录"
+- runFlow: 00-login.yaml
+- tapOn: "打开全部功能"
+- tapOn: "账号与工作区"
+- tapOn: "修改密码"
+- tapOn: "输入当前密码"
+- inputText: ${STANDARD_PASSWORD}
+- tapOn: "输入新密码"
+- inputText: ${NEW_PASSWORD}
+- tapOn: "确认修改"
+- assertVisible: "密码已更新"
+- tapOn: "返回账号"
+- tapOn: "注销账号"
+- assertVisible: "注销后无法登录"
+- tapOn: "输入当前密码"
+- inputText: ${NEW_PASSWORD}
+- tapOn: "我已了解并同意注销账号"
+- tapOn: "确认注销账号"
+- assertVisible: "进入工作台"

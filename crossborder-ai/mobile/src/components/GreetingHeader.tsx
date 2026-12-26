@@ -9,6 +9,7 @@ type Props = {
   avatarUri?: string | null;
   avatarHeaders?: Record<string, string>;
   agentState?: string;
+  online?: boolean;
   onOpenNotifications: () => void;
 };
 
@@ -17,6 +18,7 @@ export function GreetingHeader({
   avatarUri,
   avatarHeaders,
   agentState = "小 Veya 在线",
+  online = true,
   onOpenNotifications,
 }: Props) {
   return (
@@ -28,7 +30,12 @@ export function GreetingHeader({
         </Text>
         <View style={styles.statusRow}>
           {/* 绿点只表示「Agent 在线」，不是装饰；离线时应换成灰色并同步文案。 */}
-          <View style={styles.onlineDot} />
+          <View
+            style={[
+              styles.onlineDot,
+              !online && styles.offlineDot,
+            ]}
+          />
           <Text style={styles.status} numberOfLines={1}>
             {agentState}
           </Text>
@@ -75,6 +82,9 @@ const styles = StyleSheet.create({
     height: 7,
     borderRadius: 4,
     backgroundColor: colors.green,
+  },
+  offlineDot: {
+    backgroundColor: colors.gray,
   },
   status: {
     flex: 1,

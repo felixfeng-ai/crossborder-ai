@@ -1,12 +1,13 @@
 import { router, useLocalSearchParams } from "expo-router";
 import {
   Activity,
-  ArrowUp,
   Check,
   ChevronRight,
   Circle,
+  RotateCcw,
   TriangleAlert,
 } from "lucide-react-native";
+import type { ImagePickerAsset } from "expo-image-picker";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -17,20 +18,30 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
-  type TextStyle,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { PREVIEW_MODE } from "@/api/client";
 import {
+  PREVIEW_MODE,
+  transcribeVoiceAsset,
+  uploadImageAsset,
+} from "@/api/client";
+import {
+  useAgentQuoteMutation,
   useAgentTurnQuery,
+  useBootstrapQuery,
+  useCancelAgentTurnMutation,
+  useRetryAgentTurnMutation,
   useSubmitAgentTurnMutation,
   useWorkItemQuery,
 } from "@/api/queries";
 import type { AgentStep } from "@/api/types";
 import { AgentMarkdown } from "@/components/AgentMarkdown";
+import {
+  Composer,
+  type AudioRecordingAsset,
+} from "@/components/Composer";
 import { ModalScreenHeader } from "@/components/ModalScreenHeader";
 import { QueryErrorState } from "@/components/QueryErrorState";
 import { SourceSupplierList } from "@/components/SourceSupplierList";
@@ -41,6 +52,7 @@ import {
   type as typeScale,
 } from "@/design/tokens";
 import { resolveQueryState } from "@/features/query-state/query-state";
+import { confirmAgentQuote } from "@/features/agent/quote-confirmation";
 import { buildSourceProfitPrompt } from "@/features/sourcing/prompt";
 import {
   buildAgentFollowUpText,
@@ -74,15 +86,6 @@ function createIdempotencyKey(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-const webInputReset =
-  Platform.OS === "web"
-    ? ({
-        outlineColor: "transparent",
-        outlineStyle: "none",
-        outlineWidth: 0,
-      } as unknown as TextStyle)
-    : undefined;
-
 export default function AgentTurnScreen() {
   const params = useLocalSearchParams<{
     turnId: string;
@@ -99,6 +102,7 @@ export default function AgentTurnScreen() {
   const workspaceId = params.workspaceId || storedWorkspaceId;
   const turnId = typeof params.turnId === "string" ? params.turnId : "";
   const effectiveToken = PREVIEW_MODE ? "preview" : token;
+  const bootstrap = useBootstrapQuery(effectiveToken);
   const detail = useAgentTurnQuery(effectiveToken, workspaceId, turnId);
   const item = detail.data;
   const requestedWorkItemId =
@@ -111,6 +115,18 @@ export default function AgentTurnScreen() {
     workItemId,
   );
   const sendTurn = useSubmitAgentTurnMutation(effectiveToken, workspaceId);
+  const quoteMutation = useAgentQuoteMutation(effectiveToken, workspaceId);
+  const cancelTurn = useCancelAgentTurnMutation(effectiveToken, workspaceId);
+  const retryTurn = useRetryAgentTurnMutation(effectiveToken, workspaceId);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [voiceProcessing, setVoiceProcessing] = useState(false);
+  const activeWorkspace = bootstrap.data?.workspaces.find(
+    (workspace) => workspace.id === workspaceId,
+  );
+  const canOperate =
+    activeWorkspace?.role === "owner" ||
+    activeWorkspace?.role === "admin" ||
+    activeWorkspace?.role === "operator";
   const queryState = resolveQueryState({
     isLoading: detail.isLoading,
     isError: detail.isError,
@@ -153,10 +169,15 @@ export default function AgentTurnScreen() {
       : [],
   );
   const failed = item?.status === "failed";
+  const cancelled = item?.status === "cancelled";
+  const retryReady =
+    Boolean(item.can_retry) || failed || cancelled;
   const resultCopy = isWorking
     ? "小 Veya 正在处理这条指令"
     : failed
       ? "这件事需要你接手"
+      : cancelled
+        ? "任务已停止，输入和上下文已经保留。"
       : item?.result_summary || "结果已经整理好，可以查看下一步。";
   const resultMeta = isWorking
     ? "进度会自动保留"
@@ -164,6 +185,8 @@ export default function AgentTurnScreen() {
       ? null
     : failed
       ? "执行没有完成，仍然保留了当前上下文"
+      : cancelled
+        ? "已释放本次积分，可以重新处理"
       : [
           totalStepCount > 0 ? `${completedStepCount} 步已完成` : null,
           pendingWorkCount > 0 ? `${pendingWorkCount} 项待确认` : null,
@@ -171,20 +194,36 @@ export default function AgentTurnScreen() {
           .filter(Boolean)
           .join(" · ");
 
-  const submitFollowUp = async (reply: string) => {
-    const cleanReply = reply.trim();
-    if (!cleanReply || !workspaceId) return;
-    const isLink = /^https?:\/\/\S+$/i.test(cleanReply);
+  const confirmFollowUpCost = async () => {
+    if (!workspaceId) {
+      Alert.alert("工作区尚未准备好", "请稍候再继续这项任务。");
+      return false;
+    }
+    try {
+      const quote = await quoteMutation.mutateAsync();
+      return await confirmAgentQuote(quote);
+    } catch (reason) {
+      Alert.alert(
+        "无法确认本次费用",
+        reason instanceof Error ? reason.message : "请稍后重试。",
+      );
+      return false;
+    }
+  };
+
+  const sendFollowUpPayload = async (payload: {
+    input_type: "text" | "voice" | "image" | "link";
+    text?: string;
+    source_url?: string;
+    asset_ids?: string[];
+    audio_asset_id?: string;
+  }) => {
+    if (!workspaceId) return false;
     try {
       const turn = await sendTurn.mutateAsync({
-        input_type: isLink ? "link" : "text",
-        text: buildAgentFollowUpText({
-          previousInput: item.text,
-          previousResult: item.result_summary,
-          reply: cleanReply,
-        }),
-        source_url: isLink ? cleanReply : undefined,
+        ...payload,
         work_item_id: workItemId || undefined,
+        conversation_id: item.conversation_id ?? undefined,
         idempotencyKey: createIdempotencyKey("follow-up"),
       });
       router.replace({
@@ -195,10 +234,145 @@ export default function AgentTurnScreen() {
           workItemId: turn.created_work_item_ids[0] ?? "",
         },
       });
+      return true;
     } catch (reason) {
       const message =
         reason instanceof Error ? reason.message : "补充信息没有提交，请重试。";
       Alert.alert("没有发送", message);
+      return false;
+    }
+  };
+
+  const submitFollowUpText = async (reply: string) => {
+    const cleanReply = reply.trim();
+    if (!cleanReply || !(await confirmFollowUpCost())) return false;
+    const isLink = /^https?:\/\/\S+$/i.test(cleanReply);
+    return sendFollowUpPayload({
+      input_type: isLink ? "link" : "text",
+      text: isLink
+        ? undefined
+        : buildAgentFollowUpText({
+            previousInput: item.text,
+            previousResult: item.result_summary,
+            reply: cleanReply,
+          }),
+      source_url: isLink ? cleanReply : undefined,
+    });
+  };
+
+  const submitFollowUpImage = async (asset: ImagePickerAsset) => {
+    if (uploadingImage || !workspaceId || !effectiveToken) return;
+    if (!(await confirmFollowUpCost())) return;
+    setUploadingImage(true);
+    try {
+      const assetId = PREVIEW_MODE
+        ? "66666666-6666-4666-8666-666666666666"
+        : (
+            await uploadImageAsset(effectiveToken, workspaceId, {
+              uri: asset.uri,
+              name: asset.fileName ?? "agent-follow-up.jpg",
+              type: asset.mimeType ?? "image/jpeg",
+              file: asset.file,
+            })
+          ).id;
+      await sendFollowUpPayload({
+        input_type: "image",
+        text: buildAgentFollowUpText({
+          previousInput: item.text,
+          previousResult: item.result_summary,
+          reply: "请结合我刚上传的图片继续处理。",
+        }),
+        asset_ids: [assetId],
+      });
+    } catch (reason) {
+      Alert.alert(
+        "图片没有发送",
+        reason instanceof Error ? reason.message : "请重新选择图片。",
+      );
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
+  const submitFollowUpVoice = async (asset: AudioRecordingAsset) => {
+    if (voiceProcessing || !workspaceId || !effectiveToken) return;
+    if (!(await confirmFollowUpCost())) return;
+    setVoiceProcessing(true);
+    try {
+      const transcription = PREVIEW_MODE
+        ? {
+            asset_id: "77777777-7777-4777-8777-777777777777",
+            transcript: "请继续处理这个任务",
+          }
+        : await transcribeVoiceAsset(
+            effectiveToken,
+            workspaceId,
+            {
+              uri: asset.uri,
+              name: asset.name,
+              type: asset.type,
+              durationMs: asset.durationMs,
+              file: asset.file,
+            },
+            createIdempotencyKey("voice-asset"),
+          );
+      await sendFollowUpPayload({
+        input_type: "voice",
+        text: buildAgentFollowUpText({
+          previousInput: item.text,
+          previousResult: item.result_summary,
+          reply: transcription.transcript,
+        }),
+        audio_asset_id: transcription.asset_id,
+      });
+    } finally {
+      setVoiceProcessing(false);
+    }
+  };
+
+  const stopTask = () => {
+    Alert.alert(
+      "停止这条任务？",
+      "停止后不会扣除本次积分，输入和上下文会保留。",
+      [
+        { text: "继续处理", style: "cancel" },
+        {
+          text: "停止",
+          style: "destructive",
+          onPress: () => {
+            void cancelTurn.mutateAsync(turnId).catch((reason) => {
+              Alert.alert(
+                "暂时无法停止",
+                reason instanceof Error
+                  ? reason.message
+                  : "请稍后重试。",
+              );
+            });
+          },
+        },
+      ],
+    );
+  };
+
+  const retryTask = async () => {
+    try {
+      const next = await retryTurn.mutateAsync({
+        turnId,
+        idempotencyKey: createIdempotencyKey("retry"),
+      });
+      router.replace({
+        pathname: "/agent/[turnId]",
+        params: {
+          turnId: next.agent_turn_id,
+          workspaceId: workspaceId ?? "",
+          workItemId: next.created_work_item_ids[0] ?? "",
+        },
+      });
+    } catch (reason) {
+      Alert.alert(
+        "暂时无法重新处理",
+        reason instanceof Error ? reason.message : "请稍后重试。",
+      );
     }
   };
 
@@ -213,7 +387,7 @@ export default function AgentTurnScreen() {
         <ScrollView
           contentContainerStyle={[
             styles.content,
-            needsUserInput && styles.contentWithComposer,
+            needsUserInput && canOperate && styles.contentWithComposer,
           ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -224,7 +398,7 @@ export default function AgentTurnScreen() {
               <ActivityIndicator color={colors.muted} size="small" />
             ) : needsUserInput ? (
               <View style={styles.inputDot} />
-            ) : failed ? (
+            ) : failed || cancelled ? (
               <TriangleAlert color={colors.danger} size={12} strokeWidth={1.9} />
             ) : (
               <View style={styles.greenDot} />
@@ -233,7 +407,7 @@ export default function AgentTurnScreen() {
               style={[
                 styles.statusLineText,
                 needsUserInput && styles.statusLineTextNeedsInput,
-                failed && styles.statusLineTextFailed,
+                (failed || cancelled) && styles.statusLineTextFailed,
               ]}
             >
               {isWorking
@@ -242,6 +416,8 @@ export default function AgentTurnScreen() {
                   ? "待补充"
                   : failed
                     ? "需接手"
+                    : cancelled
+                      ? "已停止"
                     : "已完成"}
             </Text>
           </View>
@@ -253,8 +429,18 @@ export default function AgentTurnScreen() {
                 ? "补充一项信息后继续"
               : failed
                 ? "这件事需要你接手"
+                : cancelled
+                  ? "任务已停止"
                 : "结果已整理好"}
           </Text>
+
+          {!canOperate && (
+            <View style={styles.readOnly}>
+              <Text style={styles.readOnlyText}>
+                当前角色只能查看结果，不能继续输入、停止或重新处理。
+              </Text>
+            </View>
+          )}
 
           {!!item?.text && (
             <Text style={styles.subcopy} numberOfLines={3}>
@@ -336,7 +522,7 @@ export default function AgentTurnScreen() {
             </View>
           )}
 
-          {!isWorking && workItemId && (
+          {!isWorking && workItemId && canOperate && (
             <View style={styles.followUpSection}>
               <View style={styles.stepsHeader}>
                 <Text style={styles.sectionLabel}>待确认事项</Text>
@@ -388,91 +574,108 @@ export default function AgentTurnScreen() {
         </View>
         </ScrollView>
 
-        {needsUserInput ? (
-          <FollowUpComposer
-            sending={sendTurn.isPending}
-            onSend={submitFollowUp}
-          />
+        {needsUserInput && canOperate ? (
+          <View style={styles.followUpComposer}>
+            <Composer
+              sending={
+                sendTurn.isPending ||
+                quoteMutation.isPending ||
+                uploadingImage ||
+                voiceProcessing
+              }
+              voiceProcessing={voiceProcessing}
+              onSendText={submitFollowUpText}
+              onPickedImage={submitFollowUpImage}
+              onRecorded={submitFollowUpVoice}
+            />
+          </View>
         ) : (
-          !isWorking &&
-          workItemId && (
+          !isWorking && (retryReady || workItemId) && (
             <View style={styles.footer}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() =>
-                  router.replace({
-                    pathname: "/task/[workItemId]",
-                    params: {
-                      workItemId,
-                      workspaceId: workspaceId ?? "",
-                    },
-                  })
-                }
-                style={({ pressed }) => [
-                  styles.primary,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text style={styles.primaryText}>查看完整记录</Text>
-              </Pressable>
+              <View style={styles.footerActions}>
+                {retryReady && canOperate && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="重新处理"
+                    disabled={retryTurn.isPending}
+                    onPress={() => void retryTask()}
+                    style={({ pressed }) => [
+                      styles.primary,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    {retryTurn.isPending ? (
+                      <ActivityIndicator color={colors.white} size="small" />
+                    ) : (
+                      <>
+                        <RotateCcw
+                          color={colors.white}
+                          size={16}
+                          strokeWidth={2}
+                        />
+                        <Text style={styles.primaryText}>重新处理</Text>
+                      </>
+                    )}
+                  </Pressable>
+                )}
+                {!!workItemId && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="查看完整记录"
+                    onPress={() =>
+                      router.replace({
+                        pathname: "/task/[workItemId]",
+                        params: {
+                          workItemId,
+                          workspaceId: workspaceId ?? "",
+                        },
+                      })
+                    }
+                    style={({ pressed }) => [
+                      retryReady && canOperate
+                        ? styles.secondary
+                        : styles.primary,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    <Text
+                      style={
+                        retryReady && canOperate
+                          ? styles.secondaryText
+                          : styles.primaryText
+                      }
+                    >
+                      查看完整记录
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
             </View>
           )
         )}
+
+        {isWorking && canOperate && (
+          <View style={styles.footer}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="停止处理"
+              disabled={cancelTurn.isPending}
+              onPress={stopTask}
+              style={({ pressed }) => [
+                styles.stopButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              {cancelTurn.isPending ? (
+                <ActivityIndicator color={colors.danger} size="small" />
+              ) : (
+                <Text style={styles.stopButtonText}>停止处理</Text>
+              )}
+            </Pressable>
+          </View>
+        )}
       </SafeAreaView>
     </KeyboardAvoidingView>
-  );
-}
-
-function FollowUpComposer({
-  sending,
-  onSend,
-}: {
-  sending: boolean;
-  onSend: (text: string) => Promise<void>;
-}) {
-  const [value, setValue] = useState("");
-  const canSend = Boolean(value.trim()) && !sending;
-
-  const submit = async () => {
-    if (!canSend) return;
-    const text = value.trim();
-    setValue("");
-    await onSend(text);
-  };
-
-  return (
-    <View style={styles.composer}>
-      <View style={styles.composerField}>
-        <TextInput
-          value={value}
-          onChangeText={setValue}
-          placeholder="粘贴 1688 链接，或补充信息…"
-          placeholderTextColor={colors.faint}
-          style={[styles.composerInput, webInputReset]}
-          multiline
-          maxLength={2000}
-          editable={!sending}
-          accessibilityLabel="补充 Agent 任务信息"
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="发送补充信息"
-          disabled={!canSend}
-          onPress={() => void submit()}
-          style={({ pressed }) => [
-            styles.composerSend,
-            !canSend && styles.composerSendDisabled,
-            pressed && canSend && styles.pressed,
-          ]}
-        >
-          {sending ? (
-            <ActivityIndicator color={colors.white} size="small" />
-          ) : (
-            <ArrowUp color={colors.white} size={18} strokeWidth={2.2} />
-          )}
-        </Pressable>
-      </View>
-    </View>
   );
 }
 
@@ -493,7 +696,8 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 16,
     paddingTop: 12,
-    paddingBottom: 112,
+    // 为停止/重试双按钮和底部安全区留出固定空间，避免正文被遮挡。
+    paddingBottom: 168,
   },
   contentWithComposer: {
     paddingBottom: 28,
@@ -509,6 +713,18 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.035,
     shadowRadius: 18,
     elevation: 1,
+  },
+  readOnly: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: radii.small,
+    backgroundColor: colors.surface,
+  },
+  readOnlyText: {
+    color: colors.muted,
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    lineHeight: 18,
   },
   statusLine: {
     flexDirection: "row",
@@ -746,10 +962,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
   },
-  composer: {
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 10,
+  followUpComposer: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
     backgroundColor: colors.surface,
@@ -797,6 +1010,9 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     backgroundColor: colors.surface,
   },
+  footerActions: {
+    gap: 8,
+  },
   primary: {
     minHeight: 52,
     flexDirection: "row",
@@ -810,6 +1026,36 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontFamily: fonts.semibold,
     fontSize: 17,
+  },
+  secondary: {
+    minHeight: 50,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.cardBorder,
+    borderRadius: 14,
+    backgroundColor: colors.white,
+  },
+  secondaryText: {
+    color: colors.ink,
+    fontFamily: fonts.semibold,
+    fontSize: 16,
+  },
+  stopButton: {
+    minHeight: 50,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.dangerLine,
+    borderRadius: 14,
+    backgroundColor: colors.dangerSoft,
+  },
+  stopButtonText: {
+    color: colors.danger,
+    fontFamily: fonts.semibold,
+    fontSize: 16,
   },
   pressed: {
     opacity: 0.88,

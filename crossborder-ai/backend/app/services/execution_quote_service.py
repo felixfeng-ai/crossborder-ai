@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.access_control import check_feature_access
@@ -261,7 +261,132 @@ async def _build_quote_snapshot(
                 "credit_cost": credits,
             }
         )
-    elif capability == "agent.run":
+    elif capability == "media.generate_direct_video":
+        quality_tier = str(parameters.get("quality_tier") or "draft")
+        duration = int(parameters.get("duration") or 4)
+        credits = estimate_quality_credits(quality_tier, duration)
+        if not check_feature_access(user, "ai_video"):
+            blockers.append("视频生成仅限专业版套餐使用")
+        title = "生成商品图生视频"
+        summary = f"{quality_tier} · {duration} 秒"
+        charge_mode = "reserve_and_settle"
+        refund_policy = "full_on_failure"
+        actions.append(
+            {
+                "action_id": capability,
+                "title": title,
+                "summary": summary,
+                "platform": "internal",
+                "target_type": "video_task",
+                "target_id": target_id,
+                "kind": "generate",
+                "writes_external_platform": False,
+                "uses_external_provider": True,
+                "irreversible": False,
+                "requires_permission": True,
+                "risk_level": "medium",
+                "credit_cost": credits,
+            }
+        )
+    elif capability == "marketing.video_render":
+        from app.models.marketing_video import MarketingVideoProject
+
+        project = None
+        try:
+            project_id = UUID(target_id)
+        except (TypeError, ValueError):
+            project_id = None
+        if project_id is not None:
+            project = (
+                await db.execute(
+                    select(MarketingVideoProject).where(
+                        MarketingVideoProject.id == project_id,
+                        MarketingVideoProject.workspace_id == workspace_id,
+                        MarketingVideoProject.user_id == user.id,
+                    )
+                )
+            ).scalar_one_or_none()
+        if project is None:
+            credits = 0
+            blockers.append("营销视频项目不存在")
+            title = "生成营销成片"
+            summary = "项目不存在或无权访问"
+            action_id = capability
+        else:
+            credits = int(project.credits_estimated or 0)
+            if project.status != "brief_ready":
+                blockers.append("当前项目状态不允许开始渲染")
+            if not check_feature_access(user, "ai_video"):
+                blockers.append("视频生成仅限专业版套餐使用")
+            title = (
+                "生成专业分镜成片"
+                if project.mode == "script"
+                else "生成营销成片"
+            )
+            summary = f"{project.product_name} · {project.duration} 秒"
+            action_id = capability
+        charge_mode = "reserve_and_settle"
+        refund_policy = "full_on_failure"
+        actions.append(
+            {
+                "action_id": action_id,
+                "title": title,
+                "summary": summary,
+                "platform": "internal",
+                "target_type": "marketing_video_project",
+                "target_id": target_id,
+                "kind": "generate",
+                "writes_external_platform": False,
+                "uses_external_provider": True,
+                "irreversible": False,
+                "requires_permission": True,
+                "risk_level": "medium",
+                "credit_cost": credits,
+            }
+        )
+    elif capability == "batch.ai_listing":
+        from app.models.batch_job import BatchJob
+
+        pending_count = int(
+            (
+                await db.execute(
+                    select(func.count(BatchJob.id)).where(
+                        BatchJob.user_id == user.id,
+                        BatchJob.workspace_id == workspace_id,
+                        BatchJob.status == "pending",
+                    )
+                )
+            ).scalar()
+            or 0
+        )
+        planned_count = min(pending_count, 20)
+        credits = planned_count
+        if planned_count == 0:
+            blockers.append("没有待处理的批量任务")
+        if not check_feature_access(user, "batch_ai"):
+            blockers.append("批量 AI 处理仅限 Standard 及以上套餐使用")
+        title = "批量 AI 生成 Listing"
+        summary = f"本次最多处理 {planned_count} 条，按成功条数扣积分"
+        charge_mode = "after_success"
+        refund_policy = "no_charge_on_failure"
+        actions.append(
+            {
+                "action_id": capability,
+                "title": title,
+                "summary": summary,
+                "platform": "internal",
+                "target_type": "batch_job_batch",
+                "target_id": target_id or "pending",
+                "kind": "generate",
+                "writes_external_platform": False,
+                "uses_external_provider": True,
+                "irreversible": False,
+                "requires_permission": True,
+                "risk_level": "low",
+                "credit_cost": credits,
+            }
+        )
+    elif capability in {"agent.run", "agent.turn"}:
         credits = AGENT_RUN_COST
         agent_quote = build_agent_quote(user)
         if not agent_quote.get("entitled", True):
@@ -670,3 +795,75 @@ async def consume_execution_quote(
         quote.confirmed_at = _now()
     await db.flush()
     return quote
+
+
+def parse_quote_header(raw_quote_id: str | None) -> UUID | None:
+    """解析可选请求头中的报价 ID；空值保持旧客户端兼容。"""
+
+    normalized = str(raw_quote_id or "").strip()
+    if not normalized:
+        return None
+    try:
+        return UUID(normalized)
+    except ValueError as exc:
+        raise ExecutionQuoteChanged("执行报价格式无效，请重新获取报价") from exc
+
+
+async def validate_optional_execution_quote(
+    db: AsyncSession,
+    raw_quote_id: str | None,
+    *,
+    user: User,
+    workspace_id: UUID,
+    capability: str,
+    target_id: str,
+    parameters: dict[str, Any],
+) -> UUID | None:
+    """存在报价头时执行落库前校验，不消费报价。"""
+
+    quote_id = parse_quote_header(raw_quote_id)
+    if quote_id is None:
+        return None
+    await validate_execution_quote(
+        db,
+        quote_id=quote_id,
+        user=user,
+        workspace_id=workspace_id,
+        capability=capability,
+        target_id=target_id,
+        parameters=parameters,
+        allow_awaiting_confirmation=False,
+    )
+    return quote_id
+
+
+async def consume_optional_execution_quote(
+    db: AsyncSession,
+    raw_quote_id: str | None,
+    *,
+    user: User,
+    workspace_id: UUID,
+    capability: str,
+    target_id: str,
+    parameters: dict[str, Any],
+    reference_type: str,
+    reference_id: str,
+) -> UUID | None:
+    """存在报价头时消费报价并绑定任务；空值兼容旧客户端。"""
+
+    quote_id = parse_quote_header(raw_quote_id)
+    if quote_id is None:
+        return None
+    await consume_execution_quote(
+        db,
+        quote_id=quote_id,
+        user=user,
+        workspace_id=workspace_id,
+        capability=capability,
+        target_id=target_id,
+        parameters=parameters,
+        allow_awaiting_confirmation=False,
+        reference_type=reference_type,
+        reference_id=reference_id,
+    )
+    return quote_id

@@ -24,6 +24,8 @@ import { Label } from '@/components/ui/label'
 import { ProductReferencePicker } from '@/components/videos/ProductReferencePicker'
 import { VideoQualityControls } from '@/components/videos/VideoQualityControls'
 import { CreativeTrendInlinePanel } from '@/components/videos/CreativeTrendInlinePanel'
+import { ExecutionQuoteDialog } from '@/components/execution/ExecutionQuoteDialog'
+import { useExecutionQuoteFlow } from '@/features/execution-quote/useExecutionQuoteFlow'
 import {
   buildMarketingPipeline,
   buildVideoIdeaFromCreativeTrend,
@@ -111,6 +113,7 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
   const [qualityTier, setQualityTier] = useState(DEFAULT_QUALITY_TIER)
   const [stylePreset, setStylePreset] = useState('authentic_lifestyle')
   const [actionError, setActionError] = useState('')
+  const quoteFlow = useExecutionQuoteFlow()
 
   // 能力、素材和历史独立加载；供应商未配置时仍允许浏览已有项目。
   const capabilitiesQuery = useQuery<MarketingCapabilities>({
@@ -298,9 +301,17 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
 
   // 生成成片是异步动作，接口返回只代表已排队，最终状态继续由详情轮询确认。
   const renderMutation = useMutation({
-    mutationFn: async (projectId: string) => {
+    mutationFn: async ({
+      projectId,
+      quoteId,
+    }: {
+      projectId: string
+      quoteId: string
+    }) => {
       const response = await apiClient.post(
         `/marketing-videos/projects/${projectId}/render`,
+        undefined,
+        { headers: { 'X-Execution-Quote-Id': quoteId } },
       )
       return response.data as MarketingVideoProject
     },
@@ -314,6 +325,18 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
     },
     onError: (error) => setActionError(toErrorMessage(error, '营销成片生成失败')),
   })
+
+  const handleRender = (projectId: string) => {
+    if (quoteFlow.requesting || renderMutation.isPending) return
+    void quoteFlow.requestQuote({
+      capability: 'marketing.video_render',
+      targetId: projectId,
+      parameters: {},
+      onConfirmed: (quoteId) => {
+        renderMutation.mutate({ projectId, quoteId })
+      },
+    })
+  }
 
   const cancelMutation = useMutation({
     mutationFn: async (projectId: string) => {
@@ -498,7 +521,7 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
           {project ? (
             <ProjectWorkspace
               project={project}
-              onRender={() => renderMutation.mutate(project.id)}
+              onRender={() => handleRender(project.id)}
               onCancel={() => cancelMutation.mutate(project.id)}
               canRender={Boolean(capabilities?.enabled)}
               rendering={renderMutation.isPending}
@@ -662,6 +685,13 @@ export default function MarketingVideosPage({ embedded = false }: { embedded?: b
           </section>
         </aside>
       </div>
+      <ExecutionQuoteDialog
+        quote={quoteFlow.quote}
+        confirming={quoteFlow.confirming}
+        error={quoteFlow.error}
+        onCancel={quoteFlow.cancelQuote}
+        onConfirm={() => void quoteFlow.confirmQuote()}
+      />
     </motion.div>
   )
 }

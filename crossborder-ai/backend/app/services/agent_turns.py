@@ -223,6 +223,7 @@ async def create_agent_turn(
     conversation_id: UUID | None = None,
     campaign_id: UUID | None = None,
     work_item_id: UUID | None = None,
+    execution_quote_id: str | None = None,
 ) -> tuple[AgentTurn, AgentTask, WorkItem]:
     audio_asset: AudioAsset | None = None
     final_text = text
@@ -253,6 +254,40 @@ async def create_agent_turn(
         raise AgentTurnAssetError("语音输入缺少已转写的语音素材")
 
     unique_asset_ids = list(dict.fromkeys(asset_ids))
+    quote_parameters = {
+        "input_type": input_type,
+        "text": text or "",
+        "source_url": source_url or "",
+        "asset_ids": [str(item) for item in unique_asset_ids],
+        "audio_asset_id": (
+            str(audio_asset_id) if audio_asset_id is not None else ""
+        ),
+    }
+    quote_uuid = None
+    if execution_quote_id:
+        from app.models.user import User
+        from app.services.execution_quote_service import (
+            ExecutionQuoteError,
+            parse_quote_header,
+            validate_optional_execution_quote,
+        )
+
+        actor = await db.get(User, actor_user_id)
+        if actor is None:
+            raise AgentTurnContextError("当前用户不存在")
+        try:
+            quote_uuid = parse_quote_header(execution_quote_id)
+            await validate_optional_execution_quote(
+                db,
+                execution_quote_id,
+                user=actor,
+                workspace_id=workspace_id,
+                capability="agent.turn",
+                target_id=str(workspace_id),
+                parameters=quote_parameters,
+            )
+        except ExecutionQuoteError:
+            raise
     if unique_asset_ids:
         owned_assets = (
             await db.execute(
@@ -435,9 +470,32 @@ async def create_agent_turn(
         ),
         idempotency_key=f"mobile:{turn.id}",
         cost=1,
+        execution_quote_id=quote_uuid,
     )
     db.add(task)
     await db.flush()
+    if execution_quote_id:
+        from app.models.user import User
+        from app.services.execution_quote_service import (
+            ExecutionQuoteError,
+            consume_optional_execution_quote,
+        )
+
+        actor = await db.get(User, actor_user_id)
+        try:
+            await consume_optional_execution_quote(
+                db,
+                execution_quote_id,
+                user=actor,
+                workspace_id=workspace_id,
+                capability="agent.turn",
+                target_id=str(workspace_id),
+                parameters=quote_parameters,
+                reference_type="agent_task",
+                reference_id=str(task.id),
+            )
+        except ExecutionQuoteError:
+            raise
 
     work_item = await create_work_item(
         db,

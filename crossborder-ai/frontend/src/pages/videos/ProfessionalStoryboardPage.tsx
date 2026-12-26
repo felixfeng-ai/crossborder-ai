@@ -18,6 +18,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ProductReferencePicker } from '@/components/videos/ProductReferencePicker'
 import { VideoQualityControls } from '@/components/videos/VideoQualityControls'
+import { ExecutionQuoteDialog } from '@/components/execution/ExecutionQuoteDialog'
+import { useExecutionQuoteFlow } from '@/features/execution-quote/useExecutionQuoteFlow'
 import {
   projectStatusLabel,
   shotStatusLabel,
@@ -88,6 +90,7 @@ export default function ProfessionalStoryboardPage() {
   const [selectedProjectId, setSelectedProjectId] = useState('')
   const [activeProject, setActiveProject] = useState<MarketingVideoProject | null>(null)
   const [actionError, setActionError] = useState('')
+  const quoteFlow = useExecutionQuoteFlow()
 
   // 专业分镜复用营销视频能力配置，但只展示 script 模式项目。
   const capabilitiesQuery = useQuery<MarketingCapabilities>({
@@ -244,9 +247,17 @@ export default function ProfessionalStoryboardPage() {
   })
 
   const renderMutation = useMutation({
-    mutationFn: async (projectId: string) => {
+    mutationFn: async ({
+      projectId,
+      quoteId,
+    }: {
+      projectId: string
+      quoteId: string
+    }) => {
       const response = await apiClient.post(
         `/marketing-videos/projects/${projectId}/render`,
+        undefined,
+        { headers: { 'X-Execution-Quote-Id': quoteId } },
       )
       return response.data as MarketingVideoProject
     },
@@ -260,6 +271,18 @@ export default function ProfessionalStoryboardPage() {
     },
     onError: (error) => setActionError(toErrorMessage(error, '分镜渲染提交失败')),
   })
+
+  const handleRender = (projectId: string) => {
+    if (quoteFlow.requesting || renderMutation.isPending) return
+    void quoteFlow.requestQuote({
+      capability: 'marketing.video_render',
+      targetId: projectId,
+      parameters: {},
+      onConfirmed: (quoteId) => {
+        renderMutation.mutate({ projectId, quoteId })
+      },
+    })
+  }
 
   const cancelMutation = useMutation({
     mutationFn: async (projectId: string) => {
@@ -552,7 +575,7 @@ export default function ProfessionalStoryboardPage() {
                 {project.status === 'brief_ready' && (
                   <Button
                     className="w-full"
-                    onClick={() => renderMutation.mutate(project.id)}
+                    onClick={() => handleRender(project.id)}
                     disabled={renderMutation.isPending}
                   >
                     {renderMutation.isPending ? (
@@ -632,6 +655,13 @@ export default function ProfessionalStoryboardPage() {
           </section>
         </aside>
       </div>
+      <ExecutionQuoteDialog
+        quote={quoteFlow.quote}
+        confirming={quoteFlow.confirming}
+        error={quoteFlow.error}
+        onCancel={quoteFlow.cancelQuote}
+        onConfirm={() => void quoteFlow.confirmQuote()}
+      />
     </motion.div>
   )
 }

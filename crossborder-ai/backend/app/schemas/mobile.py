@@ -463,6 +463,7 @@ class AgentTurnRequest(BaseModel):
     conversation_id: UUID | None = None
     # 营销 Agent 必须显式绑定活动，避免模型脱离真实活动事实。
     campaign_id: UUID | None = None
+    execution_quote_id: str | None = Field(default=None, max_length=64)
 
 
 class AgentTurnResponse(BaseModel):

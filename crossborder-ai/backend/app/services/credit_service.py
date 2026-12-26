@@ -24,6 +24,7 @@ async def add_credits(
     feature: str,
     reference_type: str | None = None,
     reference_id: str | None = None,
+    quote_id=None,
     description: str = "",
 ) -> int:
     """兼容退款/补偿调用，统一进入购买积分钱包。"""
@@ -34,6 +35,7 @@ async def add_credits(
         feature=feature,
         reference_type=reference_type,
         reference_id=reference_id,
+        quote_id=quote_id,
         description=description,
     )
 

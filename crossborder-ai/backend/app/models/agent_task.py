@@ -64,6 +64,12 @@ class AgentTask(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # 任务消耗积分（agent_run=1，agent_workflow=2），成功才扣
     cost: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    execution_quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("execution_quotes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     # 已尝试执行次数（僵尸任务重新入队时递增）
     attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 

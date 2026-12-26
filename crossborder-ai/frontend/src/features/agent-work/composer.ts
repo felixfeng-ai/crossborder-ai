@@ -14,6 +14,7 @@ export interface AgentTurnPayload {
   source_url?: string
   asset_ids?: string[]
   audio_asset_id?: string
+  execution_quote_id?: string
 }
 
 function isHttpUrl(value: string): boolean {

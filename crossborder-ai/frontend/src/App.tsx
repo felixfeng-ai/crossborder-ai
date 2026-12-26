@@ -71,6 +71,9 @@ const AdminAnalyticsPage = lazyWithRetry(() => import('@/pages/admin/AdminAnalyt
 const AdminPerformancePage = lazyWithRetry(() => import('@/pages/admin/AdminPerformancePage'))
 const AdminPlansPage = lazyWithRetry(() => import('@/pages/admin/AdminPlansPage'))
 const AdminFeedbackPage = lazyWithRetry(() => import('@/pages/admin/AdminFeedbackPage'))
+const AdminExecutionQuotesPage = lazyWithRetry(
+  () => import('@/pages/admin/AdminExecutionQuotesPage'),
+)
 const AdminAuditPage = lazyWithRetry(() => import('@/pages/admin/AdminAuditPage'))
 const AdminProvidersPage = lazyWithRetry(() => import('@/pages/admin/AdminProvidersPage'))
 const AdminPoliciesPage = lazyWithRetry(() => import('@/pages/admin/AdminPoliciesPage'))
@@ -116,6 +119,7 @@ export default function App() {
         <Route path="plans" element={<AdminPlansPage />} />
         <Route path="orders" element={<AdminUpgradesPage />} />
         <Route path="feedback" element={<AdminFeedbackPage />} />
+        <Route path="execution-quotes" element={<AdminExecutionQuotesPage />} />
         <Route path="audit" element={<AdminAuditPage />} />
         <Route path="providers" element={<AdminProvidersPage />} />
         <Route path="policies" element={<AdminPoliciesPage />} />

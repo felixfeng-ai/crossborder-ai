@@ -339,10 +339,14 @@ async def start_marketing_project(
     db: AsyncSession,
     project: MarketingVideoProject,
     user: User,
+    *,
+    execution_quote_id=None,
 ) -> None:
     """提交项目中的全部分镜；全部受理后才扣除项目积分。"""
     if project.status != "brief_ready":
         raise ValueError("当前营销方案不能重复渲染")
+    if execution_quote_id is not None:
+        project.execution_quote_id = execution_quote_id
     locked_user = (
         await db.execute(
             select(User).where(User.id == user.id).with_for_update()
@@ -425,6 +429,7 @@ async def start_marketing_project(
         feature="marketing_video",
         reference_type="marketing_video_project",
         reference_id=str(project.id),
+        quote_id=project.execution_quote_id,
         description="营销成片渲染",
     )
     project.status = "rendering"
@@ -459,6 +464,7 @@ async def _refund_marketing_project(
         feature="marketing_video_refund",
         reference_type="marketing_video_project",
         reference_id=str(project.id),
+        quote_id=project.execution_quote_id,
         description="营销成片失败自动退还积分",
     )
     project.credits_refunded += refundable

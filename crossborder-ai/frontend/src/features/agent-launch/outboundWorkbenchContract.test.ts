@@ -80,16 +80,23 @@ describe('AI 出海工作台主链路契约', () => {
     expect(publicPage).toContain('click_id')
   })
 
-  it('今日 Agent 提交前展示原始输入、预计积分并二次确认', () => {
+  it('今日 Agent 使用统一执行报价并在确认后提交', () => {
     const source = readSource(
       'src/components/agent-work/CrossSurfaceComposer.tsx',
     )
+    const dialog = readSource(
+      'src/components/execution/ExecutionQuoteDialog.tsx',
+    )
 
-    expect(source).toContain('/agent/quote')
-    expect(source).toContain('原始输入')
-    expect(source).toContain('预计消耗')
-    expect(source).toContain('确认开始分析')
-    expect(source).toContain('can_execute')
+    expect(source).toContain('useExecutionQuoteFlow')
+    expect(source).toContain("capability: 'agent.turn'")
+    expect(source).toContain('execution_quote_id: quoteId')
+    expect(source).toContain('ExecutionQuoteDialog')
+    expect(source).not.toContain('/agent/quote')
+    expect(dialog).toContain('执行报价')
+    expect(dialog).toContain('预计积分')
+    expect(dialog).toContain('确认前不会扣积分')
+    expect(dialog).toContain('成功后扣')
   })
 
   it('营销决策页展示关联验证证据并可回到实验', () => {

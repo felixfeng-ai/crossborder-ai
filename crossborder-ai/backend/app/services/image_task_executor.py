@@ -367,6 +367,7 @@ async def _charge_completed_image_task(db: AsyncSession, task_id: UUID) -> None:
         feature="ai_image",
         reference_type="image_task",
         reference_id=str(task.id),
+        quote_id=task.execution_quote_id,
         description=f"AI 图片生成 {task.num_outputs} 张",
     )
     task.credits_charged = task.credits_cost

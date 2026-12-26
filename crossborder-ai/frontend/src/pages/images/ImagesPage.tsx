@@ -20,6 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Input } from '@/components/ui/input'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
+import { ExecutionQuoteDialog } from '@/components/execution/ExecutionQuoteDialog'
 import { ImageModeTabs } from '@/components/images/ImageModeTabs'
 import { ImageEditingPanel } from '@/components/images/ImageEditingPanel'
 import { ReferenceImagePicker } from '@/components/images/ReferenceImagePicker'
@@ -40,6 +41,7 @@ import {
   validateImageUpload,
 } from '@/lib/images/upload'
 import { useAgentPageContext } from '@/lib/agent/useAgentPageContext'
+import { useExecutionQuoteFlow } from '@/features/execution-quote/useExecutionQuoteFlow'
 import {
   IMAGE_ASPECT_RATIOS,
   IMAGE_GENERATION_MODES,
@@ -202,6 +204,7 @@ export default function ImagesPage() {
   })
   const generationPending =
     generationState === 'submitting' || generationState === 'generating'
+  const quoteFlow = useExecutionQuoteFlow()
 
   // 全局 Agent 需要知道当前图片和平台上下文，才能回答“处理这张图”之类的指令。
   useAgentPageContext({
@@ -266,7 +269,7 @@ export default function ImagesPage() {
 
   // 生成任务先提交并拿到 task_id，再轮询终态，不能把“已提交”误报为完成。
   const generateMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (quoteId?: string) => {
       const error = validateImageGeneration({
         mode,
         prompt,
@@ -306,7 +309,13 @@ export default function ImagesPage() {
         numOutputs,
         idempotencyKey: crypto.randomUUID(),
       })
-      const response = await apiClient.post('/images/generate', request)
+      const response = await apiClient.post(
+        '/images/generate',
+        request,
+        quoteId
+          ? { headers: { 'X-Execution-Quote-Id': quoteId } }
+          : undefined,
+      )
       setGenerationState('generating')
       const task = await waitForImageTask(
         response.data.task_id,
@@ -341,6 +350,27 @@ export default function ImagesPage() {
       setActionError(toErrorMessage(error, '图片生成失败'))
     },
   })
+
+  const handleGenerate = () => {
+    if (validationError || generationPending || quoteFlow.requesting) return
+    if (mode === 'platform_white') {
+      generateMutation.mutate(undefined)
+      return
+    }
+    void quoteFlow.requestQuote({
+      capability: 'media.generate_image',
+      targetId: '',
+      parameters: {
+        mode,
+        quality_tier: qualityTier,
+        num_outputs: numOutputs,
+        reference_asset_ids: referenceAssetIds,
+      },
+      onConfirmed: (quoteId) => {
+        generateMutation.mutate(quoteId)
+      },
+    })
+  }
 
   const chooseFile = (files?: FileList | null) => {
     const file = files?.[0]
@@ -690,17 +720,23 @@ export default function ImagesPage() {
             <div className="border-t border-border pt-4 pr-20 lg:pr-0">
               <Button
                 className="h-10 w-full justify-between px-4"
-                onClick={() => generateMutation.mutate()}
-                disabled={Boolean(validationError) || generationPending}
+                onClick={handleGenerate}
+                disabled={
+                  Boolean(validationError) ||
+                  generationPending ||
+                  quoteFlow.requesting
+                }
                 title={validationError || undefined}
               >
                 <span className="inline-flex items-center">
-                  {generationPending ? (
+                  {generationPending || quoteFlow.requesting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   ) : (
                     <Sparkles className="mr-2 h-4 w-4" />
                   )}
-                  {generationState === 'submitting'
+                  {quoteFlow.requesting
+                    ? '正在核对报价...'
+                    : generationState === 'submitting'
                     ? '提交中...'
                     : generationState === 'generating'
                       ? '生成中...'
@@ -1013,6 +1049,13 @@ export default function ImagesPage() {
         onConfirm={() => {
           if (deleteTarget) deleteMutation.mutate(deleteTarget)
         }}
+      />
+      <ExecutionQuoteDialog
+        quote={quoteFlow.quote}
+        confirming={quoteFlow.confirming}
+        error={quoteFlow.error}
+        onCancel={quoteFlow.cancelQuote}
+        onConfirm={() => void quoteFlow.confirmQuote()}
       />
     </motion.div>
   )

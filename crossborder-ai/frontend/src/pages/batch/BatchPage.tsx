@@ -19,6 +19,8 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { ExecutionQuoteDialog } from '@/components/execution/ExecutionQuoteDialog'
+import { useExecutionQuoteFlow } from '@/features/execution-quote/useExecutionQuoteFlow'
 import apiClient from '@/api/client'
 import { toErrorMessage } from '@/utils/errorMessage'
 
@@ -67,6 +69,7 @@ export default function BatchPage() {
   // ── 状态管理 ──────────────────────────────────────────────
   const [page, setPage] = useState(1)
   const [statusFilter, setStatusFilter] = useState<string | null>(null)
+  const quoteFlow = useExecutionQuoteFlow()
 
   // ── 查询：获取任务列表 ────────────────────────────────────
   const { data, isLoading } = useQuery<JobListResponse>({
@@ -108,8 +111,14 @@ export default function BatchPage() {
   })
 
   const processAiMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiClient.post('/batch/process-ai')
+    mutationFn: async (quoteId?: string) => {
+      const res = await apiClient.post(
+        '/batch/process-ai',
+        undefined,
+        quoteId
+          ? { headers: { 'X-Execution-Quote-Id': quoteId } }
+          : undefined,
+      )
       return res.data
     },
     onSuccess: () => {
@@ -117,6 +126,18 @@ export default function BatchPage() {
       queryClient.invalidateQueries({ queryKey: ['products'] })
     },
   })
+
+  const handleProcessAi = () => {
+    if (!hasPending || processAiMutation.isPending || quoteFlow.requesting) return
+    void quoteFlow.requestQuote({
+      capability: 'batch.ai_listing',
+      targetId: 'pending',
+      parameters: {},
+      onConfirmed: (quoteId) => {
+        processAiMutation.mutate(quoteId)
+      },
+    })
+  }
 
   const hasPending = data?.items?.some((job) => job.status === 'pending') ?? false
 
@@ -178,10 +199,10 @@ export default function BatchPage() {
           variant="outline"
           size="sm"
           className="gap-1.5"
-          disabled={!hasPending || processAiMutation.isPending}
-          onClick={() => processAiMutation.mutate()}
+          disabled={!hasPending || processAiMutation.isPending || quoteFlow.requesting}
+          onClick={handleProcessAi}
         >
-          {processAiMutation.isPending
+          {processAiMutation.isPending || quoteFlow.requesting
             ? <Loader2 className="h-4 w-4 animate-spin" />
             : <Sparkles className="h-4 w-4" />}
           AI 批量生成
@@ -381,6 +402,13 @@ export default function BatchPage() {
           )}
         </CardContent>
       </Card>
+      <ExecutionQuoteDialog
+        quote={quoteFlow.quote}
+        confirming={quoteFlow.confirming}
+        error={quoteFlow.error}
+        onCancel={quoteFlow.cancelQuote}
+        onConfirm={() => void quoteFlow.confirmQuote()}
+      />
     </motion.div>
   )
 }

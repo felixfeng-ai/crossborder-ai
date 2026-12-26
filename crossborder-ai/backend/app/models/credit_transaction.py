@@ -42,6 +42,12 @@ class CreditTransaction(Base):
     wallet_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     reference_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     reference_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
+    quote_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("execution_quotes.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     description: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(

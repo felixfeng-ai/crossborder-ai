@@ -426,6 +426,7 @@ async def execute_agent_task(task_id) -> None:
                     feature=task.task_type,
                     reference_type="agent_task",
                     reference_id=str(task.id),
+                    quote_id=task.execution_quote_id,
                     description="AI Agent 任务执行",
                 )
             except InsufficientCreditsError as e:

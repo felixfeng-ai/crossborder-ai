@@ -31,6 +31,7 @@ from app.routers import auth, users, products, content, images, videos, marketin
 from app.routers import (
     telemetry,
     admin_analytics,
+    admin_execution_quotes,
     feedback,
     admin_feedback,
     admin_plans,
@@ -269,6 +270,7 @@ app.include_router(compliance.router, prefix=API_PREFIX)
 app.include_router(releases.router, prefix=API_PREFIX)
 app.include_router(telemetry.router, prefix=API_PREFIX)
 app.include_router(admin_analytics.router, prefix=API_PREFIX)
+app.include_router(admin_execution_quotes.router, prefix=API_PREFIX)
 app.include_router(feedback.router, prefix=API_PREFIX)
 app.include_router(admin_feedback.router, prefix=API_PREFIX)
 app.include_router(admin_plans.router, prefix=API_PREFIX)

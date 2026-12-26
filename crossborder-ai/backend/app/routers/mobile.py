@@ -135,6 +135,7 @@ from app.services.agent_turns import (
     create_agent_turn,
     get_agent_turn_detail,
 )
+from app.services.execution_quote_service import ExecutionQuoteError
 from app.services.mobile_events import stream_workspace_events
 from app.services.mobile_outbound import (
     MobileOutboundNotFound,
@@ -2905,6 +2906,7 @@ async def create_turn(
             conversation_id=payload.conversation_id,
             campaign_id=payload.campaign_id,
             work_item_id=payload.work_item_id,
+            execution_quote_id=payload.execution_quote_id,
         )
     except AgentTurnConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -2912,6 +2914,11 @@ async def create_turn(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except AgentTurnContextError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ExecutionQuoteError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
 
     try:
         task_input = json.loads(task.input or "{}")

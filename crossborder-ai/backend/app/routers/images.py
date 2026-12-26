@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -1117,6 +1117,10 @@ def _configured_image_providers() -> dict[str, bool]:
 async def generate_image(
     payload: GenerateImageRequest,
     request: Request,
+    execution_quote_id: Optional[str] = Header(
+        None,
+        alias="X-Execution-Quote-Id",
+    ),
     current_user: User = Depends(get_current_user),
     context: WorkspaceContext = Depends(get_web_workspace),
     _ratelimit=Depends(RateLimit("ai_generate")),
@@ -1298,6 +1302,44 @@ async def generate_image(
         ],
         idempotency_key=payload.idempotency_key,
     )
+    quote_parameters = {
+        "mode": mode,
+        "quality_tier": quality_tier or "fast",
+        "num_outputs": payload.num_outputs,
+        "reference_asset_ids": [
+            str(asset.id) for asset in reference_assets
+        ],
+    }
+    if execution_quote_id:
+        from app.services.execution_quote_service import (
+            ExecutionQuoteError,
+            consume_optional_execution_quote,
+        )
+
+        try:
+            consumed_quote_id = await consume_optional_execution_quote(
+                db,
+                execution_quote_id,
+                user=current_user,
+                workspace_id=context.workspace.id,
+                capability="media.generate_image",
+                target_id="",
+                parameters=quote_parameters,
+                reference_type="image_generation_task",
+                reference_id=str(task_id),
+            )
+        except ExecutionQuoteError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+            ) from exc
+        if consumed_quote_id:
+            task_record = await db.get(
+                ImageGenerationTask,
+                uuid.UUID(str(task_id)),
+            )
+            if task_record is not None:
+                task_record.execution_quote_id = consumed_quote_id
     return TaskResponse(task_id=task_id, status="pending")
 
 

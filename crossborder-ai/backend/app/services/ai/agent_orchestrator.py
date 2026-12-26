@@ -3133,6 +3133,7 @@ class AgentOrchestrator:
                 prompt=prompt,
                 num_outputs=int(params.get("num_outputs") or 1),
                 campaign_id=self.campaign_id,
+                execution_quote_id=UUID(str(params.get("quote_id"))) if params.get("quote_id") else None,
             )
             await self._consume_tool_quote(
                 capability="media.generate_product_image",
@@ -3270,6 +3271,7 @@ class AgentOrchestrator:
                     for item in params.get("reference_asset_ids") or []
                 ],
                 idempotency_key=params.get("idempotency_key"),
+                execution_quote_id=UUID(str(params.get("quote_id"))) if params.get("quote_id") else None,
             )
             await self._consume_tool_quote(
                 capability="media.generate_image",
@@ -3402,6 +3404,7 @@ class AgentOrchestrator:
                 ratio=str(params.get("ratio") or "9:16"),
                 reserve_credits=1,
                 campaign_id=self.campaign_id,
+                execution_quote_id=UUID(str(params.get("quote_id"))) if params.get("quote_id") else None,
             )
             await self._consume_tool_quote(
                 capability="media.generate_product_video",

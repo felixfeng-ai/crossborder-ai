@@ -208,6 +208,10 @@ async def video_capabilities():
 async def generate_video(
     payload: GenerateVideoRequest,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+    execution_quote_id: Optional[str] = Header(
+        None,
+        alias="X-Execution-Quote-Id",
+    ),
     current_user: User = Depends(get_current_user),
     context: WorkspaceContext = Depends(get_web_workspace),
     db: AsyncSession = Depends(get_db),
@@ -281,6 +285,35 @@ async def generate_video(
             detail=f"积分不足，本次视频生成需要 {credits_cost} 积分",
         )
 
+    quote_parameters = {
+        "quality_tier": payload.quality_tier,
+        "duration": payload.duration,
+    }
+    quote_uuid = None
+    if execution_quote_id:
+        from app.services.execution_quote_service import (
+            ExecutionQuoteError,
+            parse_quote_header,
+            validate_optional_execution_quote,
+        )
+
+        try:
+            quote_uuid = parse_quote_header(execution_quote_id)
+            await validate_optional_execution_quote(
+                db,
+                execution_quote_id,
+                user=current_user,
+                workspace_id=context.workspace.id,
+                capability="media.generate_direct_video",
+                target_id=payload.source_asset_id,
+                parameters=quote_parameters,
+            )
+        except ExecutionQuoteError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+            ) from exc
+
     final_prompt = compile_i2va_prompt(
         product_name=asset.name,
         direction=payload.prompt,
@@ -305,6 +338,7 @@ async def generate_video(
         prompt=final_prompt,
         status="queued",
         credits_cost=credits_cost,
+        execution_quote_id=quote_uuid,
         estimated_cost_micros=estimated_cost_micros,
         idempotency_key=key,
     )
@@ -320,6 +354,30 @@ async def generate_video(
         await db.commit()
         raise HTTPException(status_code=502, detail=task.error)
 
+    if execution_quote_id:
+        from app.services.execution_quote_service import (
+            ExecutionQuoteError,
+            consume_optional_execution_quote,
+        )
+
+        try:
+            await consume_optional_execution_quote(
+                db,
+                execution_quote_id,
+                user=current_user,
+                workspace_id=context.workspace.id,
+                capability="media.generate_direct_video",
+                target_id=payload.source_asset_id,
+                parameters=quote_parameters,
+                reference_type="video_generation_task",
+                reference_id=str(task.id),
+            )
+        except ExecutionQuoteError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+            ) from exc
+
     try:
         await locked_user.deduct_credits(
             db,
@@ -327,6 +385,7 @@ async def generate_video(
             feature="ai_video",
             reference_type="video_task",
             reference_id=str(task.id),
+            quote_id=task.execution_quote_id,
             description="商品图生视频",
         )
         task.credits_charged = credits_cost

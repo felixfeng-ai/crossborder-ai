@@ -156,6 +156,11 @@ ensure_nginx_upload_limit
 
 # 迁移失败必须阻断发布，不能再 stamp head 掩盖 schema 漂移。
 cd "$PROJECT_DIR/backend"
+EXPECTED_HEAD="$(tr -d '\r\n' < "$PROJECT_DIR/backend/migrations/EXPECTED_HEAD")"
+if [ -z "$EXPECTED_HEAD" ]; then
+  echo "缺少 migrations/EXPECTED_HEAD，终止部署"
+  exit 1
+fi
 CURRENT_OUTPUT="$(./venv/bin/alembic current 2>/dev/null || true)"
 if ! printf '%s\n' "$CURRENT_OUTPUT" | grep -Eq '[0-9]{3}_'; then
   HAS_BASELINE=$(
@@ -172,10 +177,11 @@ echo "当前数据库 revision："
 ./venv/bin/alembic current || true
 # 生产历史目录可能存在未跟踪迁移文件，显式升级当前正式 head，
 # 避免残留分支让 `upgrade head` 因多 head 中止。
-./venv/bin/alembic upgrade 091_creem_billing_event_loop
+./venv/bin/alembic upgrade "$EXPECTED_HEAD"
 # 历史服务器可能存在多条 version 记录；迁移已成功后用事务收敛为唯一正式版本。
-./venv/bin/python - <<'PY'
+EXPECTED_HEAD="$EXPECTED_HEAD" ./venv/bin/python - <<'PY'
 import asyncio
+import os
 
 import asyncpg
 
@@ -183,6 +189,9 @@ from app.core.config import settings
 
 
 async def normalize_version() -> None:
+    expected_head = os.environ["EXPECTED_HEAD"].strip()
+    if not expected_head:
+        raise RuntimeError("EXPECTED_HEAD 不能为空")
     dsn = settings.DB_URL.replace("postgresql+asyncpg://", "postgresql://", 1)
     connection = await asyncpg.connect(dsn)
     try:
@@ -190,7 +199,7 @@ async def normalize_version() -> None:
             await connection.execute("DELETE FROM alembic_version")
             await connection.execute(
                 "INSERT INTO alembic_version(version_num) VALUES($1)",
-                "091_creem_billing_event_loop",
+                expected_head,
             )
     finally:
         await connection.close()
@@ -198,7 +207,10 @@ async def normalize_version() -> None:
 
 asyncio.run(normalize_version())
 PY
-./venv/bin/alembic current
+if ! ./venv/bin/alembic current | grep -Fq "$EXPECTED_HEAD"; then
+  echo "数据库 revision 未达到 EXPECTED_HEAD=$EXPECTED_HEAD，终止部署"
+  exit 1
+fi
 echo "[4/6] 数据库迁移已到 head"
 
 # 正式政策语料按来源和版本幂等导入。

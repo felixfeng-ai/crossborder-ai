@@ -40,3 +40,16 @@ def test_production_deploy_injects_google_oauth_configuration() -> None:
     assert "secrets.GOOGLE_OAUTH_REDIRECT_URI" in workflow
     assert "GOOGLE_ADS_CUSTOMER_ID" in workflow
     assert "Google OAuth 写入服务器环境失败" in workflow
+
+
+def test_cicd_deploy_tracks_expected_migration_head() -> None:
+    """自动部署必须升级到仓库声明的 head，不能继续硬编码旧 revision。"""
+
+    script = (
+        PROJECT_DIR / "deploy" / "veyaship" / "cicd-deploy.sh"
+    ).read_text(encoding="utf-8")
+
+    assert 'migrations/EXPECTED_HEAD' in script
+    assert 'alembic upgrade "$EXPECTED_HEAD"' in script
+    assert "091_creem_billing_event_loop" not in script
+    assert 'INSERT INTO alembic_version(version_num) VALUES($1)' in script

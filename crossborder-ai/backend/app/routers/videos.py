@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -207,6 +207,7 @@ async def video_capabilities():
 @router.post("/generate", response_model=VideoTaskResponse, status_code=202)
 async def generate_video(
     payload: GenerateVideoRequest,
+    request: Request,
     idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     execution_quote_id: Optional[str] = Header(
         None,
@@ -217,6 +218,21 @@ async def generate_video(
     db: AsyncSession = Depends(get_db),
 ):
     """提交图生视频任务；供应商受理后才扣减积分。"""
+    from app.services.execution_quote_service import (
+        ExecutionQuoteError,
+        consume_optional_execution_quote,
+        parse_quote_header,
+        require_web_execution_quote,
+        validate_optional_execution_quote,
+    )
+
+    try:
+        require_web_execution_quote(request, execution_quote_id)
+    except ExecutionQuoteError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
     if not check_feature_access(current_user, "ai_video"):
         raise HTTPException(status_code=403, detail="AI 视频生成仅限专业版套餐使用")
     if payload.ratio != "9:16":
@@ -291,12 +307,6 @@ async def generate_video(
     }
     quote_uuid = None
     if execution_quote_id:
-        from app.services.execution_quote_service import (
-            ExecutionQuoteError,
-            parse_quote_header,
-            validate_optional_execution_quote,
-        )
-
         try:
             quote_uuid = parse_quote_header(execution_quote_id)
             await validate_optional_execution_quote(
@@ -355,11 +365,6 @@ async def generate_video(
         raise HTTPException(status_code=502, detail=task.error)
 
     if execution_quote_id:
-        from app.services.execution_quote_service import (
-            ExecutionQuoteError,
-            consume_optional_execution_quote,
-        )
-
         try:
             await consume_optional_execution_quote(
                 db,

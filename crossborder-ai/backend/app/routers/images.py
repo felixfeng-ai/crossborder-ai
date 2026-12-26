@@ -1131,6 +1131,19 @@ async def generate_image(
     前端通过 GET /api/v1/images/status/{task_id} 轮询结果。
     图片路径不做文案合规拦截；品牌禁词仅做描述级简单移除，附品牌视觉风格（CAP-04）。
     """
+    from app.services.execution_quote_service import (
+        ExecutionQuoteError,
+        consume_optional_execution_quote,
+        require_web_execution_quote,
+    )
+
+    try:
+        require_web_execution_quote(request, execution_quote_id)
+    except ExecutionQuoteError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
     if not check_feature_access(current_user, "ai_image"):
         raise HTTPException(status_code=403, detail="图片生成功能仅限专业版套餐使用，请升级套餐")
 
@@ -1311,11 +1324,6 @@ async def generate_image(
         ],
     }
     if execution_quote_id:
-        from app.services.execution_quote_service import (
-            ExecutionQuoteError,
-            consume_optional_execution_quote,
-        )
-
         try:
             consumed_quote_id = await consume_optional_execution_quote(
                 db,

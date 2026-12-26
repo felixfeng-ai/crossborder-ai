@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
@@ -1009,6 +1009,7 @@ async def get_marketing_project(
 )
 async def render_marketing_project(
     project_id: str,
+    request: Request,
     execution_quote_id: str | None = Header(
         None,
         alias="X-Execution-Quote-Id",
@@ -1018,7 +1019,21 @@ async def render_marketing_project(
     db: AsyncSession = Depends(get_db),
 ):
     """确认分镜后启动成片渲染；返回排队状态而非伪造完成。"""
+    from app.services.execution_quote_service import (
+        ExecutionQuoteError,
+        consume_optional_execution_quote,
+        parse_quote_header,
+        require_web_execution_quote,
+        validate_optional_execution_quote,
+    )
 
+    try:
+        require_web_execution_quote(request, execution_quote_id)
+    except ExecutionQuoteError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
     project = await _owned_project(
         db,
         project_id,
@@ -1027,13 +1042,6 @@ async def render_marketing_project(
     )
     quote_uuid = None
     if execution_quote_id:
-        from app.services.execution_quote_service import (
-            ExecutionQuoteError,
-            consume_optional_execution_quote,
-            parse_quote_header,
-            validate_optional_execution_quote,
-        )
-
         try:
             quote_uuid = parse_quote_header(execution_quote_id)
             await validate_optional_execution_quote(
@@ -1062,11 +1070,6 @@ async def render_marketing_project(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if execution_quote_id:
-        from app.services.execution_quote_service import (
-            ExecutionQuoteError,
-            consume_optional_execution_quote,
-        )
-
         try:
             await consume_optional_execution_quote(
                 db,

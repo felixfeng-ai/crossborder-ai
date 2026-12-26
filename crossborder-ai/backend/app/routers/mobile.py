@@ -19,6 +19,7 @@ from fastapi import (
     Header,
     HTTPException,
     Query,
+    Request,
     UploadFile,
     status,
 )
@@ -135,7 +136,10 @@ from app.services.agent_turns import (
     create_agent_turn,
     get_agent_turn_detail,
 )
-from app.services.execution_quote_service import ExecutionQuoteError
+from app.services.execution_quote_service import (
+    ExecutionQuoteError,
+    require_web_execution_quote,
+)
 from app.services.mobile_events import stream_workspace_events
 from app.services.mobile_outbound import (
     MobileOutboundNotFound,
@@ -2885,6 +2889,7 @@ async def submit_command(
 )
 async def create_turn(
     payload: AgentTurnRequest,
+    request: Request,
     idempotency_key: str = Header(alias="Idempotency-Key", min_length=8),
     context: WorkspaceContext = Depends(
         require_workspace_role("owner", "admin", "operator")
@@ -2892,6 +2897,7 @@ async def create_turn(
     db: AsyncSession = Depends(get_db),
 ):
     try:
+        require_web_execution_quote(request, payload.execution_quote_id)
         turn, task, work_item = await create_agent_turn(
             db,
             workspace_id=context.workspace.id,

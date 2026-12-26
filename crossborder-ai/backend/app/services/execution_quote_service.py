@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
+from fastapi import Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +59,13 @@ class ExecutionQuoteNotFound(ExecutionQuoteError):
 class ExecutionQuoteBlocked(ExecutionQuoteError):
     code = "execution_quote_blocked"
     status_code = 402
+
+
+class ExecutionQuoteRequired(ExecutionQuoteError):
+    """Web 付费入口缺少报价时必须阻止执行，避免旧前端页面绕过对账。"""
+
+    code = "execution_quote_required"
+    status_code = 428
 
 
 class ExecutionQuoteExpired(ExecutionQuoteError):
@@ -807,6 +815,25 @@ def parse_quote_header(raw_quote_id: str | None) -> UUID | None:
         return UUID(normalized)
     except ValueError as exc:
         raise ExecutionQuoteChanged("执行报价格式无效，请重新获取报价") from exc
+
+
+def require_web_execution_quote(
+    request: Request,
+    raw_quote_id: str | None,
+) -> None:
+    """Web 付费入口必须携带报价，移动端与非 Web 内部调用保持兼容。"""
+
+    client_version = (
+        request.headers.get("x-client-version") or ""
+    ).strip().lower()
+    device_platform = (
+        request.headers.get("x-device-platform") or ""
+    ).strip().lower()
+    is_web_client = client_version.startswith("web-") or device_platform == "web"
+    if is_web_client and not str(raw_quote_id or "").strip():
+        raise ExecutionQuoteRequired(
+            "当前页面版本已过期，请刷新页面后重新获取执行报价"
+        )
 
 
 async def validate_optional_execution_quote(

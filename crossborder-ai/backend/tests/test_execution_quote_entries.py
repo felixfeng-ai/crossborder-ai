@@ -193,6 +193,8 @@ async def test_image_generate_consumes_quote_and_writes_ledger_link(
         },
         headers={
             **headers,
+            "X-Client-Version": "web-1.0.0",
+            "X-Device-Platform": "web",
             "X-Execution-Quote-Id": quote["id"],
         },
     )
@@ -271,6 +273,8 @@ async def test_direct_video_entry_consumes_quote_and_records_task(
         },
         headers={
             **headers,
+            "X-Client-Version": "web-1.0.0",
+            "X-Device-Platform": "web",
             "Idempotency-Key": f"quote-video-{uuid.uuid4()}",
             "X-Execution-Quote-Id": quote["id"],
         },
@@ -335,6 +339,8 @@ async def test_mobile_today_input_consumes_agent_turn_quote(
         },
         headers={
             **headers,
+            "X-Client-Version": "web-1.0.0",
+            "X-Device-Platform": "web",
             "Idempotency-Key": f"quote-turn-{uuid.uuid4()}",
         },
     )
@@ -426,6 +432,8 @@ async def test_batch_ai_consumes_quote_and_links_failed_rows(
         "/api/v1/batch/process-ai",
         headers={
             **headers,
+            "X-Client-Version": "web-1.0.0",
+            "X-Device-Platform": "web",
             "X-Execution-Quote-Id": quote["id"],
         },
     )
@@ -529,6 +537,8 @@ async def test_marketing_render_consumes_quote_and_writes_project_link(
         f"/api/v1/marketing-videos/projects/{project.id}/render",
         headers={
             **headers,
+            "X-Client-Version": "web-1.0.0",
+            "X-Device-Platform": "web",
             "X-Execution-Quote-Id": quote["id"],
         },
     )
@@ -549,3 +559,65 @@ async def test_marketing_render_consumes_quote_and_writes_project_link(
     )
     assert transaction_count == 1
     provider_config.clear_cache()
+
+
+@pytest.mark.asyncio
+async def test_web_paid_entries_require_execution_quote(client: AsyncClient, db_session):
+    """旧缓存 Web 页面不能绕过报价直接触发付费任务。"""
+
+    headers, user = await _register_paid(
+        client,
+        db_session,
+        email="quote-web-enforcement@example.com",
+        plan="professional",
+    )
+    workspace = await ensure_personal_workspace(db_session, user)
+    web_headers = {
+        **headers,
+        "X-Client-Version": "web-1.0.0",
+        "X-Device-Platform": "web",
+    }
+
+    responses = [
+        await client.post(
+            "/api/v1/images/generate",
+            json={
+                "prompt": "白底商品主图",
+                "mode": "free_creation",
+                "quality_tier": "fast",
+                "num_outputs": 1,
+            },
+            headers=web_headers,
+        ),
+        await client.post(
+            "/api/v1/videos/generate",
+            json={
+                "source_asset_id": str(uuid.uuid4()),
+                "prompt": "商品镜头",
+                "template_id": "clean_product",
+                "quality_tier": "draft",
+                "duration": 4,
+                "ratio": "9:16",
+            },
+            headers=web_headers,
+        ),
+        await client.post(
+            "/api/v1/batch/process-ai",
+            headers=web_headers,
+        ),
+        await client.post(
+            f"/api/v1/marketing-videos/projects/{uuid.uuid4()}/render",
+            headers=web_headers,
+        ),
+        await client.post(
+            f"/api/mobile/v1/workspaces/{workspace.id}/agent-turns",
+            json={"input_type": "text", "text": "整理今天的待办"},
+            headers={
+                **web_headers,
+                "Idempotency-Key": f"web-enforcement-{uuid.uuid4()}",
+            },
+        ),
+    ]
+    for response in responses:
+        assert response.status_code == 428, response.text
+        assert "刷新" in response.json()["detail"]

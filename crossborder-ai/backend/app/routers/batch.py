@@ -14,7 +14,17 @@ from datetime import datetime, timezone
 from typing import Optional
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, UploadFile, File, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -320,6 +330,7 @@ async def cron_process_batch(
 
 @router.post("/process-ai")
 async def batch_process_with_ai(
+    request: Request,
     platform: str = "amazon",
     language: str = "en",
     execution_quote_id: Optional[str] = Header(
@@ -338,6 +349,19 @@ async def batch_process_with_ai(
     3. AI 生成 Listing（标题/描述/卖点）
     4. 标记完成
     """
+    from app.services.execution_quote_service import (
+        ExecutionQuoteError,
+        consume_optional_execution_quote,
+        require_web_execution_quote,
+    )
+
+    try:
+        require_web_execution_quote(request, execution_quote_id)
+    except ExecutionQuoteError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=str(exc),
+        ) from exc
     if not check_feature_access(current_user, "batch_ai"):
         raise HTTPException(status_code=403, detail="批量 AI 处理仅限 Standard 及以上套餐使用")
 
@@ -358,11 +382,6 @@ async def batch_process_with_ai(
 
     quote_uuid = None
     if execution_quote_id:
-        from app.services.execution_quote_service import (
-            ExecutionQuoteError,
-            consume_optional_execution_quote,
-        )
-
         try:
             # 必须在任务状态变化前消费：报价按当前待处理条数计价，
             # 先处理再复核会把已完成的条目排除，导致同价校验失败。

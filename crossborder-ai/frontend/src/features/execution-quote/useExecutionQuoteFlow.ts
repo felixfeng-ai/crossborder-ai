@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import apiClient from '@/api/client'
+import { toast } from '@/stores/toastStore'
 import type { ExecutionQuote } from '@/types/executionQuote'
 import { toErrorMessage } from '@/utils/errorMessage'
 
@@ -35,7 +36,17 @@ export function useExecutionQuoteFlow() {
       confirmedCallback.current = input.onConfirmed
       setQuote(response.data)
     } catch (reason) {
-      setError(toErrorMessage(reason, '暂时无法获取执行报价，请稍后重试'))
+      const message = toErrorMessage(
+        reason,
+        '暂时无法获取执行报价，请稍后重试',
+      )
+      setError(message)
+      toast({
+        key: 'execution-quote-request-error',
+        title: '获取执行报价失败',
+        description: message,
+        variant: 'error',
+      })
     } finally {
       setRequesting(false)
     }
@@ -47,14 +58,34 @@ export function useExecutionQuoteFlow() {
     setError('')
     try {
       await apiClient.post(`/execution-quotes/${quote.id}/confirm`)
-      const callback = confirmedCallback.current
-      setQuote(null)
-      confirmedCallback.current = null
-      if (callback) await callback(quote.id)
     } catch (reason) {
-      setError(toErrorMessage(reason, '报价确认失败，请重新获取报价'))
+      const message = toErrorMessage(reason, '报价确认失败，请重新获取报价')
+      setError(message)
+      toast({
+        key: 'execution-quote-confirm-error',
+        title: '报价确认失败',
+        description: message,
+        variant: 'error',
+      })
+      return
     } finally {
       setConfirming(false)
+    }
+    const quoteId = quote.id
+    const callback = confirmedCallback.current
+    setQuote(null)
+    confirmedCallback.current = null
+    if (!callback) return
+    try {
+      await callback(quoteId)
+    } catch (reason) {
+      // 报价已确认但业务提交失败时，提示用户重试当前动作，避免误以为报价无效。
+      toast({
+        key: 'execution-quote-callback-error',
+        title: '报价已确认，但任务提交失败',
+        description: toErrorMessage(reason, '请稍后重试当前操作'),
+        variant: 'error',
+      })
     }
   }
 

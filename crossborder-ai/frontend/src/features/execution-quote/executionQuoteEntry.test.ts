@@ -43,4 +43,15 @@ describe('统一执行报价入口契约', () => {
     expect(composer).toContain('execution_quote_id: quoteId')
     expect(composer).not.toContain('/agent/quote')
   })
+
+  it('报价请求失败时给出全局错误提示，避免点击后无反馈', () => {
+    const hook = readSource(
+      'src/features/execution-quote/useExecutionQuoteFlow.ts',
+    )
+
+    expect(hook).toContain("title: '获取执行报价失败'")
+    expect(hook).toContain("title: '报价确认失败'")
+    expect(hook).toContain("title: '报价已确认，但任务提交失败'")
+    expect(hook).toContain("variant: 'error'")
+  })
 })

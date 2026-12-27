@@ -22,6 +22,7 @@ import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { AssistantMark } from '@/components/brand/AssistantMark'
 import { DecisionEvidencePanel } from '@/components/decision/DecisionEvidencePanel'
+import { CreativeReviewPanel } from '@/components/marketing/CreativeReviewPanel'
 import { MarketingProfitControls } from '@/components/marketing/MarketingProfitControls'
 import {
   dataHealthLabel,
@@ -647,6 +648,12 @@ export default function MarketingDecisionPage() {
           '缺失成本或汇率时保留“待补全”，不会按零值计算。',
         ]}
         costNote="查看与刷新不扣积分"
+      />
+
+      <CreativeReviewPanel
+        from={profitRange.from}
+        to={profitRange.to}
+        baseCurrency={profit?.base_currency || settings?.base_currency || 'USD'}
       />
 
       <section className="flex flex-wrap items-start gap-3 border border-border bg-[var(--factory-panel)] px-4 py-3">

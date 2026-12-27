@@ -53,6 +53,9 @@ const PublicValidationPage = lazyWithRetry(() => import('@/pages/validation/Publ
 const WorkItemPage = lazyWithRetry(
   () => import('@/pages/agent-work/WorkItemPage'),
 )
+const TaskCenterPage = lazyWithRetry(
+  () => import('@/pages/tasks/TaskCenterPage'),
+)
 const ActivityPage = lazyWithRetry(
   () => import('@/pages/notifications/ActivityPage'),
 )
@@ -138,6 +141,7 @@ export default function App() {
         <Route index element={<Navigate to="/app/today" replace />} />
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="today" element={<TodayPage />} />
+        <Route path="task-center" element={<TaskCenterPage />} />
          <Route path="validation" element={<MarketValidationPage />} />
         <Route path="tasks/:workItemId" element={<WorkItemPage />} />
         <Route path="activity" element={<ActivityPage />} />

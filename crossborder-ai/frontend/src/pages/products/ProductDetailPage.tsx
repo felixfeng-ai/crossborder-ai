@@ -530,6 +530,15 @@ export default function ProductDetailPage() {
             >
               查看任务详情
             </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                navigate(`/app/task-center?product_id=${product.id}`)
+              }
+            >
+              查看全部任务
+            </Button>
           </div>
         )}
 

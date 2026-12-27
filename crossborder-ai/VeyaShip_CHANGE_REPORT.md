@@ -2,6 +2,36 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.12.2 - 2026-12-27
+
+### 交付主题
+
+基于最新 `main` 重新构建并发布 Expo Web 手机版，确认官网二维码与“打开手机版”入口继续指向最新稳定生产地址。
+
+### 业务变化
+
+- Expo Web 手机版重新导出并发布到 `https://veyaship-agent.expo.app`，包含当前主线的登录、今日工作、商品经营与 Agent 能力。
+- 官网二维码和“在手机上打开 Veya”继续使用稳定生产地址，不因每次 EAS 临时部署地址变化而失效。
+- 官网 Android 内测包下载仍与 Expo Web 手机版保持独立入口。
+
+### 技术与数据
+
+- 使用 `EXPO_PUBLIC_API_URL=https://veyaship.com`、`EXPO_PUBLIC_PREVIEW_MODE=0`、`EXPO_PUBLIC_REQUIRE_REMOTE_API=1` 执行 Expo Web 生产导出。
+- 导出目录为 `mobile/dist-web-production-20261227`，通过 `eas-cli deploy --prod --non-interactive` 创建并提升为生产部署。
+- Expo 生产部署记录：`https://expo.dev/projects/85dd918e-3671-4472-be2b-dcdb951c3930/hosting/deployments`。
+
+### 验证
+
+- EAS 生产部署提升成功，Production URL：`https://veyaship-agent.expo.app`。
+- `https://veyaship-agent.expo.app` 返回 `200`，页面标题为 `VeyaShip Agent`，入口 bundle 与本次导出哈希一致。
+- 官网生产页面返回 `200`；线上 `DownloadAppDialog-l5JnXagg.js` 包含 `https://veyaship-agent.expo.app`、二维码标题“扫描打开 VeyaShip 手机版”和“在手机上打开 Veya”。
+- GitHub Actions 生产部署与 CI 均成功；生产健康检查返回数据库 `connected`。
+
+### 当前边界
+
+- 二维码内容使用稳定生产域名，因此本次只更新 Expo Web 产物，不修改二维码 URL。
+- Expo Web 原生推送、后台杀进程恢复和系统级相机/麦克风体验仍弱于原生 APK。
+
 ## v1.12.1 - 2026-12-27
 
 ### 交付主题

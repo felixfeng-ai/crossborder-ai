@@ -87,7 +87,7 @@ type Props = {
   voiceTranscript?: VoiceTranscriptDraft | null;
   voiceSubmitting?: boolean;
   voiceSubmitError?: string;
-  onSendText: (text: string) => Promise<void> | void;
+  onSendText: (text: string) => Promise<boolean | void> | boolean | void;
   onPickedImage?: (asset: ImagePickerAsset) => void;
   onRecorded?: (asset: AudioRecordingAsset) => Promise<void> | void;
   requestVoiceStreamTicket?: () => Promise<VoiceStreamTicketResponse>;
@@ -281,8 +281,9 @@ export function Composer({
       setValue("");
       return;
     }
-    await onSendText(text);
-    setValue("");
+    const accepted = await onSendText(text);
+    // 报价取消、余额不足或发送失败时保留原文，避免用户重新输入。
+    if (accepted !== false) setValue("");
   };
 
   const pickImage = async () => {

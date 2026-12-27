@@ -28,6 +28,7 @@ from app.models.customer_channel import (
 )
 from app.core.config import settings
 from app.services.action_runtime import plan_action_run
+from app.services.personal_billing import get_or_create_personal_wallet
 from app.services.work_items import create_work_item
 from app.services.workspaces import ensure_personal_workspace
 from app.services.speech_transcription import SpeechTranscriptionResult
@@ -57,6 +58,16 @@ async def _register_and_workspace(
         await db_session.execute(select(User).where(User.email == email))
     ).scalar_one()
     workspace = await ensure_personal_workspace(db_session, user)
+    # 本文件其余用例验证持久任务、会话和语音链路，需要具备执行资格的账号；
+    # 套餐与积分拦截由 test_mobile_production_p0.py 单独覆盖。
+    user.plan = "standard"
+    user.credits = 20
+    wallet = await get_or_create_personal_wallet(
+        db_session,
+        user=user,
+        workspace=workspace,
+    )
+    wallet.plan_credits = 20
     await db_session.commit()
     return headers, workspace
 

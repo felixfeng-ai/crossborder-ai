@@ -3,7 +3,17 @@ const UUID_PATTERN =
 
 export type AppDeepLink =
   | { kind: "task"; workItemId: string; workspaceId?: string }
-  | { kind: "plan" | "activity" | "validations" | "advertising"; workspaceId?: string }
+  | {
+      kind:
+        | "today"
+        | "plan"
+        | "activity"
+        | "validations"
+        | "advertising"
+        | "compliance";
+      workspaceId?: string;
+    }
+  | { kind: "release"; version: string }
   | { kind: "validation"; experimentId: string; workspaceId?: string };
 
 function validUuid(value: string | null | undefined) {
@@ -54,6 +64,40 @@ export function parseAppDeepLink(value: string): AppDeepLink | null {
     return workspaceId
       ? { kind: "validation", experimentId, workspaceId }
       : { kind: "validation", experimentId };
+  }
+  if (parts[0] === "app") {
+    if (parts[1] === "today" && parts.length === 2) {
+      return workspaceId
+        ? { kind: "today", workspaceId }
+        : { kind: "today" };
+    }
+    if (parts[1] === "tasks" && parts[2] && parts.length === 3) {
+      const workItemId = validUuid(decodeURIComponent(parts[2]));
+      if (!workItemId) return null;
+      return workspaceId
+        ? { kind: "task", workItemId, workspaceId }
+        : { kind: "task", workItemId };
+    }
+    if (parts[1] === "releases" && parts[2] && parts.length === 3) {
+      const version = decodeURIComponent(parts[2]);
+      if (!/^v\d+\.\d+\.\d+$/.test(version)) return null;
+      return { kind: "release", version };
+    }
+    if (parts[1] === "validations" && parts.length === 2) {
+      return workspaceId
+        ? { kind: "validations", workspaceId }
+        : { kind: "validations" };
+    }
+    if (parts[1] === "advertising" && parts.length === 2) {
+      return workspaceId
+        ? { kind: "advertising", workspaceId }
+        : { kind: "advertising" };
+    }
+    if (parts[1] === "compliance" && parts.length === 2) {
+      return workspaceId
+        ? { kind: "compliance", workspaceId }
+        : { kind: "compliance" };
+    }
   }
   return null;
 }

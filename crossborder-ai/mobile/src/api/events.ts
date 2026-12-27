@@ -16,6 +16,7 @@ type Subscription = {
   token: string;
   workspaceId: string;
   onEvent: (event: WorkspaceEvent) => void;
+  onReconnect?: () => void;
 };
 
 function parseFrame(frame: string): WorkspaceEvent | null {
@@ -46,6 +47,7 @@ export function subscribeWorkspaceEvents({
   token,
   workspaceId,
   onEvent,
+  onReconnect,
 }: Subscription) {
   let cursor = 0;
   let stopped = false;
@@ -60,6 +62,7 @@ export function subscribeWorkspaceEvents({
 
     const reconnect = () => {
       if (stopped || reconnectTimer) return;
+      onReconnect?.();
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
         connect();

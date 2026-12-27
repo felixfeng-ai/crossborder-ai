@@ -3,7 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   PREVIEW_MODE,
   getBootstrap,
+  getAgentQuote,
   getAgentControl,
+  cancelAgentTurn,
+  getMobileAppConfig,
+  getReleaseDetail,
   getAdLaunchDrafts,
   getDailyPlan,
   getImageAssets,
@@ -25,6 +29,7 @@ import {
   saveReplyDraft,
   pauseAdLaunchDraft,
   setAgentPaused,
+  retryAgentTurn,
   submitAgentTurn,
   submitWorkItemCommand,
   takeoverCustomerThread,
@@ -49,11 +54,14 @@ import type {
   ValidationDetail,
   ValidationListResponse,
 } from "./types";
-import { currentTimeZone } from "@/features/time/timezone";
 import type { ChannelSelection } from "@/features/commerce/channel-selection";
-import { buildOfflineCacheKey } from "@/storage/offline-cache";
+import {
+  buildOfflineCacheKey,
+  buildSessionCacheKey,
+} from "@/storage/offline-cache";
 import {
   fetchWithOfflineCache,
+  fetchWithOfflineCacheValue,
   type OfflineQueryResult,
 } from "./offlineQueries";
 
@@ -346,7 +354,13 @@ export function useBootstrapQuery(token: string | null) {
     enabled: Boolean(token),
     staleTime: 30_000,
     queryFn: async () =>
-      PREVIEW_MODE ? getPreviewBootstrap() : await getBootstrap(token!),
+      PREVIEW_MODE
+        ? getPreviewBootstrap()
+        : fetchWithOfflineCacheValue(
+            buildSessionCacheKey("bootstrap"),
+            () => getBootstrap(token!),
+            7 * 24 * 60 * 60 * 1000,
+          ),
   });
 }
 
@@ -416,17 +430,29 @@ export function useTimelineQuery(
     staleTime: 10_000,
     // SSE 断线时仍保留低频回退刷新，避免任务状态永久停留在旧版本。
     refetchInterval: PREVIEW_MODE ? false : 15_000,
-    queryFn: async () =>
-      PREVIEW_MODE
-        ? getPreviewTimeline()
-        : await getTimeline(
+    queryFn: async () => {
+      if (PREVIEW_MODE) return getPreviewTimeline();
+      const channelScope = [
+        channel?.channelType || "all",
+        channel?.channelId || "all",
+      ].join("-");
+      return fetchWithOfflineCacheValue(
+        buildOfflineCacheKey(
+          workspaceId!,
+          `timeline:${channelScope}`,
+        ),
+        () =>
+          getTimeline(
             token!,
             workspaceId!,
             undefined,
-            currentTimeZone(),
+            undefined,
             channel?.channelType,
             channel?.channelId,
           ),
+        7 * 24 * 60 * 60 * 1000,
+      );
+    },
   });
 }
 
@@ -463,16 +489,28 @@ export function useDailyPlanQuery(
     enabled: Boolean(token && workspaceId),
     staleTime: 30_000,
     refetchInterval: PREVIEW_MODE ? false : 60_000,
-    queryFn: async () =>
-      PREVIEW_MODE
-        ? getPreviewDailyPlan()
-        : await getDailyPlan(
+    queryFn: async () => {
+      if (PREVIEW_MODE) return getPreviewDailyPlan();
+      const channelScope = [
+        channel?.channelType || "all",
+        channel?.channelId || "all",
+      ].join("-");
+      return fetchWithOfflineCacheValue(
+        buildOfflineCacheKey(
+          workspaceId!,
+          `daily-plan:${channelScope}`,
+        ),
+        () =>
+          getDailyPlan(
             token!,
             workspaceId!,
-            currentTimeZone(),
+            undefined,
             channel?.channelType,
             channel?.channelId,
           ),
+        7 * 24 * 60 * 60 * 1000,
+      );
+    },
   });
 }
 
@@ -504,11 +542,23 @@ export function useNotificationsQuery(
         }
         return getPreviewNotifications();
       }
-      return getNotifications(
-        token!,
-        workspaceId!,
-        channel?.channelType,
-        channel?.channelId,
+      const channelScope = [
+        channel?.channelType || "all",
+        channel?.channelId || "all",
+      ].join("-");
+      return fetchWithOfflineCacheValue(
+        buildOfflineCacheKey(
+          workspaceId!,
+          `notifications:${channelScope}`,
+        ),
+        () =>
+          getNotifications(
+            token!,
+            workspaceId!,
+            channel?.channelType,
+            channel?.channelId,
+          ),
+        7 * 24 * 60 * 60 * 1000,
       );
     },
   });
@@ -834,6 +884,145 @@ export function useAgentTurnQuery(
       PREVIEW_MODE
         ? getPreviewAgentTurn(turnId)
         : await getAgentTurn(token!, workspaceId!, turnId),
+  });
+}
+
+export function useAgentQuoteMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  return useMutation({
+    mutationFn: async () => {
+      if (PREVIEW_MODE) {
+        return {
+          action: "agent_run",
+          feature: "agent",
+          estimated_credits: 1,
+          available_credits: 6,
+          reserved_credits: 0,
+          plan: "standard",
+          entitled: true,
+          sufficient_credits: true,
+          can_execute: true,
+          blocking_code: null,
+          blocking_reason: null,
+        } as const;
+      }
+      return getAgentQuote(token!, workspaceId!);
+    },
+  });
+}
+
+export function useCancelAgentTurnMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (turnId: string) => {
+      if (PREVIEW_MODE) {
+        return {
+          agent_turn_id: turnId,
+          task_id: "preview-task",
+          status: "cancelled",
+          task_status: "cancelled",
+        };
+      }
+      return cancelAgentTurn(token!, workspaceId!, turnId);
+    },
+    onSuccess: async (_data, turnId) => {
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["mobile", "agent-turn", workspaceId, turnId],
+        }),
+        queryClient.invalidateQueries({
+          queryKey: ["mobile", "timeline", workspaceId],
+        }),
+      ]);
+    },
+  });
+}
+
+export function useRetryAgentTurnMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      turnId: string;
+      idempotencyKey: string;
+    }) => {
+      if (PREVIEW_MODE) {
+        return {
+          agent_turn_id: "55555555-5555-4555-8555-555555555555",
+          status: "pending",
+          conversation_id: "88888888-8888-4888-8888-888888888888",
+          created_work_item_ids: [
+            "11111111-1111-4111-8111-111111111111",
+          ],
+          stream_url: null,
+          contract_version: "1",
+        };
+      }
+      return retryAgentTurn(
+        token!,
+        workspaceId!,
+        input.turnId,
+        input.idempotencyKey,
+      );
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["mobile", "timeline", workspaceId],
+      });
+    },
+  });
+}
+
+export function useMobileAppConfigQuery() {
+  return useQuery({
+    queryKey: ["mobile", "app-config"],
+    staleTime: 5 * 60_000,
+    queryFn: async () =>
+      PREVIEW_MODE
+        ? {
+            minimum_version: "1.0.0",
+            recommended_version: "1.0.0",
+            force_update_below: "1.0.0",
+            download_url: "https://veyaship.com/#download",
+          }
+        : getMobileAppConfig(),
+  });
+}
+
+export function useReleaseQuery(
+  token: string | null,
+  version: string,
+) {
+  return useQuery({
+    queryKey: ["mobile", "release", version],
+    enabled: Boolean(token && version),
+    staleTime: 10 * 60_000,
+    queryFn: async () => {
+      if (PREVIEW_MODE) {
+        return {
+          id: version,
+          version,
+          released_at: "2026-12-19",
+          title: `VeyaShip ${version} 版本更新`,
+          summary: "本次版本聚焦随身 Agent 的可靠性、离线恢复与账号安全。",
+          sections: [
+            {
+              kind: "new",
+              title: "新增",
+              items: ["Agent 提交前展示积分报价并确认。"],
+            },
+          ],
+        };
+      }
+      return getReleaseDetail(token!, version);
+    },
   });
 }
 

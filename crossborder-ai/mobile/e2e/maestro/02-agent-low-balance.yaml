@@ -1,0 +1,18 @@
+appId: ${APP_ID}
+name: "Agent 余额不足时不创建任务"
+---
+- launchApp:
+    clearState: true
+- assertVisible: "进入工作台"
+- tapOn: "name@company.com"
+- inputText: ${LOW_EMAIL}
+- tapOn: "输入密码"
+- inputText: ${LOW_PASSWORD}
+- tapOn: "进入工作台"
+- tapOn: "给 Veya 发消息"
+- inputText: ${BLOCKED_INPUT}
+- tapOn: "发送"
+- assertVisible: "无法开始处理"
+- assertVisible: "积分不足"
+- tapOn: "知道了"
+- assertVisible: ${BLOCKED_INPUT}

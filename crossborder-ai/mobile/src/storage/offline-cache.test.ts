@@ -8,8 +8,10 @@ import {
 
 describe("App 离线读取缓存格式", () => {
   it("缓存键按工作区和资源隔离", () => {
-    expect(buildOfflineCacheKey("workspace-1", "validations")).toBe(
-      "veyaship.cache.workspace-1.validations",
+    expect(
+      buildOfflineCacheKey("workspace-1", "validations", "account-1"),
+    ).toBe(
+      "veyaship.cache.v2.account-1.workspace-1.validations",
     );
     expect(() => buildOfflineCacheKey(" ", "validations")).toThrow();
   });

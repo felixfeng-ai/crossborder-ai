@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { colors, fonts, type as typeScale } from "@/design/tokens";
 
@@ -9,9 +10,13 @@ type Props = {
 
 /** 断网横幅：稿上是「琥珀横幅 + 重试」，只提示，不弹窗打断。 */
 export function OfflineBanner({ visible, onRetry }: Props) {
+  const insets = useSafeAreaInsets();
   if (!visible) return null;
   return (
-    <View accessibilityRole="alert" style={styles.banner}>
+    <View
+      accessibilityRole="alert"
+      style={[styles.banner, { paddingTop: insets.top }]}
+    >
       <Text numberOfLines={1} style={styles.text}>
         网络已断开，Agent 仍会继续处理
       </Text>

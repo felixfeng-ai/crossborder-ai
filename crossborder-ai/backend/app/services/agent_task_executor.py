@@ -37,6 +37,10 @@ from app.services.product_launch_service import (
 )
 from app.services.agent_handoff_context import build_unified_agent_context
 from app.services.workspaces import ensure_personal_workspace
+from app.services.workspace_billing import (
+    consume_agent_task_reservation,
+    release_agent_task_reservation,
+)
 from app.services.ai.agent_orchestrator import AgentOrchestrator
 
 logger = logging.getLogger("veyaship")
@@ -446,6 +450,7 @@ async def execute_agent_task(task_id) -> None:
                 task.status = result_status
                 task.error = result.get("summary", "") if result_status == "failed" else None
                 task.finished_at = datetime.now(timezone.utc)
+                await release_agent_task_reservation(db, task)
                 # 用户任务必须同步反映 Agent 失败，不能只更新内部任务表。
                 await complete_work_item_from_agent_task(
                     db,
@@ -481,18 +486,15 @@ async def execute_agent_task(task_id) -> None:
                 logger.info("Agent 任务 %s 结束（%s），未扣积分", task.id, result_status)
                 return
 
-            # 成功才扣积分（幂等：每个任务只扣一次；行级锁防并发扣超）
+            # 成功才把预留转为真实扣费；旧任务没有预留时继续走兼容扣费。
             try:
-                await user.deduct_credits(
+                await consume_agent_task_reservation(
                     db,
-                    task.cost,
-                    feature=task.task_type,
-                    reference_type="agent_task",
-                    reference_id=str(task.id),
-                    quote_id=task.execution_quote_id,
-                    description="AI Agent 任务执行",
+                    user=user,
+                    task=task,
                 )
             except InsufficientCreditsError as e:
+                await release_agent_task_reservation(db, task)
                 task.status = "failed"
                 task.error = str(e)
                 task.finished_at = datetime.now(timezone.utc)
@@ -564,6 +566,7 @@ async def execute_agent_task(task_id) -> None:
             task.status = "cancelled"
             task.error = "用户已取消任务"
             task.finished_at = datetime.now(timezone.utc)
+            await release_agent_task_reservation(db, task)
             await complete_work_item_from_agent_task(
                 db,
                 agent_task_id=task.id,
@@ -571,6 +574,13 @@ async def execute_agent_task(task_id) -> None:
                 summary="Agent 任务已取消",
                 error=None,
             )
+            # 取消也同步商品任务快照，并保留移动端 AgentTurn 状态回写。
+            if agent_turn is not None:
+                await sync_agent_turn_status(
+                    db,
+                    turn=agent_turn,
+                    task_status="cancelled",
+                )
             await _sync_product_launch_task(
                 db,
                 workspace_id=workspace_id,
@@ -588,6 +598,7 @@ async def execute_agent_task(task_id) -> None:
             task.status = "failed"
             task.error = str(e)[:500]
             task.finished_at = datetime.now(timezone.utc)
+            await release_agent_task_reservation(db, task)
             await complete_work_item_from_agent_task(
                 db,
                 agent_task_id=task.id,

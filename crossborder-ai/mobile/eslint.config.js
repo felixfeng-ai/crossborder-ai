@@ -13,6 +13,7 @@ module.exports = defineConfig([
       'artifacts/*',
       'dist/*',
       'dist-preview*/*',
+      'dist-production-p0/*',
     ],
   },
 ]);

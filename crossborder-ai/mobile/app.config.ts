@@ -5,6 +5,12 @@ const previewMode = process.env.EXPO_PUBLIC_PREVIEW_MODE === "1";
 const requireRemoteApi = process.env.EXPO_PUBLIC_REQUIRE_REMOTE_API === "1";
 const configuredApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
 const localApiUrl = "http://127.0.0.1:8000";
+const easProjectId =
+  process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim() ||
+  "85dd918e-3671-4472-be2b-dcdb951c3930";
+const updatesUrl =
+  process.env.EXPO_PUBLIC_UPDATES_URL?.trim() ||
+  `https://u.expo.dev/${easProjectId}`;
 
 if ((process.env.EAS_BUILD === "true" || requireRemoteApi) && !previewMode) {
   if (!configuredApiUrl) {
@@ -32,6 +38,10 @@ const config: ExpoConfig = {
   version: "1.0.0",
   // 原生包大版本变化时同步升级 app version，避免 OTA 跨原生运行时下发。
   runtimeVersion: { policy: "appVersion" },
+  updates: {
+    url: updatesUrl,
+    checkAutomatically: "ON_LOAD",
+  },
   orientation: "portrait",
   scheme: "veyaship",
   userInterfaceStyle: "light",
@@ -137,9 +147,7 @@ const config: ExpoConfig = {
     previewMode,
     eas: {
       // 固定项目归属，避免内测构建因本地环境变量缺失无法注册推送。
-      projectId:
-        process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim() ||
-        "85dd918e-3671-4472-be2b-dcdb951c3930",
+      projectId: easProjectId,
     },
   },
 };

@@ -86,6 +86,16 @@ def workspace_wallet_balance(wallet: WorkspaceCreditWallet) -> int:
     )
 
 
+def workspace_wallet_available(wallet: WorkspaceCreditWallet) -> int:
+    """返回扣除运行中任务预留后的可用积分。"""
+
+    return max(
+        0,
+        workspace_wallet_balance(wallet)
+        - int(wallet.reserved_credits or 0),
+    )
+
+
 async def sync_legacy_wallet_mirror(
     db: AsyncSession,
     *,

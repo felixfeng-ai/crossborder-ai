@@ -1,0 +1,24 @@
+appId: ${APP_ID}
+name: "Agent 停止、重试与多模态追问"
+---
+- runFlow: 00-login.yaml
+- tapOn: "给 Veya 发消息"
+- inputText: ${CANCEL_MARKER}
+- tapOn: "发送"
+- tapOn: "确认并开始"
+- assertVisible: "执行结果"
+- tapOn: "停止处理"
+- assertVisible: "停止这条任务？"
+- tapOn: "停止"
+- assertVisible: "已停止"
+- tapOn: "查看完整记录"
+- runFlow:
+    when:
+      visible: "重新处理"
+    commands:
+      - tapOn: "重新处理"
+      - assertVisible: "执行结果"
+- tapOn: "给 Veya 发消息"
+- inputText: ${FOLLOW_UP_INPUT}
+- tapOn: "发送"
+- assertVisible: "执行结果"

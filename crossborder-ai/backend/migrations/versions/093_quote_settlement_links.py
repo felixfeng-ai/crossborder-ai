@@ -29,7 +29,18 @@ TABLES = (
 def upgrade() -> None:
     """为积分流水和各类任务补充执行报价引用，形成可对账链路。"""
 
+    inspector = sa.inspect(op.get_bind())
+    existing_tables = set(inspector.get_table_names())
     for table, column in TABLES:
+        # 历史库可能被错误 stamp 到 021 后由修复迁移补齐，部分旧表仍不存在；
+        # 缺失表不应阻断报价字段迁移，已有字段也不应重复添加。
+        if table not in existing_tables:
+            continue
+        existing_columns = {
+            item["name"] for item in inspector.get_columns(table)
+        }
+        if column in existing_columns:
+            continue
         with op.batch_alter_table(table) as batch_op:
             batch_op.add_column(sa.Column(column, sa.Uuid(), nullable=True))
             batch_op.create_foreign_key(
@@ -49,7 +60,16 @@ def upgrade() -> None:
 def downgrade() -> None:
     """移除任务和积分流水的报价关联。"""
 
+    inspector = sa.inspect(op.get_bind())
+    existing_tables = set(inspector.get_table_names())
     for table, column in reversed(TABLES):
+        if table not in existing_tables:
+            continue
+        existing_columns = {
+            item["name"] for item in inspector.get_columns(table)
+        }
+        if column not in existing_columns:
+            continue
         with op.batch_alter_table(table) as batch_op:
             batch_op.drop_index(op.f(f"ix_{table}_{column}"))
             batch_op.drop_constraint(

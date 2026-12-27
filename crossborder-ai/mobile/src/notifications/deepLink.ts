@@ -9,7 +9,7 @@ export const PENDING_DEEP_LINK_KEY = "veyaship_pending_deep_link";
 export function navigateDeepLink(deepLink: string) {
   const target = parseAppDeepLink(deepLink);
   if (!target) return false;
-  if (target.workspaceId) {
+  if (target.kind !== "release" && target.workspaceId) {
     // 先同步 store，确保目标页面首次查询就使用通知所属工作区。
     void useWorkspaceStore
       .getState()
@@ -23,6 +23,10 @@ export function navigateDeepLink(deepLink: string) {
         workspaceId: target.workspaceId ?? "",
       },
     });
+    return true;
+  }
+  if (target.kind === "today") {
+    router.push("/" as Href);
     return true;
   }
   if (target.kind === "plan") {
@@ -51,6 +55,19 @@ export function navigateDeepLink(deepLink: string) {
   }
   if (target.kind === "advertising") {
     router.push("/advertising" as Href);
+    return true;
+  }
+  if (target.kind === "compliance") {
+    router.push("/compliance" as Href);
+    return true;
+  }
+  if (target.kind === "release") {
+    router.push(
+      {
+        pathname: "/releases/[version]",
+        params: { version: target.version },
+      } as unknown as Href,
+    );
     return true;
   }
   return false;

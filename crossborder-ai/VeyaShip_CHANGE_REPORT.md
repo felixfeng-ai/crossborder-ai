@@ -25,6 +25,7 @@
 
 - Web 专项：`mobileDownload.test.ts`、`brandCopy.test.ts`、`performanceContract.test.ts` 全部通过。
 - Web 全量：`109 files / 397 tests passed`；`npm run typecheck` 与 `npm run build` 通过。
+- GitHub Actions `Deploy to Production`（run `52135887800`）与 `CI`（run `52135887829`）均已完成并成功。
 
 ### 当前边界
 

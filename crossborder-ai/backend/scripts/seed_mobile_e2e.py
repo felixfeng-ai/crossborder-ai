@@ -30,7 +30,9 @@ import app.models  # noqa: F401  # 注册全部模型后创建隔离表
 from app.core.crypto import encrypt_value
 from app.core.database import Base
 from app.core.security import hash_password
-from app.models.agent_work import WorkItem
+from app.models.agent_task import AgentTask
+from app.models.agent_work import AgentTurn, AgentTurnInput, WorkItem
+from app.models.conversation import Conversation, ConversationMessage
 from app.models.credit_wallet import CreditWallet
 from app.models.notification import NotificationOutbox
 from app.models.shopify_channel import ShopifyChannel
@@ -126,9 +128,19 @@ async def seed_database(database_url: str, *, reset: bool) -> dict:
             )
             if reset_user is None:
                 raise RuntimeError("重置密码测试账号创建失败")
+            follow_up_turn = (
+                await db.execute(
+                    select(AgentTurn).where(
+                        AgentTurn.workspace_id == workspace.id,
+                        AgentTurn.idempotency_key
+                        == "mobile-e2e-follow-up-turn",
+                    )
+                )
+            ).scalar_one()
             return _seed_result(
                 data,
                 create_password_reset_token(reset_user),
+                str(follow_up_turn.id),
             )
     finally:
         await engine.dispose()
@@ -293,6 +305,14 @@ async def _upsert_fixture(db: AsyncSession, data: dict) -> None:
             item.requires_action = raw["requiresAction"]
     await db.flush()
 
+    await _upsert_follow_up_fixture(
+        db,
+        data=data,
+        workspace_id=workspace_id,
+        actor_user_id=users["standard"].id,
+    )
+    await db.flush()
+
     for key, raw in data["notifications"].items():
         await _replace_notification(
             db,
@@ -302,6 +322,156 @@ async def _upsert_fixture(db: AsyncSession, data: dict) -> None:
             dedupe_key=f"mobile-e2e:{key}",
         )
     await db.flush()
+
+
+async def _upsert_follow_up_fixture(
+    db: AsyncSession,
+    *,
+    data: dict,
+    workspace_id: UUID,
+    actor_user_id: UUID,
+) -> None:
+    """写入一条等待补充的任务，供 App 验证同一会话继续输入。"""
+
+    raw = data["followUp"]
+    conversation_id = uuid_value(raw["conversationId"])
+    work_item_id = uuid_value(raw["workItemId"])
+    instruction = raw["instruction"]
+    summary = raw["summary"]
+    step = {
+        "action": "analyze_product_decision",
+        "status": "needs_input",
+        "summary": raw["stepSummary"],
+    }
+
+    conversation = await db.get(Conversation, conversation_id)
+    if conversation is None:
+        conversation = Conversation(
+            id=conversation_id,
+            user_id=actor_user_id,
+            workspace_id=workspace_id,
+            workspace="general",
+            title=instruction[:50],
+        )
+        db.add(conversation)
+        await db.flush()
+        db.add(
+            ConversationMessage(
+                conversation_id=conversation_id,
+                role="user",
+                content=instruction,
+            )
+        )
+        db.add(
+            ConversationMessage(
+                conversation_id=conversation_id,
+                role="assistant",
+                content=summary,
+            )
+        )
+
+    turn = (
+        await db.execute(
+            select(AgentTurn).where(
+                AgentTurn.workspace_id == workspace_id,
+                AgentTurn.created_by_user_id == actor_user_id,
+                AgentTurn.idempotency_key
+                == "mobile-e2e-follow-up-turn",
+            )
+        )
+    ).scalar_one_or_none()
+    if turn is None:
+        turn = AgentTurn(
+            workspace_id=workspace_id,
+            created_by_user_id=actor_user_id,
+            input_type="text",
+            text=instruction,
+            status="waiting_user",
+            idempotency_key="mobile-e2e-follow-up-turn",
+        )
+        db.add(turn)
+        await db.flush()
+        db.add(
+            AgentTurnInput(
+                workspace_id=workspace_id,
+                agent_turn_id=turn.id,
+                input_type="text",
+                text_content=instruction,
+                status="waiting_user",
+            )
+        )
+
+    task = (
+        await db.execute(
+            select(AgentTask).where(
+                AgentTask.user_id == actor_user_id,
+                AgentTask.idempotency_key == f"mobile:{turn.id}",
+            )
+        )
+    ).scalar_one_or_none()
+    task_input = json.dumps(
+        {
+            "instruction": instruction,
+            "conversation_id": str(conversation_id),
+            "workspace": "general",
+            "campaign_id": "",
+            "page_context": {
+                "source": "mobile_app",
+                "agent_turn_id": str(turn.id),
+                "input_type": "text",
+            },
+        },
+        ensure_ascii=False,
+    )
+    task_progress = json.dumps({"steps": [step]}, ensure_ascii=False)
+    task_result = json.dumps(
+        {"summary": summary, "steps": [step]},
+        ensure_ascii=False,
+    )
+    if task is None:
+        task = AgentTask(
+            user_id=actor_user_id,
+            workspace_id=workspace_id,
+            task_type="agent_run",
+            status="succeeded",
+            input=task_input,
+            progress=task_progress,
+            result=task_result,
+            idempotency_key=f"mobile:{turn.id}",
+            cost=1,
+            reserved_credits=0,
+            finished_at=datetime.now(timezone.utc),
+        )
+        db.add(task)
+        await db.flush()
+    else:
+        task.status = "succeeded"
+        task.input = task_input
+        task.progress = task_progress
+        task.result = task_result
+        task.reserved_credits = 0
+
+    work_item = await db.get(WorkItem, work_item_id)
+    if work_item is None:
+        db.add(
+            WorkItem(
+                id=work_item_id,
+                workspace_id=workspace_id,
+                kind="agent_request",
+                source="agent",
+                title="补充信息后继续处理",
+                summary=summary,
+                status="waiting_user",
+                priority="normal",
+                requires_action="input",
+                current_step="等待你补充",
+                source_type="agent_task",
+                source_id=str(task.id),
+                created_at=datetime.now(timezone.utc),
+            )
+        )
+    else:
+        work_item.source_id = str(task.id)
 
 
 async def _ensure_workspace(
@@ -410,7 +580,11 @@ async def _replace_notification(
     )
 
 
-def _seed_result(data: dict, reset_token: str) -> dict:
+def _seed_result(
+    data: dict,
+    reset_token: str,
+    follow_up_turn_id: str,
+) -> dict:
     standard = data["accounts"]["standard"]
     return {
         "standardEmail": standard["email"],
@@ -421,6 +595,7 @@ def _seed_result(data: dict, reset_token: str) -> dict:
         "resetToken": reset_token,
         "workspaceId": data["workspace"]["id"],
         "primaryWorkItemId": data["workItems"]["primary"]["id"],
+        "followUpTurnId": follow_up_turn_id,
         "displayName": standard["username"],
         "apiBaseUrl": data["apiBaseUrl"],
     }

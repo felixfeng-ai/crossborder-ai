@@ -511,7 +511,7 @@ def _build_stages_and_actions(
                 kind="agent",
                 title="准备静态商品主图",
                 reason=(
-                    "当前来源只有主图视频，需要提取或上传静态商品图。" 
+                    "当前来源只有主图视频，需要提取或上传静态商品图。"
                     if has_video
                     else "平台发布至少需要一张清晰的静态商品图。"
                 ),

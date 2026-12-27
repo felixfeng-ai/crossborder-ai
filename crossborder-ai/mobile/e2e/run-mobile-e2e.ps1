@@ -85,6 +85,7 @@ $CommonEnv = @(
   "-e", "RESET_TOKEN=$($Seed.resetToken)",
   "-e", "WORKSPACE_ID=$($Seed.workspaceId)",
   "-e", "PRIMARY_WORK_ITEM_ID=$($Seed.primaryWorkItemId)",
+  "-e", "FOLLOW_UP_TURN_ID=$($Seed.followUpTurnId)",
   "-e", "AGENT_INPUT=$($Data.agent.sufficientInput)",
   "-e", "BLOCKED_INPUT=$($Data.agent.blockedInput)",
   "-e", "CANCEL_MARKER=$($Data.agent.cancelMarker)",
@@ -94,7 +95,7 @@ $CommonEnv = @(
 
 foreach ($Flow in $Flows) {
   Write-Host "Running Maestro: $($Flow.Name)"
-  & maestro @CommonEnv test $Flow.FullName
+  & maestro test @CommonEnv $Flow.FullName
   if ($LASTEXITCODE -ne 0) {
     throw "Maestro flow failed: $($Flow.Name)"
   }

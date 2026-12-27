@@ -75,6 +75,13 @@
     "cancelMarker": "E2E 可取消任务",
     "retryMarker": "E2E 失败后重试任务"
   },
+  "followUp": {
+    "conversationId": "0f000000-0000-4000-8000-000000000001",
+    "workItemId": "0d000000-0000-4000-8000-000000000003",
+    "instruction": "帮我上架一个新品，先告诉我需要准备哪些资料",
+    "summary": "请补充 1688 商品链接后继续。",
+    "stepSummary": "请补充 1688 商品链接"
+  },
   "notifications": {
     "today": {
       "type": "morning_brief",

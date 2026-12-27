@@ -11,8 +11,9 @@ name: "Agent 余额不足时不创建任务"
 - tapOn: "进入工作台"
 - tapOn: "给 Veya 发消息"
 - inputText: ${BLOCKED_INPUT}
+- hideKeyboard
 - tapOn: "发送"
 - assertVisible: "无法开始处理"
-- assertVisible: "积分不足"
+- assertVisible: ".*积分不足.*"
 - tapOn: "知道了"
 - assertVisible: ${BLOCKED_INPUT}

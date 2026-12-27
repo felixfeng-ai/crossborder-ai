@@ -2,7 +2,7 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
-## v1.12.3 - 2026-12-27
+## v1.12.4 - 2026-12-27
 
 ### 交付主题
 
@@ -43,7 +43,7 @@
 
 继续 P1-6 自动化频率、时区和通知渠道配置，让用户可控制定时任务触发时间与结果送达方式。
 
-## v1.12.1 - 2026-12-27
+## v1.12.3 - 2026-12-27
 
 ### 交付主题
 
@@ -80,6 +80,72 @@
 ### 下一步
 
 继续 P1-5 营销效果回流到素材生成，再处理 P1-6 自动化频率、时区和通知渠道配置。
+
+## v1.12.2 - 2026-12-27
+
+### 交付主题
+
+基于最新 `main` 重新构建并发布 Expo Web 手机版，确认官网二维码与“打开手机版”入口继续指向最新稳定生产地址。
+
+### 业务变化
+
+- Expo Web 手机版重新导出并发布到 `https://veyaship-agent.expo.app`，包含当前主线的登录、今日工作、商品经营与 Agent 能力。
+- 官网二维码和“在手机上打开 Veya”继续使用稳定生产地址，不因每次 EAS 临时部署地址变化而失效。
+- 官网 Android 内测包下载仍与 Expo Web 手机版保持独立入口。
+
+### 技术与数据
+
+- 使用 `EXPO_PUBLIC_API_URL=https://veyaship.com`、`EXPO_PUBLIC_PREVIEW_MODE=0`、`EXPO_PUBLIC_REQUIRE_REMOTE_API=1` 执行 Expo Web 生产导出。
+- 导出目录为 `mobile/dist-web-production-20261227`，通过 `eas-cli deploy --prod --non-interactive` 创建并提升为生产部署。
+- Expo 生产部署记录：`https://expo.dev/projects/85dd918e-3671-4472-be2b-dcdb951c3930/hosting/deployments`。
+
+### 验证
+
+- EAS 生产部署提升成功，Production URL：`https://veyaship-agent.expo.app`。
+- `https://veyaship-agent.expo.app` 返回 `200`，页面标题为 `VeyaShip Agent`，入口 bundle 与本次导出哈希一致。
+- 官网生产页面返回 `200`；线上 `DownloadAppDialog-l5JnXagg.js` 包含 `https://veyaship-agent.expo.app`、二维码标题“扫描打开 VeyaShip 手机版”和“在手机上打开 Veya”。
+- GitHub Actions 生产部署与 CI 均成功；生产健康检查返回数据库 `connected`。
+
+### 当前边界
+
+- 二维码内容使用稳定生产域名，因此本次只更新 Expo Web 产物，不修改二维码 URL。
+- Expo Web 原生推送、后台杀进程恢复和系统级相机/麦克风体验仍弱于原生 APK。
+
+## v1.12.1 - 2026-12-27
+
+### 交付主题
+
+补齐移动端 P0 发布门禁的原生 Maestro 自动化矩阵，使登录、报价预留、余额阻断、停止重试、同一会话追问、通知深链、离线冷启动和账号自服务可以在统一命令下重复验收。
+
+### 业务变化
+
+- 固定测试数据新增一条等待用户补充信息的 Agent 任务；App 可从该任务进入真实追问输入框，验证文字补充、积分确认和同一会话继续创建任务。
+- 回归流程覆盖运行中停止、积分释放和重新处理，不再把“查看完整记录”误当成追问入口。
+- 通知流程改为真实点击版本公告、任务和今日计划通知，走 App 自身的深链解析与页面跳转。
+- 系统通知权限已授予时直接验证“通知已开启”；未授予时仍执行主动开启和系统弹窗授权分支。
+- 离线流程在飞行模式下杀进程冷启动，验证问候、今日计划、店铺与离线缓存提示恢复。
+- 账号流程覆盖找回密码、修改密码、注销账号，并确认最终回到登录页。
+
+### 技术与数据
+
+- 扩展 `backend/scripts/seed_mobile_e2e.py`，写入 `Conversation`、`AgentTurn`、`AgentTurnInput`、`AgentTask` 和关联 `WorkItem` 的等待补充夹具；`followUpTurnId` 由脚本动态输出给 Maestro。
+- 更新 `mobile/e2e/test-data.json` 和 `mobile/e2e/run-mobile-e2e.ps1`，新增 `FOLLOW_UP_TURN_ID` 环境变量，并修正 Maestro `test` 子命令参数顺序。
+- 修正 7 条 Maestro 流程：软键盘收起、包含式正则、账号页滚动、通知真实点击、飞行模式枚举、修改密码二次确认与注销前滚动。
+- 新增 `design-previews/2026-12-27-mobile-maestro-e2e/acceptance-result.json` 和 `验收记录.md`，保存完整原生矩阵结果与边界说明。
+
+### 验证
+
+- Maestro CLI：`2.14.0`。
+- 后端隔离数据脚本、JSON 语法与 Python 编译检查通过。
+- 后端 P0 契约：`6 passed`。
+- App 纯逻辑：`5 files / 16 tests passed`。
+- Android 15 模拟器 `emulator-5554`：7 条 Maestro 流程统一执行全部通过，最终输出 `Mobile E2E passed.`。
+- 本轮修复了实际运行中发现的 runner 参数顺序、等待补充夹具、脚本断言和滚动定位问题；未放宽任何生产业务校验。
+
+### 当前边界
+
+- 完整矩阵中的系统通知授权条件分支因模拟器已授权而跳过；主动申请、拒绝状态和系统设置恢复由前序 `mobile-mcp` 记录覆盖。
+- 本轮仍使用本地隔离 SQLite 测试后端与测试签名 APK，未替代生产远程 Push、物理 Android 多机型或 iOS 真机验收。
 
 ## v1.12.0 - 2026-12-27
 
@@ -152,7 +218,6 @@
 ### 下一步
 
 继续 P1 的统一任务中心与营销效果回流：把图片、视频、Listing、合规、批量任务和发布任务集中展示进度、失败原因、重试和结果，并把营销活动版本、投放数据和订单贡献利润接回素材生成。
-
 ## v1.11.1 - 2026-12-26
 
 ### 交付主题

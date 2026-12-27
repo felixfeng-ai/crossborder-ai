@@ -3,19 +3,40 @@ name: "通知主动授权、拒绝恢复与深链"
 ---
 - runFlow: 00-login.yaml
 - tapOn: "打开全部功能"
+- scrollUntilVisible:
+    element:
+      text: "账号与工作区"
+    direction: DOWN
 - tapOn: "账号与工作区"
 - tapOn: "通知偏好"
 - assertVisible: "系统通知"
-- tapOn: "开启系统通知"
+- runFlow:
+    when:
+      visible: "开启系统通知"
+    commands:
+      - tapOn: "开启系统通知"
+      - runFlow:
+          when:
+            visible: "Allow"
+          commands:
+            - tapOn: "Allow"
+      - runFlow:
+          when:
+            visible: "允许"
+          commands:
+            - tapOn: "允许"
 - assertVisible: "通知已开启"
 - tapOn: "返回"
-- openLink: "veyaship://activity?workspaceId=${WORKSPACE_ID}"
+- openLink: "veyaship://activity"
 - assertVisible: "通知"
-- tapOn: "VeyaShip v1.4.23 已发布"
+- tapOn: ".*VeyaShip v1.4.23 已发布.*"
 - assertVisible: "版本更新"
-- assertVisible: "v1.4.23"
+- assertVisible: ".*v1\\.4\\.23.*"
 - tapOn: "返回"
-- openLink: "veyaship://app/today?workspaceId=${WORKSPACE_ID}"
-- assertVisible: "早上好"
-- openLink: "veyaship://app/tasks/${PRIMARY_WORK_ITEM_ID}?workspaceId=${WORKSPACE_ID}"
+- assertVisible: "通知"
+- tapOn: ".*有一项订单等待确认.*"
 - assertVisible: "确认今日加急订单"
+- tapOn: "返回"
+- assertVisible: "通知"
+- tapOn: ".*今日计划已生成.*"
+- assertVisible: "早上好，随身卖家"

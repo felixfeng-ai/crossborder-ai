@@ -1,0 +1,56 @@
+{
+  "date": "2026-12-27",
+  "status": "passed",
+  "device": "VeyaShip_Pixel8_API35",
+  "androidVersion": "15",
+  "devicePort": "emulator-5554",
+  "maestroVersion": "2.14.0",
+  "backend": "isolated sqlite on 127.0.0.1:8017",
+  "appBuild": "local E2E APK built from current workspace",
+  "command": "powershell -ExecutionPolicy Bypass -File mobile/e2e/run-mobile-e2e.ps1 -DatabaseUrl sqlite+aiosqlite:///C:/Temp/veyaship-maestro-8017.db",
+  "steps": [
+    {
+      "name": "isolated fixture seed",
+      "status": "passed"
+    },
+    {
+      "name": "backend P0 contract tests",
+      "status": "passed",
+      "count": 6
+    },
+    {
+      "name": "mobile pure logic tests",
+      "status": "passed",
+      "files": 5,
+      "count": 16
+    },
+    {
+      "name": "00-login.yaml",
+      "status": "passed"
+    },
+    {
+      "name": "01-agent-quote-and-confirm.yaml",
+      "status": "passed"
+    },
+    {
+      "name": "02-agent-low-balance.yaml",
+      "status": "passed"
+    },
+    {
+      "name": "03-agent-cancel-retry-followup.yaml",
+      "status": "passed"
+    },
+    {
+      "name": "04-notification-permission-and-links.yaml",
+      "status": "passed"
+    },
+    {
+      "name": "05-offline-cold-start.yaml",
+      "status": "passed"
+    },
+    {
+      "name": "06-account-self-service.yaml",
+      "status": "passed"
+    }
+  ]
+}

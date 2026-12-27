@@ -50,6 +50,7 @@ import { AgentContextHeader } from '@/components/agent/AgentContextHeader'
 import { readSseUntil, TaskTimeoutError } from '@/api/sse'
 import { toErrorMessage } from '@/utils/errorMessage'
 import { getActionLabel } from '@/lib/agent/actionLabels'
+import { sanitizeAgentReply } from '@/lib/agent/userFacingReply'
 import {
   shouldCollapseAgentText,
   splitAgentMessageSteps,
@@ -658,6 +659,7 @@ export default function AgentPage({
   // 渲染消息
   const renderMessage = (msg: Message, i: number) => {
     const isUser = msg.role === 'user'
+    const displayContent = isUser ? msg.content : sanitizeAgentReply(msg.content)
     const actionResults = msg.actionResults || []
     const {
       planSteps,
@@ -669,7 +671,7 @@ export default function AgentPage({
       plainSteps,
       hasStructuredResults,
     } = splitAgentMessageSteps(actionResults)
-    const collapseText = !isUser && shouldCollapseAgentText(msg.content, actionResults)
+    const collapseText = !isUser && shouldCollapseAgentText(displayContent, actionResults)
     const isWelcome =
       !isUser &&
       i === 0 &&
@@ -790,7 +792,7 @@ export default function AgentPage({
                 {hasStructuredResults ? '查看完整说明' : '查看文字版报告'}
               </summary>
               <div className="mt-2 border-l border-border pl-4">
-                <Markdown content={msg.content} />
+                <Markdown content={displayContent} />
               </div>
             </details>
           ) : (
@@ -801,7 +803,7 @@ export default function AgentPage({
                   : 'max-w-[760px] rounded-tl-[4px] bg-muted max-md:max-w-[calc(100%-3rem)]'
               }`}
             >
-              <Markdown content={msg.content} inverted={isUser} />
+              <Markdown content={displayContent} inverted={isUser} />
             </div>
           )}
 

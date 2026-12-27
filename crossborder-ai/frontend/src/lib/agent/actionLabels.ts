@@ -13,6 +13,7 @@ const ACTION_LABELS: Record<string, string> = {
   analyze_category: '品类市场分析',
   store_check: '店铺巡检',
   monitor_products: '运营监控',
+  get_operations_digest: '整理经营预警',
   self_reflect: '内容质量检查',
   push_to_shopify: '发布到 Shopify',
   list_materials: '查询素材',

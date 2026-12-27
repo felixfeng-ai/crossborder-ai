@@ -15,5 +15,6 @@ describe('agent action labels', () => {
     expect(getActionLabel('edit_listing')).toBe('编辑 Listing')
     expect(getActionLabel('sync_shopify_operations')).toBe('同步 Shopify 运营数据')
     expect(getActionLabel('screen_ip_risk')).toBe('IP 风险初筛')
+    expect(getActionLabel('get_operations_digest')).toBe('整理经营预警')
   })
 })

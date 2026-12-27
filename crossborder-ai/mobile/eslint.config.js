@@ -14,6 +14,7 @@ module.exports = defineConfig([
       'dist/*',
       'dist-preview*/*',
       'dist-production-p0/*',
+      'dist-web*/*',
     ],
   },
 ]);

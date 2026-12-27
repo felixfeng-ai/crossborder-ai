@@ -3,12 +3,13 @@ import { StyleSheet, Text, View } from "react-native";
 import {
   parseAgentMarkdown,
   parseInlineMarkdown,
+  sanitizeAgentReply,
 } from "@/features/agent/result-presentation";
 import { colors, fonts, type as typeScale } from "@/design/tokens";
 
 /** Agent 结果使用紧凑阅读层级，避免把整份 Markdown 放大成一块黑字。 */
 export function AgentMarkdown({ content }: { content: string }) {
-  const blocks = parseAgentMarkdown(content);
+  const blocks = parseAgentMarkdown(sanitizeAgentReply(content));
   return (
     <View style={styles.root}>
       {blocks.map((block, index) => {

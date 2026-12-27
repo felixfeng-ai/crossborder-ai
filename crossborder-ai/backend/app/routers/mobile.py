@@ -242,6 +242,7 @@ AGENT_STEP_LABELS = {
     "check_compliance": "合规检查",
     "store_check": "店铺巡检",
     "monitor_products": "商品监控",
+    "get_operations_digest": "整理经营预警",
 }
 
 AUDIO_CONTENT_TYPES = {

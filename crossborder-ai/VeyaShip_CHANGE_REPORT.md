@@ -2,6 +2,40 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.12.3 - 2026-12-27
+
+### 交付主题
+
+修复 Agent 经营预警结果向卖家暴露内部字段的问题，统一 Web、App 和历史对话的用户可读表达。
+
+### 业务变化
+
+- 经营预警表格中的 `critical/error/warning/info` 统一转换为“需立即处理 / 需要关注 / 一般提醒”。
+- Agent 最终回答不再展示商品 UUID、`商品 ID` 行、`详情链接` 行或 `/app/...` 内部路由。
+- 经营预警动作和详情入口继续通过界面上的“查看运营预警”按钮承载，不要求用户复制 ID 或路径。
+- Web 与 App 都会净化历史对话中的旧结果，已经产生的旧消息也不再显示内部字段。
+- Agent 步骤名称由通用“执行任务”改为“整理经营预警”。
+
+### 技术与数据
+
+- `build_system_prompt` 新增用户可见输出约束，禁止模型输出内部字段名、英文等级代码、数据库 UUID、接口或页面路径、工具名和 JSON。
+- `get_operations_digest` 的工具上下文改为只提供中文优先级、事项、当前问题和建议动作；不再把 `product_id`、`variant_id`、`sku`、`severity`、`action_href` 交给模型。
+- 后端新增 `sanitize_user_facing_agent_text`，对最终回答执行字段映射、UUID 清理、路由替换和空行收敛。
+- Web 新增 `sanitizeAgentReply` 展示兜底，App 复用 `result-presentation.ts` 中的同名净化函数。
+- App ESLint 忽略 Expo Web 生产导出目录，避免本地构建产物被误当作源码检查。
+- `user_release_notes.json` 新增 `v1.4.28` 用户更新公告。
+
+### 验证
+
+- 后端 Agent 输出净化、工具上下文、工作区隔离、运营预警和版本公告组合：48 项通过。
+- Web 全量：107 个文件 391 项通过；TypeScript 检查与生产构建通过。
+- App 全量：51 个文件 169 项通过；TypeScript 与 ESLint 通过。
+- 截图中的原始回答经过净化后不再包含 `error/critical/warning`、商品 UUID、`商品 ID` 或 `/app/...` 路径。
+
+### 当前边界
+
+- 本轮只净化 Agent 经营预警结果的用户可见文本；其他后台页面已有的技术字段仍按各自业务页面用途保留。
+
 ## v1.12.2 - 2026-12-27
 
 ### 交付主题

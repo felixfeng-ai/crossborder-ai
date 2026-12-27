@@ -66,6 +66,10 @@ from app.services.agent_context import (
     build_system_prompt,
     compact_conversation_history,
 )
+from app.services.agent_result_state import (
+    sanitize_user_facing_agent_text,
+    severity_user_label,
+)
 from app.services.scraper import scrape_1688
 from app.services.shopify_publish_service import (
     ShopifyPublishError,
@@ -2118,6 +2122,45 @@ class AgentOrchestrator:
                 },
             }
             return json.dumps(context, ensure_ascii=False, default=str)[:3600]
+        if (
+            func_name == "get_operations_digest"
+            and result.get("status") == "success"
+        ):
+            data = result.get("data")
+            data = data if isinstance(data, dict) else {}
+            # 只把卖家可读事实交给模型；内部主键、等级枚举和路由不进入上下文。
+            safe_items = []
+            for item in (data.get("priority_items") or [])[:5]:
+                if not isinstance(item, dict):
+                    continue
+                safe_items.append(
+                    {
+                        "优先级": severity_user_label(item.get("severity")),
+                        "事项": str(item.get("title") or "经营预警"),
+                        "当前问题": str(item.get("message") or ""),
+                        "建议动作": str(item.get("suggested_action") or ""),
+                    }
+                )
+            payload = {
+                "action": func_name,
+                "status": "success",
+                "summary": result.get("summary", ""),
+                "data": {
+                    "待处理总数": int(data.get("total") or 0),
+                    "摘要": str(data.get("headline") or ""),
+                    "事项": safe_items,
+                },
+                "response_guidance": (
+                    "界面已展示经营预警入口。请只用卖家能理解的中文概括事项、"
+                    "当前问题和建议动作；优先级只能写成“需立即处理 / 需要关注 / "
+                    "一般提醒”。禁止输出 ID、链接路径、工具名、字段名或英文等级代码。"
+                ),
+            }
+            return json.dumps(
+                payload,
+                ensure_ascii=False,
+                default=str,
+            )[:2200]
         return json.dumps(result, ensure_ascii=False, default=str)[:2000]
 
     async def run_react(
@@ -2158,7 +2201,9 @@ class AgentOrchestrator:
 
             # 没有工具调用 → 模型认为任务完成，返回最终回答
             if not tool_calls:
-                final_answer = response.get("content", "已完成")
+                final_answer = sanitize_user_facing_agent_text(
+                    response.get("content", "已完成")
+                )
                 return {
                     "summary": final_answer,
                     "status": self._status_from_steps(),

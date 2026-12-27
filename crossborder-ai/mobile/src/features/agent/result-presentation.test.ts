@@ -4,6 +4,7 @@ import {
   buildAgentFollowUpText,
   parseAgentMarkdown,
   parseInlineMarkdown,
+  sanitizeAgentReply,
   turnNeedsUserInput,
 } from "./result-presentation";
 
@@ -49,5 +50,24 @@ describe("Agent result presentation", () => {
     expect(text).toContain("帮我上架一个新品");
     expect(text).toContain("请补充 1688 商品链接");
     expect(text).toContain("https://detail.1688.com/offer/123.html");
+  });
+
+  it("不把经营预警的英文等级、UUID 和内部路由展示给用户", () => {
+    const raw = [
+      "| 优先级 | 事项 | 状态 | 建议动作 |",
+      "| --- | --- | --- | --- |",
+      "| 🔴 error | Listing 合规阻断（Amazon） | 命中合规规则 | 修改后复检 |",
+      "- 商品 ID：46e5ddf2-b7f3-4af9-9519-c2980585144b",
+      "- 详情链接：/app/products/46e5ddf2-b7f3-4af9-9519-c2980585144b",
+      "无 critical 和 warning 级预警。",
+    ].join("\n");
+
+    const text = sanitizeAgentReply(raw);
+
+    expect(text).toContain("🔴 需立即处理");
+    expect(text).toContain("目前没有其他需要立即处理或关注的事项。");
+    expect(text).not.toMatch(/\b(?:critical|error|warning|info)\b/i);
+    expect(text).not.toContain("46e5ddf2-b7f3-4af9-9519-c2980585144b");
+    expect(text).not.toContain("/app/");
   });
 });

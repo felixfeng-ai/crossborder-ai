@@ -2,6 +2,78 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.12.0 - 2026-12-27
+
+### 交付主题
+
+完成 P0 商品经营执行闭环：商品全链路进度与可恢复上架任务、今日工作“下一步最佳动作”中心，以及 AI 决策助手、营销 Agent、合规 Agent 的统一上下文交接。
+
+### 业务变化
+
+- 商品抓取或自有货源录入成功后自动生成唯一 `product_launch` 工作项，展示 8 个真实经营阶段、完成度、缺失项、下一步和积分预估。
+- 商品 360 支持刷新恢复上架任务，任务详情展示阶段快照、缺失项、最近 Agent 任务和继续处理入口。
+- 商品旅程修复站内上传图片的 `/api/v1/images/assets/...` 相对地址识别，避免上传图片后仍误报缺少静态商品图。
+- 今日工作升级为“下一步最佳动作”中心，展示预计结果、风险提示和需要用户决定的内容；空工作区提供导入商品、验证一个想法、检查主图、分析最近活动四个起点。
+- 新增 `/app/compliance-agent` 合规专业模式，复用同一 AgentPage 和合规体系，只开放合规、IP、政策和 Listing 相关工具，不输出法律结论、不自动修改或发布。
+- 商品 360、完整 Agent 页面和全局侧边栏交接时保留商品、Listing、合规报告、素材和工作项 ID；不携带完整聊天记录或登录凭据。
+- 后端按当前工作区重新读取并格式化商品、Listing、合规报告、素材和工作项，外部工作区或无效引用不会进入模型上下文。
+
+### 技术与数据
+
+- 新增 `product_journey` 只读聚合服务和 `product_launch` 任务服务，复用 `WorkItem`、`AgentTask`、`WorkItemEvent`，不新增数据库迁移。
+- 商品上架任务使用商品行锁和活动任务查询保证幂等；快照排除易变时间字段，重复刷新不递增版本、不重复写事件。
+- 新增 `agent_handoff_context` 服务，在 `AgentTaskExecutor` 注入可信任务上下文；Agent 成功、失败、部分完成和取消均回写商品任务。
+- `AgentPageContext` 增加 `work_item_id`、`listing_id`、`compliance_report_id`、`asset_ids`，后端 Pydantic 限制长度和数量。
+- `AgentOrchestrator` 增加 `COMPLIANCE_ALLOWED_TOOLS`；`agent_context` 增加合规角色与法律边界提示。
+- 前端增加统一 `handoff.ts`、合规 Agent 路由、导航项和侧栏上下文能力；核心业务代码已补充中文意图注释。
+- 新增行为规格：`specs/product-journey-actions/spec.md`、`specs/product-launch-recovery/spec.md`、`specs/today-best-action-center/spec.md`、`specs/unified-agent-handoff/spec.md`。
+
+### 主要文件
+
+- `backend/app/services/product_journey.py`
+- `backend/app/services/product_launch_service.py`
+- `backend/app/services/agent_handoff_context.py`
+- `backend/app/routers/products.py`
+- `backend/app/routers/mobile.py`
+- `backend/app/routers/agent.py`
+- `backend/app/services/agent_context.py`
+- `backend/app/services/agent_task_executor.py`
+- `backend/app/services/ai/agent_orchestrator.py`
+- `frontend/src/pages/products/ProductDetailPage.tsx`
+- `frontend/src/pages/agent-work/TodayPage.tsx`
+- `frontend/src/pages/agent-work/WorkItemPage.tsx`
+- `frontend/src/pages/agent/AgentPage.tsx`
+- `frontend/src/lib/agent/handoff.ts`
+- `frontend/src/lib/agent/sidecar.ts`
+- `frontend/src/lib/agent/workspace.ts`
+- `frontend/src/App.tsx`
+- `frontend/src/lib/navigation.ts`
+- `backend/tests/test_product_journey.py`
+- `backend/tests/test_product_launch_task.py`
+- `backend/tests/test_agent_unified_context.py`
+
+### 验证结果
+
+- 后端 P0 相关回归：`54 passed`
+- 前端全量：`106 files / 389 tests passed`
+- 后端关键测试：`13 passed`
+- 前端关键测试：`6 files / 17 passed`
+- Web TypeScript：通过
+- Web 生产构建：通过
+- `git diff --check`：通过
+- 真实页面验收：独立 SQLite 后端 + 临时 Vite，完成商品 360、任务详情、今日空状态、最佳动作、合规 Agent、侧边栏上下文和 390px 移动端验收。
+- 真实页面验收中商品页、任务页、交接页无横向溢出；Agent 外呼在验收中被主动拦截，不产生真实模型调用。
+
+### 已知边界
+
+- `npm run lint` 未执行：当前仓库前端缺少 `eslint` 可执行文件。
+- 合规 Agent 只做风险初筛和整改建议，不替代法律意见，也不自动修改或发布。
+- 商品详情页当前默认带入商品和工作项引用；真实素材 ID 由页面上报上下文或后端按商品图数量补充。
+
+### 下一步
+
+继续 P1 的统一任务中心与营销效果回流：把图片、视频、Listing、合规、批量任务和发布任务集中展示进度、失败原因、重试和结果，并把营销活动版本、投放数据和订单贡献利润接回素材生成。
+
 ## v1.11.1 - 2026-12-26
 
 ### 交付主题

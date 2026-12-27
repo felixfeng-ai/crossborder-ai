@@ -17,16 +17,25 @@ def product_workspace_scope(
 ):
     """商品读取按工作区隔离，仅个人区兼容未回填历史数据。"""
 
+    return product_workspace_scope_for_user(context, current_user.id)
+
+
+def product_workspace_scope_for_user(
+    context: WorkspaceContext,
+    user_id,
+):
+    """供内部复用已有工作区成员身份的调用，避免伪造 FastAPI 依赖对象。"""
+
     workspace_scope = Product.workspace_id == context.workspace.id
     if (
         context.workspace.type == "personal"
-        and context.workspace.owner_user_id == current_user.id
+        and context.workspace.owner_user_id == user_id
     ):
         return or_(
             workspace_scope,
             and_(
                 Product.workspace_id.is_(None),
-                Product.user_id == current_user.id,
+                Product.user_id == user_id,
             ),
         )
     return workspace_scope

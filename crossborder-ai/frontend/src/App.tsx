@@ -149,6 +149,11 @@ export default function App() {
         <Route path="stores" element={<StoresPage />} />
         <Route path="agent" element={<AgentPage />} />
         <Route path="marketing-agent" element={<AgentPage mode="marketing" />} />
+        {/* 合规模式复用同一 AgentPage，仅切换角色提示和合规工具白名单。 */}
+        <Route
+          path="compliance-agent"
+          element={<AgentPage mode="compliance" />}
+        />
         <Route path="products" element={<ProductsPage />} />
         <Route path="products/:id" element={<ProductDetailPage />} />
         <Route path="content" element={<ContentPage />} />

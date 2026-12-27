@@ -56,7 +56,7 @@ WORKFLOW_TEMPLATES: dict[str, dict] = {
     "scrape_and_list": {"id": "scrape_and_list", "name": "抓取 + 生成 Listing", "desc": "抓取 1688 商品 → AI 生成 Listing", "cost": 1},
 }
 
-AGENT_WORKSPACES = {"general", "marketing"}
+AGENT_WORKSPACES = {"general", "marketing", "compliance"}
 
 
 def _normalize_workspace(value: str) -> str:
@@ -210,6 +210,10 @@ class AgentPageContext(BaseModel):
     asset_name: str = Field("", max_length=120)
     video_tab: str = Field("", max_length=40)
     campaign_id: str = Field("", max_length=120)
+    work_item_id: str = Field("", max_length=120)
+    listing_id: str = Field("", max_length=120)
+    compliance_report_id: str = Field("", max_length=120)
+    asset_ids: list[str] = Field(default_factory=list, max_length=8)
 
     @field_validator("details")
     @classmethod
@@ -220,6 +224,16 @@ class AgentPageContext(BaseModel):
             for item in values
             if str(item).strip()
         ][:6]
+
+    @field_validator("asset_ids")
+    @classmethod
+    def clean_asset_ids(cls, values: list[str]) -> list[str]:
+        """素材引用只保留内部 ID，避免把文件正文或外部链接传入任务。"""
+        return [
+            str(item).strip()[:120]
+            for item in values
+            if str(item).strip()
+        ][:8]
 
 
 def _task_response(task: AgentTask) -> dict:

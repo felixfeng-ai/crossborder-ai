@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.schemas.product_journey import JourneyNextAction
+
 
 class WorkspaceSummary(BaseModel):
     id: UUID
@@ -323,6 +325,7 @@ class DailyPlanResponse(BaseModel):
     monitor_count: int
     carryover_count: int
     items: list[DailyPlanItemSummary]
+    next_actions: list[JourneyNextAction] = Field(default_factory=list)
 
 
 class InitialWorkbenchResponse(BaseModel):

@@ -28,4 +28,10 @@ describe('agent workspaces', () => {
     expect(agentWorkspaceCopy('marketing').placeholder).toContain('营销')
     expect(agentWorkspaceCopy('marketing').footer).toContain('营销图片')
   })
+
+  it('adds a compliance professional mode reusing compliance capabilities', () => {
+    expect(AGENT_WORKSPACES.compliance.label).toBe('合规 Agent')
+    expect(AGENT_WORKSPACES.compliance.intro).toContain('合规')
+    expect(AGENT_WORKSPACES.compliance.intro).toContain('法律结论')
+  })
 })

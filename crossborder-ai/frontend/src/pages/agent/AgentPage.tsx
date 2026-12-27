@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -63,8 +63,10 @@ import {
   buildSidecarIntro,
   buildSidecarPlaceholder,
   buildSidecarQuickActions,
+  normalizeAgentPageContext,
   type AgentPageContext,
 } from '@/lib/agent/sidecar'
+import { buildAgentHandoffHref } from '@/lib/agent/handoff'
 import {
   agentConversationScope,
   resolveAgentConversationId,
@@ -181,30 +183,139 @@ export default function AgentPage({
 }) {
   const queryClient = useQueryClient()
   const workspace = agentWorkspaceCopy(mode)
-  const sidecarIntro =
-    variant === 'sidecar' && pageContext
-      ? buildSidecarIntro(pageContext)
-      : workspace.intro
-  const sidecarActions =
-    variant === 'sidecar' && pageContext
-      ? buildSidecarQuickActions(pageContext)
-      : []
-  const quickActions =
-    sidecarActions.length > 0 ? sidecarActions : workspace.actions
-  const inputPlaceholder =
-    variant === 'sidecar' && pageContext
-      ? buildSidecarPlaceholder(pageContext)
-      : workspace.placeholder
-  const composerNote =
-    variant === 'sidecar'
-      ? '已带入当前页面；生成和执行前仍需你确认'
-      : workspace.footer
   const user = useAuthStore((state) => state.user)
   const [searchParams] = useSearchParams()
   const promptFromQuery = searchParams.get('prompt') || ''
   const autosendFromQuery = searchParams.get('autosend') === '1'
   const forceNewFromQuery = searchParams.get('new') === '1'
   const campaignFromQuery = searchParams.get('campaign_id') || ''
+  const productIdFromQuery = searchParams.get('product_id') || ''
+  const listingIdFromQuery = searchParams.get('listing_id') || ''
+  const complianceReportIdFromQuery =
+    searchParams.get('compliance_report_id') || ''
+  const workItemIdFromQuery = searchParams.get('work_item_id') || ''
+  // 素材引用以逗号分隔，解析后交给后端按工作区重新校验。
+  const assetIdsFromQuery = (searchParams.get('asset_ids') || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+  const productTitleFromQuery = (
+    searchParams.get('product_title') ||
+    ''
+  ).trim().slice(0, 120)
+  const contextProductTitle =
+    productTitleFromQuery ||
+    pageContext?.details
+      .find((detail) => detail.startsWith('商品：'))
+      ?.replace('商品：', '')
+      .trim() ||
+    ''
+
+  // URL 中的商品引用与侧栏上下文合并成同一份安全请求上下文。
+  const effectivePageContext = useMemo<AgentPageContext | null>(() => {
+    if (
+      !pageContext &&
+      !productIdFromQuery &&
+      !campaignFromQuery &&
+      !listingIdFromQuery &&
+      !workItemIdFromQuery
+    ) {
+      return null
+    }
+    return normalizeAgentPageContext({
+      route:
+        pageContext?.route ||
+        (mode === 'marketing'
+          ? '/app/marketing-agent'
+          : mode === 'compliance'
+            ? '/app/compliance-agent'
+            : '/app/agent'),
+      page: pageContext?.page || workspace.label,
+      details: [
+        ...(pageContext?.details || []),
+        ...(productIdFromQuery
+          ? [`商品：${productTitleFromQuery || '当前商品'}`]
+          : []),
+        ...(campaignFromQuery ? [`营销活动：${campaignFromQuery}`] : []),
+        ...(listingIdFromQuery ? ['Listing：已带入'] : []),
+        ...(complianceReportIdFromQuery ? ['合规报告：已带入'] : []),
+        ...(workItemIdFromQuery ? ['同一任务：已带入'] : []),
+      ],
+      product_id: productIdFromQuery || pageContext?.product_id,
+      listing_id: listingIdFromQuery || pageContext?.listing_id,
+      compliance_report_id:
+        complianceReportIdFromQuery || pageContext?.compliance_report_id,
+      work_item_id: workItemIdFromQuery || pageContext?.work_item_id,
+      asset_ids: assetIdsFromQuery.length
+        ? assetIdsFromQuery
+        : pageContext?.asset_ids,
+      asset_id: pageContext?.asset_id,
+      asset_name: pageContext?.asset_name,
+      video_tab: pageContext?.video_tab,
+      campaign_id: campaignFromQuery || pageContext?.campaign_id,
+    })
+  }, [
+    campaignFromQuery,
+    complianceReportIdFromQuery,
+    listingIdFromQuery,
+    mode,
+    pageContext,
+    productIdFromQuery,
+    productTitleFromQuery,
+    workItemIdFromQuery,
+    assetIdsFromQuery,
+    workspace.label,
+  ])
+  const sidecarIntro =
+    variant === 'sidecar' && effectivePageContext
+      ? buildSidecarIntro(effectivePageContext)
+      : workspace.intro
+  const sidecarActions =
+    variant === 'sidecar' && effectivePageContext
+      ? buildSidecarQuickActions(effectivePageContext)
+      : []
+  const quickActions =
+    sidecarActions.length > 0 ? sidecarActions : workspace.actions
+  const inputPlaceholder =
+    variant === 'sidecar' && effectivePageContext
+      ? buildSidecarPlaceholder(effectivePageContext)
+      : workspace.placeholder
+  const composerNote =
+    variant === 'sidecar'
+      ? '已带入当前页面；生成和执行前仍需你确认'
+      : workspace.footer
+  const handoffContext = {
+    // 交接只传播结构化引用和目标，不复制完整对话内容。
+    productId: productIdFromQuery || pageContext?.product_id,
+    productTitle: contextProductTitle,
+    listingId: listingIdFromQuery || pageContext?.listing_id,
+    complianceReportId:
+      complianceReportIdFromQuery || pageContext?.compliance_report_id,
+    workItemId: workItemIdFromQuery || pageContext?.work_item_id,
+    assetIds: assetIdsFromQuery.length
+      ? assetIdsFromQuery
+      : pageContext?.asset_ids || [],
+    facts: effectivePageContext?.details || [],
+  }
+  const handoffTargets = [
+    { mode: 'general' as const, label: '交给 AI 决策助手' },
+    { mode: 'marketing' as const, label: '交给营销 Agent' },
+    { mode: 'compliance' as const, label: '交给合规 Agent' },
+  ].filter((target) => target.mode !== mode)
+  // 当前模式不重复显示自身入口，其他模式都指向同一工作项上下文。
+  const handoffLinks = handoffTargets.map((target) => ({
+    label: target.label,
+    href: buildAgentHandoffHref({
+      ...handoffContext,
+      mode: target.mode,
+      goal:
+        target.mode === 'compliance'
+          ? '检查当前商品的 Listing、合规和 IP 风险并给出整改建议'
+          : target.mode === 'marketing'
+            ? '基于当前商品制定营销活动方案'
+            : '继续核对当前商品的经营判断、合规和发布准备情况',
+    }),
+  }))
   const [historyUnlocked, setHistoryUnlocked] = useState(
     !forceNewFromQuery,
   )
@@ -349,8 +460,8 @@ export default function AgentPage({
         workspace: mode,
         campaign_id: campaignId,
       }
-      if (pageContext) {
-        requestBody.page_context = pageContext
+      if (effectivePageContext) {
+        requestBody.page_context = effectivePageContext
       }
       const res = await apiClient.post(
         '/agent/run',
@@ -745,7 +856,7 @@ export default function AgentPage({
           : 'w-full min-w-0 mx-auto flex h-full min-h-0 max-w-4xl xl:max-w-[1180px] flex-col overflow-hidden'
       }
       data-agent-layout={variant}
-      data-agent-page={pageContext?.route || ''}
+      data-agent-page={effectivePageContext?.route || ''}
     >
       {mode === 'marketing' && variant === 'page' && (
         <AgentContextHeader
@@ -758,6 +869,37 @@ export default function AgentPage({
       {mode !== 'marketing' && variant === 'page' && conversationControl && (
         <div className="flex shrink-0 items-center justify-end border-b border-border bg-background px-4 py-1.5 md:px-6">
           {conversationControl}
+        </div>
+      )}
+
+      {/* 商品上下文同时服务完整页面和侧栏，避免用户重复描述当前对象。 */}
+      {effectivePageContext?.product_id && (
+        <div
+          data-agent-handoff-context="true"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border bg-[var(--factory-panel)] px-4 py-2 text-xs md:px-6"
+        >
+          <span className="inline-flex min-w-0 items-center gap-2 text-muted-foreground">
+            <AssistantMark className="h-3.5 w-3.5 shrink-0 text-[var(--factory-accent)]" />
+            <span className="truncate">
+              已带入商品：{contextProductTitle || '当前商品'}
+            </span>
+          </span>
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+            {handoffLinks.map((link) => (
+              <Button
+                key={link.label}
+                asChild
+                size="sm"
+                variant="ghost"
+                className="h-8"
+              >
+                <Link to={link.href}>
+                  {link.label}
+                  <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
+                </Link>
+              </Button>
+            ))}
+          </div>
         </div>
       )}
 

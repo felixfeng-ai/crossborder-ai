@@ -2,6 +2,34 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.12.6 - 2026-12-27
+
+### 交付主题
+
+修正官网 App 下载二维码语义：二维码与主按钮恢复为 Android APK 下载，Expo Web 手机版降为次级入口。
+
+### 业务变化
+
+- 官网下载弹层二维码重新指向 `https://veyaship.com/downloads/veyaship-1.0.0-19.apk`，手机扫码会进入 Android 安装包下载，不再打开 Expo Web 页面。
+- 弹层标题、状态标签和主按钮统一改为“扫码下载 Android 版”“Android 内测版 · 1.0.0 (19)”“直接下载 APK”。
+- 顶栏、落地页和教程入口恢复为“下载 App / 下载 Android 内测版 / 打开下载二维码”。
+- 保留 Expo Web 手机版作为弹层内的次级链接“打开手机网页版”，满足不想安装 APK 的用户。
+
+### 技术与数据
+
+- `DownloadAppDialog.tsx` 的 `QRCodeSVG` 与主按钮改用 `MOBILE_APP_DOWNLOAD_URL`，次级链接继续使用 `MOBILE_APP_WEB_URL`。
+- `header.tsx`、`LandingPage.tsx`、`TutorialPage.tsx` 同步恢复 App 下载文案；`brandCopy.test.ts` 改为断言二维码和主按钮指向 APK、次级链接指向 Expo Web。
+- 无后端、数据库或 Expo Web 产物变更。
+
+### 验证
+
+- Web 专项：`mobileDownload.test.ts`、`brandCopy.test.ts`、`performanceContract.test.ts` 全部通过。
+- Web 全量：`109 files / 397 tests passed`；`npm run typecheck` 与 `npm run build` 通过。
+
+### 当前边界
+
+- 当前稳定 APK 仍为 EAS Build 19；如果要用二维码分发包含最新移动端功能的安装包，需要重新构建并发布下一版 APK 后再切换二维码地址。
+
 ## v1.12.5 - 2026-12-27
 
 ### 交付主题

@@ -23,13 +23,13 @@ describe('VeyaShip brand copy', () => {
     ).toContain('一天的出海工作')
   })
 
-  it('手机版二维码使用 Expo Web 生产地址，APK 保留为下载链接', () => {
+  it('App 下载二维码指向 APK，Expo Web 作为次级手机网页入口', () => {
     const dialog = readSource('src/components/layout/DownloadAppDialog.tsx')
 
-    expect(dialog).toContain('value={MOBILE_APP_WEB_URL}')
-    expect(dialog).toContain('href={MOBILE_APP_WEB_URL}')
+    expect(dialog).toContain('value={MOBILE_APP_DOWNLOAD_URL}')
     expect(dialog).toContain('href={MOBILE_APP_DOWNLOAD_URL}')
-    expect(dialog).toContain('扫描打开 VeyaShip 手机版')
+    expect(dialog).toContain('href={MOBILE_APP_WEB_URL}')
+    expect(dialog).toContain('扫描下载 VeyaShip Android App')
   })
 
   it('登录、注册与法务不再残留旧品牌定位', () => {

@@ -35,9 +35,10 @@ npx eas-cli@latest deploy --prod --non-interactive --export-dir dist-web-product
 ```
 
 - 稳定生产地址：`https://veyaship-agent.expo.app`
-- 官网二维码与“打开手机版”入口读取 `VITE_MOBILE_APP_WEB_URL`，默认已经指向该地址。
+- 官网 App 下载二维码和“直接下载 APK”主按钮读取 `VITE_MOBILE_APP_DOWNLOAD_URL`，指向 Android 安装包。
+- Expo Web 手机版读取 `VITE_MOBILE_APP_WEB_URL`，作为弹层内的次级“打开手机网页版”入口。
 - 后端 CORS 必须信任 `https://veyaship-agent.expo.app`，否则手机版网页登录会被预检拦截。
-- Android 内测安装包仍独立保存在官网静态下载地址，不与手机版二维码混用。
+- Android 内测安装包独立保存在官网静态下载地址，不与 Expo Web 地址混用。
 
 ## 真机必测清单
 

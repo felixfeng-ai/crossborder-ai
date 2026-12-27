@@ -104,6 +104,14 @@ class SchedulerService:
             replace_existing=True,
         )
 
+        # 每周一凌晨复盘上一周素材表现，生成继续/重做/下一轮测试建议。
+        self.scheduler.add_job(
+            self._run_creative_reviews_locked,
+            CronTrigger(day_of_week="mon", hour=4, minute=0),
+            id="marketing_creative_review_weekly",
+            replace_existing=True,
+        )
+
         # Every 5 seconds: 分发 Agent 异步任务（任务队列核心）
         # 在跨进程锁内抢占 pending 任务，锁外并发执行，多 worker 不重复消费
         self.scheduler.add_job(
@@ -664,6 +672,66 @@ class SchedulerService:
             print(
                 "[Scheduler] 营销利润物化完成："
                 f"{len(workspace_ids)} 个工作区，{upserted} 条日事实"
+            )
+
+    async def _run_creative_reviews_locked(self):
+        """多 worker 下只允许一个实例执行周素材复盘。"""
+
+        await self._run_with_lock(
+            "marketing_creative_review_weekly",
+            self._run_creative_reviews,
+        )
+
+    async def _run_creative_reviews(self):
+        """按工作区上周事实生成素材复盘，单工作区失败不阻塞其他工作区。"""
+
+        from app.models.user import User
+        from app.models.workspace import Workspace
+        from app.services.marketing_creative_review import (
+            generate_creative_reviews_for_workspace,
+        )
+
+        today = datetime.now(timezone.utc).date()
+        end_date = today - timedelta(days=1)
+        start_date = end_date - timedelta(days=6)
+        async with async_session_factory() as db:
+            workspaces = (
+                await db.execute(
+                    select(Workspace).where(Workspace.status == "active")
+                )
+            ).scalars().all()
+            reviewed = 0
+            failed = 0
+            for workspace in workspaces:
+                if workspace.owner_user_id is None:
+                    continue
+                user = await db.get(User, workspace.owner_user_id)
+                if user is None or user.plan not in {
+                    "standard",
+                    "professional",
+                }:
+                    continue
+                try:
+                    async with db.begin_nested():
+                        await generate_creative_reviews_for_workspace(
+                            db,
+                            workspace_id=workspace.id,
+                            user_id=user.id,
+                            from_date=start_date,
+                            to_date=end_date,
+                        )
+                    reviewed += 1
+                except Exception as exc:
+                    failed += 1
+                    logger.warning(
+                        "素材周复盘失败 workspace=%s: %s",
+                        workspace.id,
+                        exc,
+                    )
+            await db.commit()
+            print(
+                "[Scheduler] 素材周复盘完成："
+                f"{reviewed} 个工作区，{failed} 个失败"
             )
 
     async def _run_store_checks(self):

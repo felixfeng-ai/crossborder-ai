@@ -37,6 +37,7 @@ describe('navigation architecture', () => {
     ).toEqual([
       '/app/today',
       '/app/dashboard',
+      '/app/task-center',
     ])
     expect(
       NAVIGATION_GROUPS.find((group) => group.id === 'commerce')?.items.map(

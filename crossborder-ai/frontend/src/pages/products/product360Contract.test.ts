@@ -19,6 +19,7 @@ describe('商品 360 工作区契约', () => {
     expect(page).toContain('next_action')
     expect(page).toContain('journey.launch_task')
     expect(page).toContain('查看任务详情')
+    expect(page).toContain('/app/task-center?product_id=')
     expect(page).toContain('/app/validation?product_id=')
     expect(page).toContain('/app/content?product=')
     expect(page).toContain('/app/compliance')

@@ -33,6 +33,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     items: [
       { label: '今日工作', path: '/app/today' },
       { label: '经营总览', path: '/app/dashboard' },
+      { label: '任务中心', path: '/app/task-center' },
     ],
   },
   {
@@ -90,6 +91,11 @@ const HEADER_CONTEXTS: Record<string, HeaderContext> = {
     group: '今日工作',
     title: '今日工作',
     description: '需要决定、正在执行和需要关注的工作',
+  },
+  '/app/task-center': {
+    group: '今日工作',
+    title: '任务中心',
+    description: '统一查看图片、视频、Listing、合规、批量、发布与 Agent 任务',
   },
   '/app/products': {
     group: '商品与上架',

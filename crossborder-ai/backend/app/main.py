@@ -41,6 +41,8 @@ from app.routers import settings as settings_router
 from app.routers import mobile as mobile_router
 from app.routers import mobile_voice_stream as mobile_voice_stream_router
 from app.routers import ops_metrics as ops_metrics_router
+from app.routers import task_center as task_center_router
+from app.routers import marketing_creative_review as marketing_creative_review_router
 from app.api.v1.endpoints import payments as payments_router
 
 # ── 日志配置（可观测性：所有日志自动携带 request_id）──────────
@@ -232,6 +234,8 @@ API_PREFIX = settings.API_V1_PREFIX
 app.include_router(auth.router, prefix=API_PREFIX)
 app.include_router(users.router, prefix=API_PREFIX)
 app.include_router(products.router, prefix=API_PREFIX)
+app.include_router(task_center_router.router, prefix=API_PREFIX)
+app.include_router(marketing_creative_review_router.router, prefix=API_PREFIX)
 app.include_router(settings_router.router, prefix=API_PREFIX)
 app.include_router(content.router, prefix=API_PREFIX)
 app.include_router(images.router, prefix=API_PREFIX)

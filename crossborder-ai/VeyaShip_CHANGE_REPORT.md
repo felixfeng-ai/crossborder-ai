@@ -27,9 +27,10 @@
 
 - 移动端全量：`51 files / 169 tests passed`；类型检查、ESLint 通过。
 - EAS Build 24 状态 `FINISHED`，产物下载成功；GitHub Actions `Mobile Release`（run `52145452197`）成功。
-- 生产服务器 APK 完整性校验通过；服务器侧下载响应与公网 HTTPS 下载地址将在 Web 部署后完成最终校验。
+- 生产服务器 APK 完整性校验通过；公网 `https://veyaship.com/downloads/veyaship-1.0.0-24.apk` 返回 `HTTP/2 200`，`content-type: application/octet-stream`，`content-length: 151117269`。
 - Web 全量：`109 files / 397 tests passed`；`npm run typecheck` 与 `npm run build` 通过。
 - 后端版本公告专项：`6 passed`。
+- GitHub Actions `Deploy to Production`（run `52148998834` attempt 2）部署成功；线上 `DownloadAppDialog-CfW43LNj.js` 已包含 Build 24 下载地址、APK 二维码标题、“直接下载 APK”和“打开手机网页版”次级入口。
 
 ### 当前边界
 

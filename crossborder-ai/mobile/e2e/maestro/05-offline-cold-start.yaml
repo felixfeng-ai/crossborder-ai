@@ -7,11 +7,11 @@ name: "离线冷启动读取最近缓存"
 - launchApp
 - assertVisible: "早上好，随身卖家"
 - tapOn: "选择店铺"
-- assertVisible: "e2e-harbor"
-- setAirplaneMode: true
+- assertVisible: ".*e2e-harbor.*"
+- setAirplaneMode: enabled
 - stopApp
 - launchApp
-- assertVisible: "当前离线"
+- assertVisible: ".*当前离线.*"
 - assertVisible: "早上好，随身卖家"
 - assertNotVisible: "Felix"
-- setAirplaneMode: false
+- setAirplaneMode: disabled

@@ -4,6 +4,7 @@ name: "Agent 停止、重试与多模态追问"
 - runFlow: 00-login.yaml
 - tapOn: "给 Veya 发消息"
 - inputText: ${CANCEL_MARKER}
+- hideKeyboard
 - tapOn: "发送"
 - tapOn: "确认并开始"
 - assertVisible: "执行结果"
@@ -11,14 +12,18 @@ name: "Agent 停止、重试与多模态追问"
 - assertVisible: "停止这条任务？"
 - tapOn: "停止"
 - assertVisible: "已停止"
-- tapOn: "查看完整记录"
-- runFlow:
-    when:
-      visible: "重新处理"
-    commands:
-      - tapOn: "重新处理"
-      - assertVisible: "执行结果"
+- assertVisible: "重新处理"
+- tapOn: "重新处理"
+- assertVisible: "执行结果"
+- assertVisible: "处理中"
+- openLink: "veyaship://agent/${FOLLOW_UP_TURN_ID}?workspaceId=${WORKSPACE_ID}"
+- assertVisible: ".*请补充 1688 商品链接后继续。.*"
 - tapOn: "给 Veya 发消息"
 - inputText: ${FOLLOW_UP_INPUT}
+- hideKeyboard
 - tapOn: "发送"
+- assertVisible: "确认开始处理"
+- assertVisible: ".*本次预计消耗 1 积分.*"
+- tapOn: "确认并开始"
 - assertVisible: "执行结果"
+- assertVisible: "处理中"

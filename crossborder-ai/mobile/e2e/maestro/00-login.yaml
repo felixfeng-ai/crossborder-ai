@@ -9,5 +9,5 @@ name: "登录并确认不自动弹出推送权限"
 - tapOn: "输入密码"
 - inputText: ${STANDARD_PASSWORD}
 - tapOn: "进入工作台"
-- assertVisible: "早上好"
+- assertVisible: "早上好，随身卖家"
 - assertNotVisible: "允许通知"

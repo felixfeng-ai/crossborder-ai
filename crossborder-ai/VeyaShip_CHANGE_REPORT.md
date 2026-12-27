@@ -2,6 +2,40 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.12.7 - 2026-12-27
+
+### 交付主题
+
+构建并发布 Android 内测版 1.0.0 (24)，将官网 App 下载二维码切换到最新稳定安装包。
+
+### 业务变化
+
+- 官网二维码和“直接下载 APK”主按钮切换为 `https://veyaship.com/downloads/veyaship-1.0.0-24.apk`，版本标签更新为 `Android 内测版 · 1.0.0 (24)`。
+- Build 24 基于最新 `main`，包含流式语音草稿确认、图片上传修复、任务积分确认/停止/重试、账号自助、离线恢复、工作区时区和版本更新公告等移动端改动。
+- 新增用户更新公告 `v1.4.29`，说明 Build 24 已上线和下载二维码修复。
+- Expo Web 手机版继续保留为下载弹层内的次级入口，不改变主二维码的 APK 下载语义。
+
+### 技术与数据
+
+- 通过 GitHub Actions `Mobile Release` 触发 EAS `preview` Android APK 构建，EAS Build ID 为 `2cecc844-ea37-4d3b-9110-2977d69e24aa`，版本号 `1.0.0 (24)`。
+- 修复 `mobile-release.yml`：Node 版本升级到 24 以解析 `app.config.ts`，发布 job 增加 `npm ci` 避免 EAS 找不到 `expo-router` 插件。
+- 配置仓库 `EXPO_TOKEN` Secret，并在根 `.easignore` 明确排除 `dist-web*` 与 `coverage`，避免 Web 导出物进入 EAS 构建包。
+- 生产服务器 `https://veyaship.com/downloads/veyaship-1.0.0-24.apk` 已保存安装包，服务器侧完成 ZIP/APK 结构校验（1530 个条目，含 `AndroidManifest.xml`、`classes.dex`、`assets/index.android.bundle`），SHA-256 为 `57c09b6dee53cf34a019c11ca5f2459e6b329e6b37d547ee014eae36e885947d`。
+- Web 下载配置、测试与公告同步更新到 Build 24；无数据库迁移。
+
+### 验证
+
+- 移动端全量：`51 files / 169 tests passed`；类型检查、ESLint 通过。
+- EAS Build 24 状态 `FINISHED`，产物下载成功；GitHub Actions `Mobile Release`（run `52145452197`）成功。
+- 生产服务器 APK 完整性校验通过；服务器侧下载响应与公网 HTTPS 下载地址将在 Web 部署后完成最终校验。
+- Web 全量：`109 files / 397 tests passed`；`npm run typecheck` 与 `npm run build` 通过。
+- 后端版本公告专项：`6 passed`。
+
+### 当前边界
+
+- 本次发布为 Android 内测 APK；iOS 正式签名与分发仍需 Apple Developer 凭据。
+- 二维码只负责下载 APK，用户安装后首次打开仍需允许浏览器安装未知来源应用。
+
 ## v1.12.6 - 2026-12-27
 
 ### 交付主题

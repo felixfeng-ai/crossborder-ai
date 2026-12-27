@@ -1,5 +1,5 @@
 const MOBILE_APP_VERSION = '1.0.0'
-const MOBILE_APP_BUILD_NUMBER = '19'
+const MOBILE_APP_BUILD_NUMBER = '24'
 const MOBILE_APP_WEB_PRODUCTION_URL = 'https://veyaship-agent.expo.app'
 
 /**

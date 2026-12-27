@@ -12,9 +12,9 @@ import {
 describe('mobile download configuration', () => {
   it('publishes the current build through the stable HTTPS download endpoint', () => {
     expect(DEFAULT_MOBILE_APP_DOWNLOAD_URL).toBe(
-      'https://veyaship.com/downloads/veyaship-1.0.0-19.apk',
+      'https://veyaship.com/downloads/veyaship-1.0.0-24.apk',
     )
-    expect(MOBILE_APP_BUILD_LABEL).toBe('Android 内测版 · 1.0.0 (19)')
+    expect(MOBILE_APP_BUILD_LABEL).toBe('Android 内测版 · 1.0.0 (24)')
   })
 
   it('publishes the mobile web app through the stable Expo HTTPS endpoint', () => {

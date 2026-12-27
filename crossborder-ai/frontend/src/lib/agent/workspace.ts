@@ -1,4 +1,4 @@
-export type AgentWorkspaceMode = 'general' | 'marketing'
+export type AgentWorkspaceMode = 'general' | 'marketing' | 'compliance'
 
 export type AgentActionIcon =
   | 'shopping-cart'
@@ -161,6 +161,49 @@ export const AGENT_WORKSPACES: Record<
         prompt:
           '分析当前营销活动绑定商品在 Facebook 近 14 天的公开热门视频、帖子和评论，提炼可复用的开头、内容形式和视频结构，并把结论保存到活动。',
         icon: 'trending-up',
+      },
+    ],
+  },
+  // 合规模式复用同一 Agent 运行时，只改变角色说明、工具范围和交互文案。
+  compliance: {
+    label: '合规 Agent',
+    intro: [
+      '我是 VeyaShip 合规 Agent，复用平台现有合规、IP 初筛和平台政策能力。',
+      '',
+      '我会先说明风险证据、检查范围和整改建议，再等待你确认是否执行修复或复检；',
+      '我不会把初筛结果表述为法律结论，也不会自动修改或发布商品。',
+    ].join('\n'),
+    emptyTitle: '先检查当前 Listing 的合规风险',
+    emptySummary:
+      '带入当前商品、Listing 和合规报告后，我会逐项解释风险来源和需要你决定的事项。',
+    capabilities: [
+      { label: '合规审查', detail: '品牌词、极限词与认证声称' },
+      { label: 'IP 初筛', detail: '文本与图片风险、证据和建议' },
+      { label: '政策依据', detail: '引用平台政策原文来源' },
+      { label: '整改复检', detail: '确认后修复并重新检查' },
+    ],
+    placeholder: '检查当前 Listing 合规、解释风险，或询问平台政策...',
+    footer: '合规 Agent 只给风险依据和整改建议，不替代法律意见',
+    actions: [
+      {
+        label: '检查当前 Listing',
+        prompt: '读取当前 Listing 和已有合规报告，解释主要风险、证据和建议动作，不要自动修改。',
+        icon: 'file-text',
+      },
+      {
+        label: '做 IP 初筛',
+        prompt: '对当前商品和 Listing 做 IP 风险初筛，说明文本和图片检查范围，不输出法律结论。',
+        icon: 'sparkles',
+      },
+      {
+        label: '查询平台政策',
+        prompt: '检索当前目标平台的认证和 Listing 政策依据，并引用政策来源。',
+        icon: 'folder',
+      },
+      {
+        label: '整改建议',
+        prompt: '基于当前合规报告给出可执行的整改建议，先不要修改或发布。',
+        icon: 'file-text',
       },
     ],
   },

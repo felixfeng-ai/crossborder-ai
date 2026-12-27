@@ -1,3 +1,7 @@
+import type { JourneyNextAction } from '@/features/products/journey'
+
+export type { JourneyNextAction } from '@/features/products/journey'
+
 export interface TimelineItem {
   id: string
   kind: string
@@ -38,6 +42,7 @@ export interface DailyPlanResponse {
   monitor_count: number
   carryover_count: number
   items: DailyPlanItem[]
+  next_actions: JourneyNextAction[]
 }
 
 export interface AvailableAction {

@@ -6,6 +6,10 @@ import {
   CheckCircle2,
   Clock3,
   Loader2,
+  Lightbulb,
+  Megaphone,
+  PackagePlus,
+  Image as ImageIcon,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -25,7 +29,11 @@ import {
   workItemNeedsAttention,
   workItemStatusMeta,
 } from '@/features/agent-work/work-item'
-import type { DailyPlanItem, TimelineItem } from '@/features/agent-work/types'
+import type {
+  DailyPlanItem,
+  JourneyNextAction,
+  TimelineItem,
+} from '@/features/agent-work/types'
 
 const PLAN_CATEGORY_LABELS: Record<string, string> = {
   decision: '待决定',
@@ -33,6 +41,45 @@ const PLAN_CATEGORY_LABELS: Record<string, string> = {
   monitor: '需关注',
   carryover: '结转',
 }
+
+const ACTION_KIND_LABELS: Record<string, string> = {
+  decision: '需要你决定',
+  agent: 'Agent 可继续',
+  wait: '等待任务完成',
+  monitor: '持续观察',
+}
+
+// 空工作区必须给出可执行的起点，不能只显示“暂无事项”让用户无处下手。
+const EMPTY_START_ACTIONS = [
+  {
+    id: 'import-product',
+    label: '导入商品',
+    description: '粘贴 1688 链接或录入自有货源',
+    href: '/app/products',
+    icon: PackagePlus,
+  },
+  {
+    id: 'validate-idea',
+    label: '验证一个想法',
+    description: '用低成本实验检查需求和卖点',
+    href: '/app/validation',
+    icon: Lightbulb,
+  },
+  {
+    id: 'inspect-main-image',
+    label: '检查主图',
+    description: '查看商品主图、白底图和平台尺寸',
+    href: '/app/images',
+    icon: ImageIcon,
+  },
+  {
+    id: 'review-recent-activity',
+    label: '分析最近活动',
+    description: '查看最近营销活动和效果数据',
+    href: '/app/marketing',
+    icon: Megaphone,
+  },
+] as const
 
 function categoryTone(category: string) {
   if (category === 'decision') return 'warning' as const
@@ -202,6 +249,80 @@ function UnavailableBlock({
   )
 }
 
+function NextActionSuggestion({
+  action,
+  onOpen,
+}: {
+  action: JourneyNextAction
+  onOpen: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group flex w-full items-start justify-between gap-4 border-b border-border px-5 py-3 text-left last:border-b-0 hover:bg-accent/40"
+    >
+      <span className="min-w-0">
+        <span className="block text-sm font-medium">{action.title}</span>
+        <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+          {action.product_title ? `${action.product_title} · ` : ''}
+          {action.reason}
+        </span>
+        {action.decision_prompt && (
+          <span className="mt-1 block text-[11px] leading-5 text-foreground">
+            需要你决定：{action.decision_prompt}
+          </span>
+        )}
+      </span>
+      <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+    </button>
+  )
+}
+
+function EmptyStartState({
+  onOpen,
+}: {
+  onOpen: (href: string) => void
+}) {
+  return (
+    <section className="border-y border-border py-10" aria-label="今日起点">
+      <div className="text-center">
+        <ShieldCheck className="mx-auto h-8 w-8 text-[var(--factory-success)]" />
+        <p className="mt-3 text-sm font-medium">今天暂时没有待处理工作</p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          从下面选择一个起点开始，系统会把每一步保存在同一任务上下文里。
+        </p>
+      </div>
+      <div className="mx-auto mt-6 grid max-w-4xl gap-3 px-4 sm:grid-cols-2">
+        {EMPTY_START_ACTIONS.map((action) => {
+          const Icon = action.icon
+          return (
+            <button
+              key={action.id}
+              type="button"
+              onClick={() => onOpen(action.href)}
+              className="group flex min-h-[78px] items-start gap-3 border border-border bg-[var(--factory-panel)] p-4 text-left transition-colors hover:border-[var(--factory-accent)]"
+            >
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center border border-border bg-background text-[var(--factory-accent)]">
+                <Icon className="h-4 w-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">
+                  {action.label}
+                </span>
+                <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                  {action.description}
+                </span>
+              </span>
+              <ArrowRight className="ml-auto mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
 export default function TodayPage() {
   const navigate = useNavigate()
   const workspaceId = useWorkspaceContextStore(
@@ -216,6 +337,14 @@ export default function TodayPage() {
   const plan = useDailyPlanQuery(workspaceId)
   const timeline = useTimelineQuery(workspaceId)
   const planItems = plan.data?.items ?? []
+  const rawNextActions = plan.data?.next_actions ?? []
+  // product.create_first 只是空工作区的起点提示，不能伪装成已有商品的经营动作。
+  const nextActions = rawNextActions.filter(
+    (action) => action.id !== 'product.create_first',
+  )
+  // 最佳动作卡片把结果、风险和用户决策并排展示，避免只给一个模糊按钮。
+  const bestNextAction = nextActions[0]
+  const secondaryNextActions = nextActions.slice(1, 3)
   const timelineItems = timeline.data?.items ?? []
   const planUnavailable = Boolean(plan.error && !plan.data)
   const timelineUnavailable = Boolean(timeline.error && !timeline.data)
@@ -229,8 +358,8 @@ export default function TodayPage() {
     !planUnavailable &&
     !timelineUnavailable &&
     planItems.length === 0 &&
+    nextActions.length === 0 &&
     timelineItems.length === 0
-
   const metrics = [
     ['待你决定', plan.data?.decision_count],
     ['Agent 执行', plan.data?.auto_count],
@@ -314,7 +443,71 @@ export default function TodayPage() {
             </section>
           )}
 
-          {leadPlan ? (
+          {bestNextAction ? (
+            <button
+              type="button"
+              onClick={() => navigate(bestNextAction.href)}
+              data-next-best-action="true"
+              className="group grid w-full gap-5 border border-[color:rgba(216,181,109,0.32)] bg-[var(--factory-side)] p-5 text-left transition-colors hover:border-[var(--factory-accent)] sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end sm:p-6"
+            >
+              <span className="min-w-0">
+                <span className="flex flex-wrap items-center gap-2 text-xs text-[var(--factory-accent)]">
+                  <Sparkles className="h-4 w-4" />
+                  下一步最佳动作
+                  <Badge variant="outline" className="h-5 text-[11px]">
+                    {ACTION_KIND_LABELS[bestNextAction.kind] || bestNextAction.kind}
+                  </Badge>
+                </span>
+                <span className="mt-3 block text-2xl font-semibold leading-tight text-foreground sm:text-3xl">
+                  {bestNextAction.title}
+                </span>
+                <span className="mt-3 block max-w-3xl text-sm leading-6 text-muted-foreground">
+                  {bestNextAction.reason}
+                </span>
+                {(bestNextAction.expected_outcome ||
+                  bestNextAction.risk_note) && (
+                  <span className="mt-4 grid gap-3 text-left sm:grid-cols-2">
+                    {bestNextAction.expected_outcome && (
+                      <span className="border border-border bg-background/60 p-3">
+                        <span className="block text-[11px] font-medium text-[var(--factory-accent)]">
+                          预计结果
+                        </span>
+                        <span className="mt-1 block text-xs leading-5 text-foreground">
+                          {bestNextAction.expected_outcome}
+                        </span>
+                      </span>
+                    )}
+                    {bestNextAction.risk_note && (
+                      <span className="border border-border bg-background/60 p-3">
+                        <span className="block text-[11px] font-medium text-[var(--factory-coral)]">
+                          风险提示
+                        </span>
+                        <span className="mt-1 block text-xs leading-5 text-foreground">
+                          {bestNextAction.risk_note}
+                        </span>
+                      </span>
+                    )}
+                  </span>
+                )}
+                {bestNextAction.decision_prompt && (
+                  <span className="mt-3 block border-l-2 border-[var(--factory-accent)] pl-3 text-xs leading-5 text-foreground">
+                    需要你决定：{bestNextAction.decision_prompt}
+                  </span>
+                )}
+                {bestNextAction.product_title && (
+                  <span className="mt-3 block text-xs font-medium text-foreground">
+                    关联商品：{bestNextAction.product_title}
+                  </span>
+                )}
+              </span>
+              <span className="flex items-center gap-3 text-sm font-medium text-foreground">
+                {bestNextAction.estimated_credits != null
+                  ? `预计 ${bestNextAction.estimated_credits} 积分`
+                  : '继续处理'}
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </span>
+            </button>
+          ) : leadPlan ? (
             <button
               type="button"
               onClick={() => navigate(`/app/tasks/${leadPlan.work_item_id}`)}
@@ -355,6 +548,21 @@ export default function TodayPage() {
             </button>
           ) : null}
 
+          {secondaryNextActions.length > 0 && (
+            <section className="border border-border bg-[var(--factory-panel)]">
+              <header className="border-b border-border px-5 py-3">
+                <h2 className="text-sm font-medium">其他推荐动作</h2>
+              </header>
+              {secondaryNextActions.map((action) => (
+                <NextActionSuggestion
+                  key={`${action.product_id || 'workspace'}-${action.id}`}
+                  action={action}
+                  onOpen={() => navigate(action.href)}
+                />
+              ))}
+            </section>
+          )}
+
           {workspaceId && <CrossSurfaceComposer workspaceId={workspaceId} />}
 
           {loading ? (
@@ -366,13 +574,7 @@ export default function TodayPage() {
               </p>
             </section>
           ) : allEmpty ? (
-            <section className="border-y border-border py-12 text-center">
-              <ShieldCheck className="mx-auto h-8 w-8 text-[var(--factory-success)]" />
-              <p className="mt-3 text-sm font-medium">今天暂时没有待处理工作</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                可以直接交给小 Veya 一项任务，或稍后查看 Agent 的处理结果。
-              </p>
-            </section>
+            <EmptyStartState onOpen={(href) => navigate(href)} />
           ) : (
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1.08fr)_minmax(360px,0.92fr)]">
               <section className="border border-border bg-[var(--factory-panel)]">

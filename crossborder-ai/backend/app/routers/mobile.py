@@ -46,6 +46,7 @@ from app.models.audio_asset import AudioAsset
 from app.models.image_asset import ImageAsset
 from app.models.agent_work import WorkItem, WorkItemEvent
 from app.models.notification import NotificationOutbox
+from app.models.product import Product
 from app.models.integration_event import IntegrationEvent
 from app.models.marketing_campaign import MarketingCampaign
 from app.models.platform_connection import PlatformConnection
@@ -126,6 +127,8 @@ from app.services.agent_policy import (
     set_agent_paused,
     workspace_is_paused,
 )
+from app.services.product_journey import get_next_best_actions
+from app.services.product_workspace_scope import product_workspace_scope_for_user
 from app.services.action_previews import build_action_preview
 from app.services.public_image_storage import publish_public_image_asset
 from app.services.audio_storage import get_audio_storage
@@ -627,6 +630,7 @@ async def _daily_plan_response(
     workspace_id: UUID,
     day,
     items,
+    next_actions=None,
 ) -> DailyPlanResponse:
     work_ids = [item.work_item_id for item in items]
     work_items = (
@@ -651,6 +655,7 @@ async def _daily_plan_response(
         auto_count=counts["auto"],
         monitor_count=counts["monitor"],
         carryover_count=counts["carryover"],
+        next_actions=list(next_actions or []),
         items=[
             DailyPlanItemSummary(
                 id=item.id,
@@ -2476,11 +2481,36 @@ async def get_workspace_daily_plan(
         ).scalars().all()
         allowed = set(work_items)
         items = [item for item in items if item.work_item_id in allowed]
+    products = (
+        await db.execute(
+            select(Product)
+            .where(
+                product_workspace_scope_for_user(
+                    context,
+                    context.membership.user_id,
+                )
+            )
+            .order_by(desc(Product.updated_at), desc(Product.created_at))
+            .limit(30)
+        )
+    ).scalars().all()
+    next_actions = await get_next_best_actions(
+        db,
+        products=products,
+        user_id=context.membership.user_id,
+        workspace_id=context.workspace.id,
+        include_legacy_personal_connections=(
+            context.workspace.type == "personal"
+            and context.workspace.owner_user_id == context.membership.user_id
+        ),
+        limit=3,
+    )
     return await _daily_plan_response(
         db,
         workspace_id=context.workspace.id,
         day=day,
         items=items,
+        next_actions=next_actions,
     )
 
 
@@ -2519,11 +2549,36 @@ async def close_workspace_daily_plan(
         workspace_id=context.workspace.id,
         business_date=selected_date,
     )
+    products = (
+        await db.execute(
+            select(Product)
+            .where(
+                product_workspace_scope_for_user(
+                    context,
+                    context.membership.user_id,
+                )
+            )
+            .order_by(desc(Product.updated_at), desc(Product.created_at))
+            .limit(30)
+        )
+    ).scalars().all()
+    next_actions = await get_next_best_actions(
+        db,
+        products=products,
+        user_id=context.membership.user_id,
+        workspace_id=context.workspace.id,
+        include_legacy_personal_connections=(
+            context.workspace.type == "personal"
+            and context.workspace.owner_user_id == context.membership.user_id
+        ),
+        limit=3,
+    )
     return await _daily_plan_response(
         db,
         workspace_id=context.workspace.id,
         day=day,
         items=items,
+        next_actions=next_actions,
     )
 
 

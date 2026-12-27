@@ -25,12 +25,31 @@ import {
   workItemStatusMeta,
 } from '@/features/agent-work/work-item'
 import type { AvailableAction } from '@/features/agent-work/types'
+import {
+  parseProductLaunchSnapshot,
+  type JourneyStageStatus,
+} from '@/features/products/journey'
 
 function statusVariant(tone: ReturnType<typeof workItemStatusMeta>['tone']) {
   if (tone === 'success') return 'success' as const
   if (tone === 'danger') return 'destructive' as const
   if (tone === 'warning') return 'warning' as const
   return 'outline' as const
+}
+
+function launchStageVariant(status: JourneyStageStatus) {
+  if (status === 'completed') return 'success' as const
+  if (status === 'blocked') return 'destructive' as const
+  if (status === 'attention' || status === 'current') return 'warning' as const
+  return 'outline' as const
+}
+
+const LAUNCH_STAGE_STATUS_LABELS: Record<JourneyStageStatus, string> = {
+  completed: '已完成',
+  current: '进行中',
+  pending: '未开始',
+  attention: '需处理',
+  blocked: '已阻断',
 }
 
 export default function WorkItemPage() {
@@ -83,6 +102,12 @@ export default function WorkItemPage() {
   const preview = item.action_preview
   const resultSummary =
     typeof item.result?.summary === 'string' ? item.result.summary : null
+  const launchSnapshot =
+    item.kind === 'product_launch'
+      ? parseProductLaunchSnapshot(item.result)
+      : null
+  // 商品任务复用持久快照恢复进度，普通工作项仍走原有动作预览。
+  const launchNextAction = launchSnapshot?.next_action
 
   const requestAction = (selected: AvailableAction) => {
     setSubmitError('')
@@ -154,16 +179,95 @@ export default function WorkItemPage() {
         <section className="border border-border bg-[var(--factory-panel)]">
           <header className="border-b border-border px-5 py-4">
             <h2 className="section-title">
-              {preview?.title || '动作预览'}
+              {launchSnapshot
+                ? '商品上架进度'
+                : preview?.title || '动作预览'}
             </h2>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              {preview?.description ||
-                'Agent 会根据当前任务事实执行，并在完成后回读平台结果。'}
+              {launchSnapshot
+                ? '进度来自已持久化的商品旅程快照，刷新或重新进入后仍可恢复。'
+                : preview?.description ||
+                  'Agent 会根据当前任务事实执行，并在完成后回读平台结果。'}
             </p>
           </header>
 
           <div className="p-5">
-            {preview?.fields.length ? (
+            {launchSnapshot ? (
+              <div className="space-y-5">
+                <div>
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted-foreground">链路完成度</span>
+                    <span className="font-mono font-semibold">
+                      {launchSnapshot.completion_percent}%
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1.5 overflow-hidden bg-muted">
+                    <div
+                      className="h-full bg-[var(--factory-accent)] transition-[width] duration-500"
+                      style={{
+                        width: `${launchSnapshot.completion_percent}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div className="grid gap-px border border-border bg-border sm:grid-cols-2">
+                  {launchSnapshot.stages.map((stage) => (
+                    <div
+                      key={stage.id}
+                      className="bg-[var(--factory-panel)] p-3"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium">
+                          {stage.label}
+                        </span>
+                        <Badge
+                          variant={launchStageVariant(stage.status)}
+                          className="text-[11px]"
+                        >
+                          {LAUNCH_STAGE_STATUS_LABELS[stage.status]}
+                        </Badge>
+                      </div>
+                      <p className="mt-1.5 text-xs leading-5 text-muted-foreground">
+                        {stage.detail}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                {launchSnapshot.missing_items.length > 0 && (
+                  <div className="border border-border bg-background p-3">
+                    <p className="text-[11px] font-medium text-muted-foreground">
+                      当前缺失
+                    </p>
+                    <p className="mt-1.5 text-xs leading-5">
+                      {launchSnapshot.missing_items.join('、')}
+                    </p>
+                  </div>
+                )}
+
+                {launchSnapshot.last_agent_task && (
+                  <div className="border border-border bg-background p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] font-medium text-muted-foreground">
+                        最近 Agent 任务
+                      </p>
+                      <Badge variant="outline" className="text-[11px]">
+                        {launchSnapshot.last_agent_task.status}
+                      </Badge>
+                    </div>
+                    <p className="mt-1.5 text-xs leading-5">
+                      {launchSnapshot.last_agent_task.summary}
+                    </p>
+                    {launchSnapshot.last_agent_task.error && (
+                      <p className="mt-1 text-xs text-destructive">
+                        {launchSnapshot.last_agent_task.error}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : preview?.fields.length ? (
               <div className="space-y-3">
                 {preview.fields.map((field) => (
                   <div
@@ -185,7 +289,7 @@ export default function WorkItemPage() {
               </p>
             )}
 
-            {preview?.warning && (
+            {!launchSnapshot && preview?.warning && (
               <div className="mt-5 border border-[color:rgba(217,139,112,0.3)] bg-[color:rgba(217,139,112,0.08)] p-3">
                 <p className="flex items-start gap-2 text-xs leading-5 text-[var(--factory-coral)]">
                   <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -194,7 +298,7 @@ export default function WorkItemPage() {
               </div>
             )}
 
-            {resultSummary && (
+            {!launchSnapshot && resultSummary && (
               <div className="mt-5 border border-border bg-background p-4">
                 <p className="text-[11px] font-medium text-muted-foreground">
                   执行结果
@@ -209,9 +313,35 @@ export default function WorkItemPage() {
           <section className="border border-border bg-[var(--factory-panel)] p-5">
             <h2 className="section-title">下一步</h2>
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              操作会提交到同一工作项，并回写 App、Web 和通知中心。
+              {launchSnapshot
+                ? '下一步会继续同一商品任务，完成后自动刷新当前进度。'
+                : '操作会提交到同一工作项，并回写 App、Web 和通知中心。'}
             </p>
-            {action ? (
+            {launchNextAction ? (
+              <div className="mt-4 space-y-3">
+                <div>
+                  <p className="text-sm font-medium">
+                    {launchNextAction.title}
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                    {launchNextAction.reason}
+                  </p>
+                </div>
+                <Button
+                  className="w-full"
+                  onClick={() => navigate(launchNextAction.href)}
+                >
+                  <Play className="mr-2 h-4 w-4" />
+                  {launchNextAction.estimated_credits != null
+                    ? `继续处理 · 预计 ${launchNextAction.estimated_credits} 积分`
+                    : '继续处理'}
+                </Button>
+              </div>
+            ) : launchSnapshot ? (
+              <p className="mt-4 border border-border bg-background px-3 py-2.5 text-xs text-muted-foreground">
+                商品出海主链路已完成，当前没有待执行的下一步。
+              </p>
+            ) : action ? (
               <Button
                 className="mt-4 w-full"
                 onClick={() => requestAction(action)}

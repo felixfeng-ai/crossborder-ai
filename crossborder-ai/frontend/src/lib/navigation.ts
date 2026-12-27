@@ -52,6 +52,7 @@ export const NAVIGATION_GROUPS: NavigationGroup[] = [
     items: [
       { label: 'AI 决策助手', path: '/app/agent' },
       { label: '营销 Agent', path: '/app/marketing-agent' },
+      { label: '合规 Agent', path: '/app/compliance-agent' },
       { label: '图片工作台', path: '/app/images' },
       { label: '视频工作台', path: '/app/videos' },
       { label: '素材中心', path: '/app/assets' },
@@ -119,6 +120,11 @@ const HEADER_CONTEXTS: Record<string, HeaderContext> = {
     group: '内容与素材',
     title: '营销 Agent',
     description: '营销策略、图片、视频与文案',
+  },
+  '/app/compliance-agent': {
+    group: '内容与素材',
+    title: '合规 Agent',
+    description: '合规、IP、政策依据与整改建议',
   },
   '/app/images': {
     group: '内容与素材',

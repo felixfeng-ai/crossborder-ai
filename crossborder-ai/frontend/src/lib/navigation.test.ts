@@ -24,6 +24,7 @@ describe('navigation architecture', () => {
     expect(paths).not.toContain('/app/batch')
     expect(paths).not.toContain('/app/content')
     expect(paths).toContain('/app/marketing-agent')
+    expect(paths).toContain('/app/compliance-agent')
     expect(paths).toContain('/app/advertising')
     expect(paths).toContain('/app/validation')
     expect(paths).toContain('/app/tutorial')
@@ -91,6 +92,10 @@ describe('navigation architecture', () => {
     expect(getHeaderContext('/app/marketing-agent')).toMatchObject({
       group: '内容与素材',
       title: '营销 Agent',
+    })
+    expect(getHeaderContext('/app/compliance-agent')).toMatchObject({
+      group: '内容与素材',
+      title: '合规 Agent',
     })
     expect(getHeaderContext('/app/advertising')).toMatchObject({
       group: '增长与运营',

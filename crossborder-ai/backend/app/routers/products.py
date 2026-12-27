@@ -37,6 +37,12 @@ from app.services.product_workspace_scope import (
     listing_draft_workspace_scope,
     product_workspace_scope,
 )
+from app.services.product_journey import get_product_journey
+from app.services.product_launch_service import (
+    attach_launch_task,
+    ensure_product_launch_work_item,
+)
+from app.schemas.product_journey import ProductJourneyResponse
 from app.services import provider_config
 from pydantic import BaseModel, Field, field_validator
 
@@ -260,6 +266,16 @@ async def scrape_product(
         "product_scrape",
         overage_credits=2,
     )
+    await ensure_product_launch_work_item(
+        db,
+        product=product,
+        user_id=current_user.id,
+        workspace_id=context.workspace.id,
+        include_legacy_personal_connections=(
+            context.workspace.type == "personal"
+            and context.workspace.owner_user_id == current_user.id
+        ),
+    )
 
     # ── 缓存相关 ───────────────────────────────────────────
     await cache_clear(pattern="products_list")
@@ -337,6 +353,16 @@ async def create_product_manual(
             )
         )
         await db.flush()
+    await ensure_product_launch_work_item(
+        db,
+        product=product,
+        user_id=current_user.id,
+        workspace_id=context.workspace.id,
+        include_legacy_personal_connections=(
+            context.workspace.type == "personal"
+            and context.workspace.owner_user_id == current_user.id
+        ),
+    )
 
     return {
         "message": "创建成功",
@@ -424,6 +450,53 @@ async def get_product(
         raise HTTPException(status_code=404, detail="商品不存在")
 
     return ProductResponse.model_validate(product).model_dump()
+
+
+@router.get("/{product_id}/journey", response_model=ProductJourneyResponse)
+async def get_product_journey_detail(
+    product_id: str,
+    current_user: User = Depends(get_current_user),
+    context: WorkspaceContext = Depends(get_web_workspace),
+    db: AsyncSession = Depends(get_db),
+):
+    """聚合同一商品的市场、Listing、合规、素材、渠道与发布事实。"""
+
+    try:
+        uid = UUID(product_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="无效的商品 ID")
+
+    product = (
+        await db.execute(
+            select(Product)
+            .where(Product.id == uid)
+            .where(product_workspace_scope(context, current_user))
+        )
+    ).scalar_one_or_none()
+    if product is None:
+        raise HTTPException(status_code=404, detail="商品不存在")
+    journey = await get_product_journey(
+        db,
+        product=product,
+        user_id=current_user.id,
+        workspace_id=context.workspace.id,
+        include_legacy_personal_connections=(
+            context.workspace.type == "personal"
+            and context.workspace.owner_user_id == current_user.id
+        ),
+    )
+    launch_task = await ensure_product_launch_work_item(
+        db,
+        product=product,
+        user_id=current_user.id,
+        workspace_id=context.workspace.id,
+        include_legacy_personal_connections=(
+            context.workspace.type == "personal"
+            and context.workspace.owner_user_id == current_user.id
+        ),
+        journey=journey,
+    )
+    return attach_launch_task(journey, launch_task)
 
 
 @router.get("/{product_id}/listings")

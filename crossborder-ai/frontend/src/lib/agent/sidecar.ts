@@ -10,6 +10,10 @@ export interface AgentPageContext {
   asset_name?: string
   video_tab?: string
   campaign_id?: string
+  work_item_id?: string
+  listing_id?: string
+  compliance_report_id?: string
+  asset_ids?: string[]
 }
 
 export interface AgentSidecarAction {
@@ -22,11 +26,14 @@ const MAX_CONTEXT_DETAILS = 6
 const MAX_DETAIL_LENGTH = 120
 
 export function isAgentFullPage(pathname: string): boolean {
+  // 合规 Agent 与 AI 决策、营销 Agent 共用侧栏的页面判断。
   return (
     pathname === '/app/agent' ||
     pathname.startsWith('/app/agent/') ||
     pathname === '/app/marketing-agent' ||
-    pathname.startsWith('/app/marketing-agent/')
+    pathname.startsWith('/app/marketing-agent/') ||
+    pathname === '/app/compliance-agent' ||
+    pathname.startsWith('/app/compliance-agent/')
   )
 }
 
@@ -42,6 +49,7 @@ export function deriveAgentPageContext(pathname: string): AgentPageContext {
 export function normalizeAgentPageContext(
   context: Partial<AgentPageContext>,
 ): AgentPageContext {
+  // 页面上下文只保留短文本和安全资源引用，统一在这里做长度与数量限制。
   const details = Array.from(
     new Set(
       (context.details || [])
@@ -59,6 +67,17 @@ export function normalizeAgentPageContext(
     asset_name: cleanOptional(context.asset_name, MAX_DETAIL_LENGTH),
     video_tab: cleanOptional(context.video_tab, 40),
     campaign_id: cleanOptional(context.campaign_id),
+    work_item_id: cleanOptional(context.work_item_id),
+    listing_id: cleanOptional(context.listing_id),
+    compliance_report_id: cleanOptional(context.compliance_report_id),
+    // 素材 ID 允许多个，但最多保留 8 个，避免上下文请求失控。
+    asset_ids: Array.from(
+      new Set(
+        (context.asset_ids || [])
+          .map((value) => cleanOptional(value))
+          .filter(Boolean) as string[],
+      ),
+    ).slice(0, 8),
   }
 }
 

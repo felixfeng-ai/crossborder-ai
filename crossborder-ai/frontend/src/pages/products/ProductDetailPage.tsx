@@ -4,6 +4,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import {
   ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Circle,
   ExternalLink,
   Sparkles,
   ShoppingBag,
@@ -39,6 +42,14 @@ import { useAgentPageContext } from '@/lib/agent/useAgentPageContext'
 import { variantSaveErrorMessage } from '@/lib/productVariantError'
 import { normalizeProductMedia } from '@/lib/products/media'
 import { buildImageWorkbenchHref } from '@/lib/products/imageWorkbenchContext'
+import {
+  buildAgentHandoffHref,
+  buildComplianceHandoffHref,
+} from '@/lib/agent/handoff'
+import type {
+  JourneyStageStatus,
+  ProductJourney,
+} from '@/features/products/journey'
 import { useAgentSidecarStore } from '@/stores/agentSidecarStore'
 
 const PLATFORMS = [
@@ -77,6 +88,35 @@ function parseAttributes(text: string): Record<string, string> {
     if (key && value) attributes[key] = value
   }
   return attributes
+}
+
+const JOURNEY_STATUS_LABELS: Record<JourneyStageStatus, string> = {
+  completed: '已完成',
+  current: '进行中',
+  pending: '未开始',
+  attention: '需处理',
+  blocked: '已阻断',
+}
+
+const LAUNCH_TASK_STATUS_LABELS: Record<string, string> = {
+  waiting_user: '等待继续',
+  running: '执行中',
+  succeeded: '已完成',
+  failed: '需要重试',
+  cancelled: '已取消',
+}
+
+function JourneyStatusIcon({ status }: { status: JourneyStageStatus }) {
+  if (status === 'completed') {
+    return <CheckCircle2 className="h-4 w-4 text-[var(--factory-success)]" />
+  }
+  if (status === 'blocked' || status === 'attention') {
+    return <AlertTriangle className="h-4 w-4 text-[var(--factory-coral)]" />
+  }
+  if (status === 'current') {
+    return <Clock className="h-4 w-4 text-[var(--factory-accent)]" />
+  }
+  return <Circle className="h-4 w-4 text-muted-foreground/60" />
 }
 
 export default function ProductDetailPage() {
@@ -120,6 +160,16 @@ export default function ProductDetailPage() {
     enabled: !!id,
   })
 
+  const journeyQuery = useQuery<ProductJourney>({
+    queryKey: ['product-journey', id],
+    queryFn: async () => {
+      const response = await apiClient.get(`/products/${id}/journey`)
+      return response.data
+    },
+    enabled: !!id,
+  })
+  const journey = journeyQuery.data
+
   const { data: variantsData } = useQuery({
     queryKey: ['product-variants', id],
     queryFn: async () => {
@@ -162,11 +212,19 @@ export default function ProductDetailPage() {
     if (Number(history?.items?.length || 0) > 0) {
       details.push(`Listing ${history?.items?.length} 条`)
     }
+    if (journey) {
+      details.push(`出海进度 ${journey.completion_percent}%`)
+      if (journey.next_action?.title) {
+        details.push(`下一步：${journey.next_action.title}`)
+      }
+    }
     return {
       route: `/app/products/${id || 'unknown'}`,
       page: '商品 360',
       details,
       product_id: id,
+      listing_id: history?.items?.[0]?.id as string | undefined,
+      work_item_id: journey?.launch_task?.id,
     }
   }, [
     id,
@@ -174,6 +232,7 @@ export default function ProductDetailPage() {
     product?.origin_type,
     variantsData?.total,
     history?.items?.length,
+    journey,
   ])
   useAgentPageContext(agentContext)
 
@@ -330,6 +389,18 @@ export default function ProductDetailPage() {
   const selectedImage = media.images.includes(selectedImageUrl)
     ? selectedImageUrl
     : media.images[0]
+  const latestListingId = history?.items?.[0]?.id as string | undefined
+  const journeyBestAction = journey?.next_action
+  // 只把脱敏后的进度摘要作为事实提示，真实状态仍由后端按 ID 重新读取。
+  const handoffFacts = journey
+    ? [
+        `当前出海进度 ${journey.completion_percent}%`,
+        ...journey.stages
+          .filter((stage) => ['blocked', 'attention', 'current'].includes(stage.status))
+          .slice(0, 3)
+          .map((stage) => `${stage.label}：${stage.detail}`),
+      ]
+    : []
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
@@ -398,6 +469,224 @@ export default function ProductDetailPage() {
           店铺与发布
         </Button>
       </nav>
+
+      <section
+        aria-label="商品出海进度"
+        className="border border-border bg-[var(--factory-panel)]"
+      >
+        <header className="flex flex-col gap-4 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="section-title">商品出海进度</h2>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              阶段状态来自真实 Listing、合规、SKU、店铺与发布记录。
+            </p>
+          </div>
+          {journey && (
+            <div className="w-full sm:w-56">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground">链路完成度</span>
+                <span className="font-mono font-semibold text-foreground">
+                  {journey.completion_percent}%
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden bg-muted">
+                <div
+                  className="h-full bg-[var(--factory-accent)] transition-[width] duration-500"
+                  style={{ width: `${journey.completion_percent}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </header>
+
+        {journey?.launch_task && (
+          <div
+            data-product-launch-task="true"
+            className="flex flex-col gap-3 border-b border-border bg-background px-5 py-3 sm:flex-row sm:items-center sm:justify-between"
+          >
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+              <span className="font-medium text-foreground">
+                可恢复上架任务
+              </span>
+              <Badge variant="outline">
+                {LAUNCH_TASK_STATUS_LABELS[journey.launch_task.status] ||
+                  journey.launch_task.status}
+              </Badge>
+              <span className="font-mono text-[11px] text-muted-foreground">
+                V{journey.launch_task.version}
+              </span>
+              <span className="text-muted-foreground">
+                {journey.launch_task.current_step}
+              </span>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                if (journey.launch_task) {
+                  navigate(journey.launch_task.href)
+                }
+              }}
+            >
+              查看任务详情
+            </Button>
+          </div>
+        )}
+
+        {journeyQuery.isLoading ? (
+          <div className="flex items-center gap-2 px-5 py-8 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            正在聚合商品全链路状态
+          </div>
+        ) : journeyQuery.isError ? (
+          <div className="flex flex-col gap-3 px-5 py-6 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-sm text-destructive">
+              {toErrorMessage(journeyQuery.error, '商品链路暂时无法读取')}
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void journeyQuery.refetch()}
+            >
+              重新加载
+            </Button>
+          </div>
+        ) : journey ? (
+          <>
+            <div className="grid gap-px bg-border sm:grid-cols-2 xl:grid-cols-4">
+              {journey.stages.map((stage) => (
+                <div
+                  key={stage.id}
+                  className="min-h-[112px] bg-[var(--factory-panel)] p-4"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      <JourneyStatusIcon status={stage.status} />
+                      {stage.label}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {JOURNEY_STATUS_LABELS[stage.status]}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                    {stage.detail}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex flex-col gap-4 border-t border-border px-5 py-4 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0">
+                {journeyBestAction ? (
+                  <>
+                    <p className="text-[11px] font-medium text-[var(--factory-accent)]">
+                      下一步最佳动作
+                    </p>
+                    <p className="mt-1 text-sm font-semibold text-foreground">
+                      {journeyBestAction.title}
+                    </p>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                      {journeyBestAction.reason}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    当前没有需要立即推进的动作，可继续观察经营数据。
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {journeyBestAction && (
+                  <Button
+                    size="sm"
+                    onClick={() => navigate(journeyBestAction.href)}
+                  >
+                    {journeyBestAction.estimated_credits != null
+                      ? `继续处理 · 预计 ${journeyBestAction.estimated_credits} 积分`
+                      : '继续处理'}
+                    <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                  </Button>
+                )}
+                {/* 三个 Agent 入口共享商品、Listing 和工作项引用，便于后续模式切换。 */}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    navigate(
+                      buildAgentHandoffHref({
+                        mode: 'general',
+                        productId: product.id,
+                        productTitle: product.title,
+                        listingId: latestListingId,
+                        workItemId: journey?.launch_task?.id,
+                        goal: '诊断当前商品，并给出从当前进度继续推进的优先顺序',
+                        facts: handoffFacts,
+                      }),
+                    )
+                  }
+                >
+                  <AssistantMark className="mr-1.5 h-3.5 w-3.5" />
+                  交给 AI 决策助手
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    navigate(
+                      buildAgentHandoffHref({
+                        mode: 'marketing',
+                        productId: product.id,
+                        productTitle: product.title,
+                        listingId: latestListingId,
+                        workItemId: journey?.launch_task?.id,
+                        goal: '基于当前商品制定营销活动方案和素材计划',
+                        facts: handoffFacts,
+                      }),
+                    )
+                  }
+                >
+                  交给营销 Agent
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    navigate(
+                      buildAgentHandoffHref({
+                        mode: 'compliance',
+                        productId: product.id,
+                        productTitle: product.title,
+                        listingId: latestListingId,
+                        workItemId: journey?.launch_task?.id,
+                        goal: '检查当前商品的 Listing、合规和 IP 风险并给出整改建议',
+                        facts: handoffFacts,
+                      }),
+                    )
+                  }
+                >
+                  <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+                  交给合规 Agent
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    navigate(
+                      buildComplianceHandoffHref({
+                        productId: product.id,
+                        listingId: latestListingId,
+                      }),
+                    )
+                  }
+                >
+                  <ShieldCheck className="mr-1.5 h-3.5 w-3.5" />
+                  去合规工作台
+                </Button>
+              </div>
+            </div>
+          </>
+        ) : null}
+      </section>
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* 左：商品信息 */}

@@ -1,6 +1,6 @@
 /** 统一合规工作台：以当前风险结论为主角，完成检查、整改复检与人工复核。 */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   AlertTriangle,
@@ -109,6 +109,7 @@ interface ListingCandidate {
   title: string
   platform: string
   version: number
+  product_id: string
 }
 
 interface CopyCandidate {
@@ -173,8 +174,10 @@ function StatusIcon({ status, className }: { status: string; className?: string 
 
 export default function ComplianceWorkbenchPage() {
   const queryClient = useQueryClient()
-  const initialReportId =
-    new URLSearchParams(window.location.search).get('report') || ''
+  const searchParams = new URLSearchParams(window.location.search)
+  const initialReportId = searchParams.get('report') || ''
+  const requestedProductId = searchParams.get('product_id') || ''
+  const requestedListingId = searchParams.get('listing') || ''
   const [selectedReportId, setSelectedReportId] = useState(initialReportId)
   const [subjectType, setSubjectType] = useState<SubjectType>('listing')
   const [targetId, setTargetId] = useState('')
@@ -183,6 +186,7 @@ export default function ComplianceWorkbenchPage() {
   const [reviewNote, setReviewNote] = useState('')
   const [actionError, setActionError] = useState('')
   const [actionMessage, setActionMessage] = useState('')
+  const initialTargetAppliedRef = useRef(false)
 
   const overviewQuery = useQuery<ComplianceOverview>({
     queryKey: ['compliance-overview'],
@@ -240,10 +244,38 @@ export default function ComplianceWorkbenchPage() {
   }, [reports, selectedReportId])
 
   useEffect(() => {
+    // 从商品或 Agent 交接进入时，优先选中 URL 指定的 Listing。
+    if (subjectType === 'listing' && !initialTargetAppliedRef.current) {
+      const directListing =
+        requestedListingId &&
+        targetOptions.some((item) => item.id === requestedListingId)
+          ? requestedListingId
+          : ''
+      const productListing =
+        !directListing && requestedProductId
+          ? targetOptions.find(
+              (item) =>
+                'product_id' in item &&
+                item.product_id === requestedProductId,
+            )?.id
+          : ''
+      const preferredTarget = directListing || productListing
+      if (preferredTarget) {
+        setTargetId(preferredTarget)
+        initialTargetAppliedRef.current = true
+        return
+      }
+    }
     if (!targetOptions.some((item) => item.id === targetId)) {
       setTargetId(targetOptions[0]?.id || '')
     }
-  }, [targetId, targetOptions])
+  }, [
+    requestedListingId,
+    requestedProductId,
+    subjectType,
+    targetId,
+    targetOptions,
+  ])
 
   const selectReport = (reportId: string) => {
     setSelectedReportId(reportId)

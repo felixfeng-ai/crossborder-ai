@@ -197,6 +197,17 @@ MARKETING_MARKET_TOOLS = frozenset({
     "analyze_product_decision",
 })
 
+# 合规专业模式只暴露合规、IP、政策和 Listing 读取/整改工具，避免误触营销或发布。
+COMPLIANCE_ALLOWED_TOOLS = frozenset({
+    "get_listing",
+    "list_materials",
+    "screen_ip_risk",
+    "build_compliance_report",
+    "search_platform_policies",
+    "compliance_check",
+    "compliance_fix",
+})
+
 
 def _amazon_search_url(query: str | None) -> str:
     """用商品名生成真实 Amazon 搜索结果链接，避免伪造具体商品 ID。"""
@@ -1971,6 +1982,14 @@ class AgentOrchestrator:
     def tools_for_workspace(self, instruction: str) -> list[dict]:
         """返回当前工作区允许模型看到的工具，避免跨工作区误路由。"""
 
+        # 合规模式只暴露合规、IP、政策和 Listing 相关工具。
+        if self.workspace == "compliance":
+            return [
+                item
+                for item in self.TOOLS
+                if item.get("function", {}).get("name")
+                in COMPLIANCE_ALLOWED_TOOLS
+            ]
         if self.workspace != "marketing":
             return self.TOOLS
         allowed = set(MARKETING_ALLOWED_TOOLS)
@@ -2771,6 +2790,9 @@ class AgentOrchestrator:
     async def _do_create_product(self, params: dict) -> dict:
         """创建商品到数据库"""
         from app.models.product import Product
+        from app.services.product_launch_service import (
+            ensure_product_launch_work_item,
+        )
         from uuid import UUID
 
         # 查重
@@ -2783,6 +2805,16 @@ class AgentOrchestrator:
         result = await self.db.execute(lookup)
         existing = result.scalar_one_or_none()
         if existing:
+            if (
+                self.workspace_id is not None
+                and self.user is not None
+            ):
+                await ensure_product_launch_work_item(
+                    self.db,
+                    product=existing,
+                    user_id=self.user.id,
+                    workspace_id=self.workspace_id,
+                )
             return {
                 "action": "create_product",
                 "status": "success",
@@ -2803,6 +2835,13 @@ class AgentOrchestrator:
         )
         self.db.add(product)
         await self.db.flush()
+        if self.workspace_id is not None and self.user is not None:
+            await ensure_product_launch_work_item(
+                self.db,
+                product=product,
+                user_id=self.user.id,
+                workspace_id=self.workspace_id,
+            )
 
         return {
             "action": "create_product",

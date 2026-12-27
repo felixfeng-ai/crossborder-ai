@@ -32,6 +32,10 @@ from app.services.work_items import (
     complete_work_item_from_agent_task,
     create_work_items_from_agent_result,
 )
+from app.services.product_launch_service import (
+    sync_product_launch_after_agent_task,
+)
+from app.services.agent_handoff_context import build_unified_agent_context
 from app.services.workspaces import ensure_personal_workspace
 from app.services.ai.agent_orchestrator import AgentOrchestrator
 
@@ -50,6 +54,36 @@ async def _raise_if_cancel_requested(db, task_id) -> None:
     )
     if status == "cancel_requested":
         raise AgentTaskCancelled("用户已取消任务")
+
+
+async def _sync_product_launch_task(
+    db,
+    *,
+    workspace_id,
+    user_id,
+    agent_task_id,
+    status: str,
+    summary: str,
+    error: str | None,
+    params: dict,
+    task_result: dict | None,
+) -> None:
+    """任务收尾时同步商品上架快照，回写失败不能反向破坏主任务状态。"""
+
+    try:
+        await sync_product_launch_after_agent_task(
+            db,
+            workspace_id=workspace_id,
+            user_id=user_id,
+            agent_task_id=agent_task_id,
+            status=status,
+            summary=summary,
+            error=error,
+            page_context=params.get("page_context"),
+            task_result=task_result,
+        )
+    except Exception as exc:
+        logger.warning("商品上架任务回写失败（%s）：%s", agent_task_id, exc)
 
 
 def build_campaign_context(campaign, product=None) -> str:
@@ -109,6 +143,9 @@ def build_page_context(page_context: dict | None) -> str:
         ("asset_name", "素材名称"),
         ("video_tab", "视频模式"),
         ("campaign_id", "活动 ID"),
+        ("work_item_id", "当前工作项 ID"),
+        ("listing_id", "Listing ID"),
+        ("compliance_report_id", "合规报告 ID"),
     ):
         value = str(page_context.get(key) or "").strip()
         if value:
@@ -333,6 +370,17 @@ async def execute_agent_task(task_id) -> None:
                         f"{instruction}\n\n[当前页面上下文]\n"
                         f"{page_context_text}"
                     )
+                # 服务端重新读取工作区事实，避免前端上下文伪造业务状态。
+                trusted_context_text = await build_unified_agent_context(
+                    db,
+                    workspace_id=workspace_id,
+                    user_id=user.id,
+                    page_context=params.get("page_context"),
+                )
+                if trusted_context_text:
+                    instruction = (
+                        f"{instruction}\n\n{trusted_context_text}"
+                    )
                 if pending_action is not None and is_confirmation(
                     params.get("instruction", "")
                 ):
@@ -414,6 +462,21 @@ async def execute_agent_task(task_id) -> None:
                         task_status=result_status,
                         task_result=result,
                     )
+                await _sync_product_launch_task(
+                    db,
+                    workspace_id=workspace_id,
+                    user_id=user.id,
+                    agent_task_id=task.id,
+                    status=result_status,
+                    summary=result.get("summary", ""),
+                    error=(
+                        result.get("summary", "")
+                        if result_status == "failed"
+                        else None
+                    ),
+                    params=params,
+                    task_result=result,
+                )
                 await db.commit()
                 logger.info("Agent 任务 %s 结束（%s），未扣积分", task.id, result_status)
                 return
@@ -446,6 +509,17 @@ async def execute_agent_task(task_id) -> None:
                         turn=agent_turn,
                         task_status="failed",
                     )
+                await _sync_product_launch_task(
+                    db,
+                    workspace_id=workspace_id,
+                    user_id=user.id,
+                    agent_task_id=task.id,
+                    status="failed",
+                    summary="积分不足，任务未执行",
+                    error=str(e),
+                    params=params,
+                    task_result=result,
+                )
                 await db.commit()
                 return
 
@@ -473,6 +547,17 @@ async def execute_agent_task(task_id) -> None:
                     task_status="succeeded",
                     task_result=result,
                 )
+            await _sync_product_launch_task(
+                db,
+                workspace_id=workspace_id,
+                user_id=user.id,
+                agent_task_id=task.id,
+                status="succeeded",
+                summary=result.get("summary", ""),
+                error=None,
+                params=params,
+                task_result=result,
+            )
             await db.commit()
             logger.info("Agent 任务 %s 执行成功（%s）", task.id, task.task_type)
         except AgentTaskCancelled:
@@ -485,6 +570,17 @@ async def execute_agent_task(task_id) -> None:
                 status="cancelled",
                 summary="Agent 任务已取消",
                 error=None,
+            )
+            await _sync_product_launch_task(
+                db,
+                workspace_id=workspace_id,
+                user_id=user.id,
+                agent_task_id=task.id,
+                status="cancelled",
+                summary="Agent 任务已取消",
+                error=None,
+                params=params,
+                task_result=locals().get("result"),
             )
             await db.commit()
             logger.info("Agent 任务 %s 已按用户请求取消", task.id)
@@ -505,5 +601,16 @@ async def execute_agent_task(task_id) -> None:
                     turn=agent_turn,
                     task_status="failed",
                 )
+            await _sync_product_launch_task(
+                db,
+                workspace_id=workspace_id,
+                user_id=user.id,
+                agent_task_id=task.id,
+                status="failed",
+                summary="Agent 执行失败",
+                error=task.error,
+                params=params,
+                task_result=locals().get("result"),
+            )
             await db.commit()
             logger.warning("Agent 任务 %s 执行失败：%s", task.id, e)

@@ -13,7 +13,7 @@
 /drama-outline/
 /drama-outline-app/
 /drama-outline-logo-verify/
-/drama-outline-logo-verify-node_modules-link
+/drama-outline-logo-verify-node_modules-link/
 /drama-outline-spacing-verify/
 /find-diff/
 /interview-coach/
@@ -47,7 +47,11 @@
 /crossborder-ai/mobile/node_modules/
 /crossborder-ai/mobile/.expo/
 /crossborder-ai/mobile/.chrome-preview/
+/crossborder-ai/mobile/dist/
 /crossborder-ai/mobile/dist-preview*/
+/crossborder-ai/mobile/dist-web*/
+/crossborder-ai/mobile/web-build/
+/crossborder-ai/mobile/coverage/
 /crossborder-ai/mobile/artifacts/
 /crossborder-ai/mobile/android/
 /crossborder-ai/mobile/ios/

@@ -2,6 +2,44 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.12.8 - 2026-12-28
+
+### 交付主题
+
+修复官网二维码下载 APK 后手机提示“解析失败”的分发链路问题。
+
+### 根因
+
+- APK 本体校验正常：v2 签名有效、ZIP 对齐通过、包含 `arm64-v8a` / `armeabi-v7a` / `x86` / `x86_64` 四套 ABI，SHA-256 与 EAS 产物一致。
+- 香港边缘 Nginx 的通用 `location /` 把 145MB APK 纳入 1GB 静态缓存；Build 24 首次访问返回 `X-Cache-Status: STALE`，跨境回源上海速度仅约 14KB/s。
+- 手机浏览器在超时或中断后得到不完整文件，Android PackageInstaller 因此提示“解析失败”；Build 19 之前已命中缓存，所以没有暴露该问题。
+
+### 业务变化
+
+- 保持官网下载 URL 仍为 `https://veyaship.com/downloads/veyaship-1.0.0-24.apk`，新增 `?source=web-download` 版本参数绕过香港边缘旧缓存。
+- 源站对该下载路径返回 302 到 EAS 构建产物 CDN，手机直接走 CDN 获取完整 APK，不再经过香港边缘回源大文件。
+- 下载弹层、二维码版本的版本号、APK 文件名和按钮文案保持不变，用户不需要重新理解入口。
+- 同时保留 GitHub Release 资产 `mobile-v1.0.0-24` 作为备份分发，但当前线上主下载路径使用 EAS CDN。
+
+### 技术与数据
+
+- `frontend/src/lib/mobileDownload.ts`、`.env.production`、`.env.example` 的下载 URL 增加 `?source=web-download`；测试同步更新。
+- `deploy/veyaship/cicd-deploy.sh` 新增幂等 Nginx 配置同步：在源站为 `/downloads/veyaship-1.0.0-24.apk` 写入 302 跳转，并保留配置校验失败自动回滚。
+- 生产源站 Nginx 已立即更新并 `nginx -t` 通过；香港边缘旧缓存 URL 不再被新二维码使用。
+- 无数据库迁移，无 APK 包内容改动。
+
+### 验证
+
+- APK 本机校验：`apksigner verify --verbose` 通过 v2，`zipalign -c 4` 通过，`aapt dump badging` 确认 `com.veyaship.agent` 1.0.0 (24)。
+- 公网新下载路径跳转链：`HTTP/2 302 → 307 → 307 → 200`，最终 `content-length: 151117269`，目标为 EAS CDN APK。
+- Web 全量：`109 files / 397 tests passed`；`npm run typecheck` 与 `npm run build` 通过。
+- 线上源站 `nginx -t` 与 reload 成功；公网 `?source=web-download` 路径缓存状态为 `MISS`，不再命中香港边缘旧大文件缓存。
+
+### 当前边界
+
+- EAS CDN 产物链接存在有效期；当前 Build 24 链接有效期至 2027-01-10 左右，后续发布新版本或到期前需更新源站跳转目标。
+- GitHub Release 备份地址为 `https://github.com/felixfeng-ai/crossborder-ai/releases/download/mobile-v1.0.0-24/veyaship-1.0.0-24.apk`，可作为长期备份但国内网络速度不稳定。
+
 ## v1.12.7 - 2026-12-27
 
 ### 交付主题

@@ -7,7 +7,7 @@ const MOBILE_APP_WEB_PRODUCTION_URL = 'https://veyaship-agent.expo.app'
  * 安装包同步到官网静态目录，避免 EAS 临时构建产物过期后二维码失效。
  */
 export const DEFAULT_MOBILE_APP_DOWNLOAD_URL =
-  `https://veyaship.com/downloads/veyaship-${MOBILE_APP_VERSION}-${MOBILE_APP_BUILD_NUMBER}.apk`
+  `https://veyaship.com/downloads/veyaship-${MOBILE_APP_VERSION}-${MOBILE_APP_BUILD_NUMBER}.apk?source=web-download`
 
 export const DEFAULT_MOBILE_APP_WEB_URL = MOBILE_APP_WEB_PRODUCTION_URL
 

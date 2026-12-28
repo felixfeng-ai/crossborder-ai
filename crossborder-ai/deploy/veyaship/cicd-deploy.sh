@@ -154,6 +154,63 @@ ensure_nginx_upload_limit() {
 
 ensure_nginx_upload_limit
 
+# 145MB 的 APK 不再经过跨境边缘缓存回源；官网下载入口由源站 302 到
+# Expo 构建产物 CDN，避免手机端因边缘缓存回源超时下载到不完整 APK。
+ensure_nginx_apk_redirect() {
+  local conf="/etc/nginx/sites-enabled/veyaship.conf"
+  local marker="VEYASHIP_APK_REDIRECT_24"
+  local desired_url="https://expo.dev/artifacts/eas/Zz7uJz08_Q2VmFbiFbbSy7oJQkhfqGdoFjZnEPk4Dyw.apk"
+
+  if [ ! -f "$conf" ] || ! command -v nginx >/dev/null 2>&1; then
+    echo "[nginx] 未检测到站点配置或 Nginx，跳过 APK 下载跳转同步"
+    return 0
+  fi
+
+  # 备份放 /tmp，避免 sites-enabled 的通配 include 把备份当成重复站点加载。
+  local backup="/tmp/veyaship.conf.apk-backup"
+  cp -a "$conf" "$backup"
+  python3 - "$conf" "$marker" "$desired_url" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+marker = sys.argv[2]
+url = sys.argv[3]
+text = path.read_text()
+snippet = (
+    f"    # {marker}\n"
+    "    location = /downloads/veyaship-1.0.0-24.apk {\n"
+    '        add_header Cache-Control "no-cache, must-revalidate";\n'
+    f"        return 302 {url};\n"
+    "    }\n"
+)
+pattern = re.compile(
+    rf"    # {re.escape(marker)}\n"
+    r"    location = /downloads/veyaship-1\.0\.0-24\.apk \{\n"
+    r"(?:        .*\n)*?"
+    r"    \}\n"
+)
+if pattern.search(text):
+    text = pattern.sub(snippet, text)
+else:
+    text = text.replace("    location / {", snippet + "    location / {")
+path.write_text(text)
+PY
+
+  if ! nginx -t; then
+    mv -f "$backup" "$conf"
+    nginx -t
+    echo "[nginx] APK 下载跳转配置校验失败，已恢复原配置"
+    return 1
+  fi
+  systemctl reload nginx
+  rm -f "$backup"
+  echo "[nginx] 已同步 APK 下载跳转并重载"
+}
+
+ensure_nginx_apk_redirect
+
 # 迁移失败必须阻断发布，不能再 stamp head 掩盖 schema 漂移。
 cd "$PROJECT_DIR/backend"
 EXPECTED_HEAD="$(tr -d '\r\n' < "$PROJECT_DIR/backend/migrations/EXPECTED_HEAD")"

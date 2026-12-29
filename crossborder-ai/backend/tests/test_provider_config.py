@@ -60,6 +60,30 @@ def test_doubao_asr_reuses_jimeng_ark_key(
     )
 
 
+def test_doubao_tts_reuses_jimeng_ark_key(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """豆包配音没有独立 Key 时应复用管理端即梦 Ark Key。"""
+
+    monkeypatch.setattr(
+        provider_config.settings,
+        "DOUBAO_TTS_API_KEY",
+        None,
+    )
+    monkeypatch.setattr(
+        provider_config.settings,
+        "JIMENG_API_KEY",
+        None,
+    )
+    provider_config._cache["jimeng"] = {"api_key": "runtime-ark-key"}
+    provider_config._cache["doubao_tts"] = {"api_key": ""}
+
+    assert (
+        provider_config.get("doubao_tts", "api_key")
+        == "runtime-ark-key"
+    )
+
+
 async def _register(client: AsyncClient, email: str) -> dict:
     response = await client.post(
         "/api/v1/auth/register",

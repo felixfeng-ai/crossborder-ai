@@ -77,6 +77,7 @@ export interface MarketingVideoProject {
   credits_refunded?: number
   video_available?: boolean
   final_video_url?: string | null
+  video_stream_url?: string | null
   thumbnail_url?: string | null
   subtitle_url?: string | null
   subtitles_burned_in?: boolean
@@ -257,6 +258,14 @@ export function estimateVoiceoverCredits(brief: MarketingVideoBrief): number {
     .filter(Boolean)
     .join(' ')
   return Math.max(3, Math.ceil(text.length / 100))
+}
+
+/** 配音不可用时只给卖家稳定文案，避免把服务商配置字段带到界面。 */
+export function voiceUnavailableMessage(
+  voice?: MarketingCapabilities['voice'],
+): string {
+  if (!voice || voice.enabled) return ''
+  return 'AI 配音暂不可用，请稍后重试'
 }
 
 /** 将趋势快照转换为可直接提交给营销视频 Agent 的创意输入。 */

@@ -37,6 +37,7 @@ import {
   projectStatusLabel,
   shotStatusLabel,
   totalShotDuration,
+  voiceUnavailableMessage,
   type MarketingCapabilities,
   type MarketingVideoProject,
 } from '@/lib/videos/marketing'
@@ -87,6 +88,10 @@ const LANGUAGE_OPTIONS = [
   { value: 'zh-CN', label: '中文' },
   { value: 'es', label: '西班牙语' },
 ]
+
+// 媒体下载和配音请求独立于普通接口的 30 秒超时，避免大文件误判为失败。
+const MEDIA_DOWNLOAD_TIMEOUT_MS = 5 * 60 * 1000
+const VOICEOVER_TIMEOUT_MS = 2 * 60 * 1000
 
 
 export default function MarketingVideosPage({ embedded = false }: { embedded?: boolean }) {
@@ -889,17 +894,17 @@ export function MarketingVideoPreview({
   voice?: MarketingCapabilities['voice']
   validationExperimentId?: string
 }) {
-  const [videoUrl, setVideoUrl] = useState('')
   const [error, setError] = useState('')
   const [videoLoading, setVideoLoading] = useState(false)
   const [voiceError, setVoiceError] = useState('')
   const [voicePending, setVoicePending] = useState(false)
   const voiceCredits = estimateVoiceoverCredits(project.brief)
+  const videoStreamUrl = project.video_stream_url || ''
+  const unavailableVoiceMessage = voiceUnavailableMessage(voice)
   const progress = marketingRenderProgress(project)
 
   useEffect(() => {
     setError('')
-    setVideoUrl('')
     if (project.status !== 'succeeded') {
       setVideoLoading(false)
       return
@@ -909,43 +914,36 @@ export function MarketingVideoPreview({
       setError('成片文件缺失，请重新生成或联系管理员')
       return
     }
-    const controller = new AbortController()
-    let objectUrl = ''
-    setVideoLoading(true)
-    apiClient
-      .get(`/marketing-videos/projects/${project.id}/file`, {
-        responseType: 'blob',
-        signal: controller.signal,
-      })
-      .then((response) => {
-        objectUrl = URL.createObjectURL(response.data)
-        setVideoUrl(objectUrl)
-        setVideoLoading(false)
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted) {
-          setError(toErrorMessage(reason, '营销成片加载失败'))
-          setVideoLoading(false)
-        }
-      })
-    return () => {
-      controller.abort()
-      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    if (!videoStreamUrl) {
+      setVideoLoading(false)
+      setError('成片预览地址暂不可用，请刷新后重试')
+      return
     }
-  }, [project.id, project.status, project.video_available])
+    setVideoLoading(true)
+  }, [
+    project.id,
+    project.status,
+    project.video_available,
+    videoStreamUrl,
+  ])
 
   const download = async () => {
     try {
       const response = await apiClient.get(
         `/marketing-videos/projects/${project.id}/file`,
-        { responseType: 'blob' },
+        {
+          responseType: 'blob',
+          timeout: MEDIA_DOWNLOAD_TIMEOUT_MS,
+        },
       )
       const url = URL.createObjectURL(response.data)
       const link = document.createElement('a')
       link.href = url
       link.download = downloadFilename(project, 'mp4')
+      document.body.appendChild(link)
       link.click()
-      URL.revokeObjectURL(url)
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (reason) {
       setError(toErrorMessage(reason, '营销成片下载失败'))
     }
@@ -975,14 +973,19 @@ export function MarketingVideoPreview({
       const response = await apiClient.post(
         `/marketing-videos/projects/${project.id}/voiceover`,
         null,
-        { responseType: 'blob' },
+        {
+          responseType: 'blob',
+          timeout: VOICEOVER_TIMEOUT_MS,
+        },
       )
       const url = URL.createObjectURL(response.data)
       const link = document.createElement('a')
       link.href = url
       link.download = downloadFilename(project, 'mp3')
+      document.body.appendChild(link)
       link.click()
-      URL.revokeObjectURL(url)
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (reason) {
       setVoiceError(toErrorMessage(reason, '配音生成失败'))
     } finally {
@@ -994,19 +997,21 @@ export function MarketingVideoPreview({
     videoLoading ||
     (project.status === 'succeeded' &&
       project.video_available !== false &&
-      !videoUrl &&
+      Boolean(videoStreamUrl) &&
       !error)
 
-  const previewContent = videoUrl ? (
+  const previewContent = videoStreamUrl && !error ? (
     <video
-      src={videoUrl}
+      key={videoStreamUrl}
+      src={videoStreamUrl}
       controls
       playsInline
       preload="metadata"
+      onLoadedMetadata={() => setVideoLoading(false)}
       onCanPlay={() => setVideoLoading(false)}
       onError={() => {
         setVideoLoading(false)
-        setError('浏览器无法播放该成片，请下载后检查或重新生成')
+        setError('视频预览暂时不可用，请刷新后重试')
       }}
       className="aspect-[9/16] max-h-[420px] w-full bg-black object-contain"
     />
@@ -1141,7 +1146,7 @@ export function MarketingVideoPreview({
               className="min-h-11 w-full sm:min-h-8"
               onClick={generateVoiceover}
               disabled={!voice?.enabled || voicePending}
-              title={voice?.reason || '生成并下载 AI 配音'}
+              title={unavailableVoiceMessage || '生成并下载 AI 配音'}
             >
               {voicePending ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1160,9 +1165,9 @@ export function MarketingVideoPreview({
                   ? '专业分镜不自动生成字幕，避免编造'
                   : '成片保持无字幕输出'}
           </p>
-          {project.mode !== 'script' && !project.continuity?.no_dialogue && voice && !voice.enabled && (
+          {project.mode !== 'script' && !project.continuity?.no_dialogue && unavailableVoiceMessage && (
             <p className="text-[11px] leading-4 text-[color:var(--factory-coral)]">
-              {voice.reason}
+              {unavailableVoiceMessage}
             </p>
           )}
           {voiceError && (

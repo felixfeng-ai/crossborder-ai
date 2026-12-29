@@ -44,6 +44,12 @@ PROVIDER_FIELDS: dict[str, tuple[str, ...]] = {
         "resource_id",
         "model",
     ),
+    "doubao_tts": (
+        "api_key",
+        "base_url",
+        "resource_id",
+        "voice_id",
+    ),
     "replicate": (
         "api_key",
         "model",
@@ -98,6 +104,12 @@ def _env_fallback(provider: str, field: str) -> str:
         ("doubao_stream_asr", "ws_url"): settings.DOUBAO_STREAM_ASR_WS_URL,
         ("doubao_stream_asr", "resource_id"): settings.DOUBAO_STREAM_ASR_RESOURCE_ID,
         ("doubao_stream_asr", "model"): settings.DOUBAO_STREAM_ASR_MODEL,
+        ("doubao_tts", "api_key"): (
+            settings.DOUBAO_TTS_API_KEY or settings.JIMENG_API_KEY or ""
+        ),
+        ("doubao_tts", "base_url"): settings.DOUBAO_TTS_BASE_URL,
+        ("doubao_tts", "resource_id"): settings.DOUBAO_TTS_RESOURCE_ID,
+        ("doubao_tts", "voice_id"): settings.DOUBAO_TTS_VOICE_ID,
         ("replicate", "api_key"): settings.REPLICATE_API_KEY or "",
         ("replicate", "model"): settings.REPLICATE_MODEL,
         ("replicate", "reference_model"): settings.REPLICATE_IMAGE_REFERENCE_MODEL,
@@ -158,6 +170,14 @@ def get(provider: str, field: str, default: str | None = None) -> str:
         value = values[field]
         if value.strip():
             return value
+        # 数据库里显式保存空 Key 时，豆包 TTS 仍应回退到独立环境变量或即梦运行配置。
+        if provider == "doubao_tts" and field == "api_key":
+            dedicated = settings.DOUBAO_TTS_API_KEY or ""
+            if dedicated.strip():
+                return dedicated
+            jimeng_value = get("jimeng", field, "")
+            if jimeng_value:
+                return jimeng_value
         # 管理端清空运行时值时应恢复环境回退，而不是把已部署凭据一起清空。
         fallback = _env_fallback(provider, field)
         if fallback.strip():
@@ -175,6 +195,14 @@ def get(provider: str, field: str, default: str | None = None) -> str:
     if provider == "doubao_asr" and field == "api_key":
         doubao_value = _env_fallback("doubao_asr", field)
         if doubao_value:
+            return doubao_value
+        jimeng_value = get("jimeng", field, "")
+        if jimeng_value:
+            return jimeng_value
+    # 豆包 TTS 与即梦视频共享火山账号；未单独配置时复用管理端运行的 Ark Key。
+    if provider == "doubao_tts" and field == "api_key":
+        doubao_value = settings.DOUBAO_TTS_API_KEY or ""
+        if doubao_value.strip():
             return doubao_value
         jimeng_value = get("jimeng", field, "")
         if jimeng_value:

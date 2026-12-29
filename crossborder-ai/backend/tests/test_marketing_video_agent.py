@@ -841,10 +841,22 @@ async def test_marketing_project_only_exposes_existing_video_file(
     assert available.status_code == 200
     assert available.json()["video_available"] is True
     assert available.json()["final_video_url"].endswith("/file")
+    stream_url = available.json()["video_stream_url"]
+    assert stream_url.split("?", 1)[0].endswith("/stream")
+    assert "?token=" in stream_url
     assert available.json()["thumbnail_url"].split("?", 1)[0].endswith(
         "/thumbnail"
     )
     assert "?token=" in available.json()["thumbnail_url"]
+
+    anonymous_stream = await client.get(stream_url.split("?", 1)[0])
+    assert anonymous_stream.status_code == 401
+    stream_response = await client.get(
+        stream_url,
+        headers={"Range": "bytes=0-3"},
+    )
+    assert stream_response.status_code == 206
+    assert stream_response.content == b"\x00\x00\x00\x18"
 
     file_response = await client.get(
         f"/api/v1/marketing-videos/projects/{project.id}/file",
@@ -877,6 +889,7 @@ async def test_marketing_project_only_exposes_existing_video_file(
     assert missing.status_code == 200
     assert missing.json()["video_available"] is False
     assert missing.json()["final_video_url"] is None
+    assert missing.json()["video_stream_url"] is None
 
     file_response = await client.get(
         f"/api/v1/marketing-videos/projects/{project.id}/file",

@@ -4,11 +4,8 @@ import json
 
 import httpx
 import pytest
-from sqlalchemy import select
 
 from app.core.config import settings
-from app.models.marketing_video import MarketingVideoProject
-from app.models.user import User
 from app.services import provider_config
 from app.services.minimax_tts import (
     MiniMaxTTSNotConfigured,
@@ -83,98 +80,3 @@ async def test_synthesize_tts_requires_group_id(monkeypatch):
 
     with pytest.raises(MiniMaxTTSNotConfigured, match="GroupId"):
         await synthesize_minimax_tts("Hello")
-
-
-@pytest.mark.asyncio
-async def test_voiceover_endpoint_charges_once_after_success(
-    client,
-    db_session,
-    auth_headers,
-    monkeypatch,
-):
-    user = (
-        await db_session.execute(select(User).where(User.email == "test@example.com"))
-    ).scalar_one()
-    user.credits = 30
-    project = MarketingVideoProject(
-        user_id=user.id,
-        source_asset_id=None,
-        title="Terra voice",
-        product_name="Terra",
-        idea="voiceover",
-        platform="tiktok",
-        market="US",
-        language="en",
-        duration=15,
-        template_id="presenter_demo",
-        model="MiniMax-H3-Lite",
-        resolution="480P",
-        status="brief_ready",
-        brief_json='{"hook":"Meet Terra", "script":"One light layer.", "cta":"Shop now"}',
-    )
-    db_session.add(project)
-    await db_session.flush()
-
-    async def fake_synthesize(text):
-        assert "Meet Terra" in text
-        return b"ID3audio", "audio/mpeg"
-
-    monkeypatch.setattr(
-        "app.routers.marketing_videos.synthesize_minimax_tts",
-        fake_synthesize,
-    )
-
-    response = await client.post(
-        f"/api/v1/marketing-videos/projects/{project.id}/voiceover",
-        headers=auth_headers,
-    )
-
-    assert response.status_code == 200
-    assert response.content == b"ID3audio"
-    assert response.headers["x-credits-charged"] == "3"
-    await db_session.refresh(user)
-    assert user.credits == 27
-
-
-@pytest.mark.asyncio
-async def test_voiceover_missing_group_id_does_not_charge(
-    client,
-    db_session,
-    auth_headers,
-    monkeypatch,
-):
-    user = (
-        await db_session.execute(select(User).where(User.email == "test@example.com"))
-    ).scalar_one()
-    user.credits = 30
-    project = MarketingVideoProject(
-        user_id=user.id,
-        source_asset_id=None,
-        title="Terra voice",
-        product_name="Terra",
-        idea="voiceover",
-        platform="tiktok",
-        market="US",
-        language="en",
-        duration=15,
-        template_id="presenter_demo",
-        model="MiniMax-H3-Lite",
-        resolution="480P",
-        status="brief_ready",
-        brief_json='{"script":"One light layer."}',
-    )
-    db_session.add(project)
-    await db_session.flush()
-    monkeypatch.setattr(settings, "MINIMAX_API_KEY", "test-key")
-    monkeypatch.setattr(settings, "MINIMAX_GROUP_ID", "")
-    provider_config.clear_cache()
-
-    response = await client.post(
-        f"/api/v1/marketing-videos/projects/{project.id}/voiceover",
-        headers=auth_headers,
-    )
-
-    assert response.status_code == 503
-    assert "GroupId" in response.json()["detail"]
-    await db_session.refresh(user)
-    assert user.credits == 30

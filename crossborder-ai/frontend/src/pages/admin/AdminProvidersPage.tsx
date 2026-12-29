@@ -77,6 +77,18 @@ const PROVIDER_GROUPS: ProviderGroup[] = [
         ],
       },
       {
+        id: 'doubao_tts',
+        label: '豆包语音合成',
+        description:
+          '营销视频 AI 配音；API Key 留空时复用即梦 Ark Key。',
+        fields: [
+          { key: 'api_key', label: 'API Key（可选）', secret: true },
+          { key: 'base_url', label: 'Base URL', secret: false },
+          { key: 'resource_id', label: '资源 ID', secret: false },
+          { key: 'voice_id', label: '默认音色 ID', secret: false },
+        ],
+      },
+      {
         id: 'replicate',
         label: 'Replicate',
         description: '自由创作与商品参考图生成通道。',
@@ -97,15 +109,12 @@ const PROVIDER_GROUPS: ProviderGroup[] = [
       {
         id: 'minimax',
         label: 'MiniMax',
-        description: '视频生成、轮询对账与配音能力。',
+        description: '视频生成与轮询对账；旧版配音字段仅保留兼容。',
         fields: [
           { key: 'api_key', label: 'API Key', secret: true },
           { key: 'group_id', label: 'Group ID', secret: true },
           { key: 'base_url', label: '视频 Base URL', secret: false },
-          { key: 'tts_base_url', label: '配音 Base URL', secret: false },
           { key: 'model', label: '默认视频模型', secret: false },
-          { key: 'tts_model', label: '配音模型', secret: false },
-          { key: 'voice_id', label: '默认音色 ID', secret: false },
           { key: 'resolution', label: '默认清晰度', secret: false },
         ],
       },

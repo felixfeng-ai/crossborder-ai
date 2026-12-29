@@ -295,7 +295,7 @@ export default function VideosPage({ embedded = false }: { embedded?: boolean })
           <div>
             <p className="text-sm font-medium">视频服务暂不可用</p>
             <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-              管理员需要在服务端配置 MiniMax API Key 后才能生成视频。
+              视频生成服务暂时不可用，请稍后重试。
             </p>
           </div>
         </div>

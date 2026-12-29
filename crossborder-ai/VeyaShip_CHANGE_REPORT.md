@@ -2,6 +2,50 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.12.9 - 2026-12-29
+
+### 交付主题
+
+修复营销视频成片预览超时与 AI 配音不可用问题，并将营销视频配音切换到火山/豆包 V3 TTS。
+
+### 根因
+
+- 成片预览此前通过 Axios 将完整 MP4 下载为 Blob 后再交给 `<video>`；大文件或较慢网络会命中全局 30 秒超时，页面因此提示“请求超时，请稍后重试”，但视频生成实际已经成功。
+- 营销视频配音仍调用 MiniMax，并要求额外的 `GroupId`；现有火山即梦 Key 无法被该链路复用，导致页面显示“语音服务未配置 GroupId”并禁用配音按钮。
+- 前端直接展示服务端配音不可用原因，把 `GroupId` 等内部配置字段暴露给了卖家。
+
+### 业务变化
+
+- 已完成成片改为短期签名地址直接流式预览，浏览器按播放进度读取文件，不再先下载完整 MP4。
+- 视频下载和配音请求使用独立长超时，避免被普通接口的 30 秒超时误截断。
+- AI 配音改为火山/豆包 V3 TTS，默认使用 `zh_female_shuangkuaisisi_moon_bigtts` 音色；未单独配置配音 Key 时复用现有即梦 Ark Key。
+- 配音不可用时统一显示“AI 配音暂不可用，请稍后重试”，不再向卖家暴露服务商配置字段；用户可见的服务能力提示同步改为业务语言。
+- 后台服务商配置新增“豆包语音合成”，MiniMax 配置页不再把旧配音字段展示为当前配音入口。
+
+### 技术与数据
+
+- 新增 `backend/app/services/doubao_tts.py`：构造 V3 请求、订阅 SSE、校验业务码、解析 `352` 音频分片并拼接 MP3；会话完成码支持 `20000000`，错误事件和非法音频不会返回伪成功。
+- 新增 `DOUBAO_TTS_API_KEY`、`DOUBAO_TTS_BASE_URL`、`DOUBAO_TTS_RESOURCE_ID`、`DOUBAO_TTS_VOICE_ID`、`DOUBAO_TTS_TIMEOUT_SECONDS` 环境配置，以及 `provider:doubao_tts:*` 管理端配置。
+- `provider_config.py` 增加 `doubao_tts` 配置组，并支持独立 Key、环境变量、管理端即梦运行 Key 的优先级回退。
+- `marketing_videos.py` 的项目响应新增 `video_stream_url`；新增 `GET /api/v1/marketing-videos/projects/{project_id}/stream`，使用绑定项目、用户和工作区的短时媒体令牌，支持 Range 流式读取。
+- 配音能力接口与 `POST /projects/{project_id}/voiceover` 全部切换到豆包 TTS；上游失败仍在扣积分前返回 502，不产生错误扣费。
+- `MarketingVideosPage.tsx` 预览改用 `video_stream_url`，下载设为 5 分钟超时，配音设为 2 分钟超时；`MarketingCapabilities.voice.reason` 在前端再做一层展示净化。
+- 无数据库迁移。
+
+### 验证
+
+- 后端专项：`test_doubao_tts.py`、`test_minimax_tts.py`、`test_provider_config.py`、`test_marketing_video_agent.py`、`test_release_notification_center.py` 共 53 项通过。
+- 签名视频流验证：匿名访问返回 401，有效签名 `Range: bytes=0-3` 返回 206；视频文件缺失时 `video_stream_url` 为 `null`。
+- 豆包 TTS 验证：覆盖即梦 Key 回退、V3 请求头与请求体、SSE base64 音频拼接、错误事件拒绝、配置缺失不扣积分、成功后仅扣一次积分。
+- 前端全量：`109 files / 398 tests passed`，`npm run typecheck` 通过。
+- 生产构建：`npm run build` 通过。
+
+### 当前边界
+
+- 本次使用豆包 V3 SSE 适配，默认音色来自官方 V3 音色表；不同火山账号如未开通 `seed-tts-2.0` 资源，仍需在管理端“豆包语音合成”确认资源 ID 和已开通权限。
+- 真实账号的端到端配音仍需在生产环境配置完成后用一条短视频脚本做一次验收；本工作区未包含生产密钥，因此未在工作区内直接消耗线上额度。
+- `npm run lint` 当前因 `frontend/package.json` 未安装 `eslint` 依赖而无法执行；本次已通过 TypeScript 校验、398 项前端测试、生产构建与 bundle 预算检查。
+
 ## v1.12.8 - 2026-12-28
 
 ### 交付主题

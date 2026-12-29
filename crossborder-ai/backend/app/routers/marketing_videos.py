@@ -27,6 +27,12 @@ from app.models.market_validation import MarketValidationExperiment
 from app.models.user import InsufficientCreditsError, User
 from app.models.video_generation_task import VideoGenerationTask
 from app.services.ai.persona_kit import build_persona_kit, fetch_persona, format_persona_block
+from app.services.doubao_tts import (
+    DoubaoTTSNotConfigured,
+    DoubaoTTSRequestError,
+    get_doubao_tts_capabilities,
+    synthesize_doubao_tts,
+)
 from app.services.marketing_video_agent import (
     MARKETING_TEMPLATES,
     PLATFORM_OPTIONS,
@@ -38,12 +44,6 @@ from app.services.marketing_video_executor import (
 )
 from app.services.marketing_subtitles import build_marketing_srt
 from app.services.media_tokens import media_token_matches, sign_media_path
-from app.services.minimax_tts import (
-    MiniMaxTTSNotConfigured,
-    MiniMaxTTSError,
-    get_minimax_tts_capabilities,
-    synthesize_minimax_tts,
-)
 from app.services.professional_storyboard import (
     MAX_SCRIPT_CHARS,
     parse_professional_storyboard,
@@ -195,6 +195,7 @@ class MarketingProjectResponse(BaseModel):
     credits_refunded: int
     video_available: bool = False
     final_video_url: Optional[str] = None
+    video_stream_url: Optional[str] = None
     thumbnail_url: Optional[str] = None
     subtitle_url: Optional[str] = None
     subtitles_burned_in: bool = False
@@ -584,6 +585,18 @@ async def _serialize_project(
             if video_available
             else None
         ),
+        video_stream_url=(
+            sign_media_path(
+                f"{settings.API_V1_PREFIX}/marketing-videos/projects/"
+                f"{project.id}/stream",
+                resource_type="marketing_video_stream",
+                resource_id=project.id,
+                user_id=project.user_id,
+                workspace_id=project.workspace_id,
+            )
+            if video_available
+            else None
+        ),
         thumbnail_url=(
             sign_media_path(
                 f"{settings.API_V1_PREFIX}/marketing-videos/projects/"
@@ -622,7 +635,7 @@ async def marketing_video_capabilities():
     }
     return {
         **video,
-        "voice": get_minimax_tts_capabilities(),
+        "voice": get_doubao_tts_capabilities(),
         "platforms": list(PLATFORM_OPTIONS),
         "marketing_templates": list(MARKETING_TEMPLATES),
         "durations": sorted(SUPPORTED_DURATIONS),
@@ -1189,6 +1202,46 @@ async def get_marketing_project_file(
     )
 
 
+@router.get("/projects/{project_id}/stream")
+async def stream_marketing_project_file(
+    project_id: str,
+    token: Optional[str] = Query(None, description="短时媒体访问令牌"),
+    db: AsyncSession = Depends(get_db),
+):
+    """校验短时签名后直接流式返回成片，避免浏览器先下载完整 Blob。"""
+
+    try:
+        parsed_id = uuid.UUID(project_id)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="营销成片不存在")
+    project = (
+        await db.execute(
+            select(MarketingVideoProject).where(
+                MarketingVideoProject.id == parsed_id,
+                MarketingVideoProject.status == "succeeded",
+            )
+        )
+    ).scalar_one_or_none()
+    if project is None or not project.final_storage_key:
+        raise HTTPException(status_code=404, detail="营销成片不存在")
+    if not media_token_matches(
+        token,
+        resource_type="marketing_video_stream",
+        resource_id=project.id,
+        user_id=project.user_id,
+        workspace_id=project.workspace_id,
+    ):
+        raise HTTPException(status_code=401, detail="视频播放令牌无效或已过期")
+    path = _project_file_path(project.final_storage_key)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="营销成片文件缺失")
+    return FileResponse(
+        path,
+        media_type=project.mime or "video/mp4",
+        headers={"Cache-Control": "private, max-age=900"},
+    )
+
+
 @router.get("/projects/{project_id}/thumbnail")
 async def get_marketing_project_thumbnail(
     project_id: str,
@@ -1328,10 +1381,10 @@ async def generate_marketing_voiceover(
             detail=f"积分不足，本次配音生成需要 {credits_cost} 积分",
         )
     try:
-        audio, media_type = await synthesize_minimax_tts(narration)
-    except MiniMaxTTSNotConfigured as exc:
+        audio, media_type = await synthesize_doubao_tts(narration)
+    except DoubaoTTSNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc))
-    except MiniMaxTTSError as exc:
+    except DoubaoTTSRequestError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
     await current_user.deduct_credits(
         db,

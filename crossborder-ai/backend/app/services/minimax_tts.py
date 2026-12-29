@@ -1,4 +1,7 @@
-"""MiniMax T2A 语音合成服务。"""
+"""MiniMax T2A 语音合成兼容服务。
+
+营销视频配音已切换到火山/豆包 V3 TTS；本模块保留用于历史配置兼容。
+"""
 
 from typing import Any
 from urllib.parse import quote

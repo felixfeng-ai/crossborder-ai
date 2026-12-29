@@ -113,7 +113,7 @@ export function VideoQualityControls({
                 type="button"
                 aria-pressed={selected}
                 disabled={disabled}
-                title={disabled ? '管理员尚未配置该视频引擎' : undefined}
+                title={disabled ? '当前视频引擎暂不可用' : undefined}
                 onClick={() => selectProvider(option.id)}
                 className={[
                   'flex min-h-11 items-center justify-center gap-1.5 border-r border-input px-2 text-[11px] font-medium transition-colors last:border-r-0 sm:text-[11px]',

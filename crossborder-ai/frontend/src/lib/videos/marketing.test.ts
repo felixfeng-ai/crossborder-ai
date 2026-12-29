@@ -10,6 +10,7 @@ import {
   projectStatusLabel,
   shotStatusLabel,
   totalShotDuration,
+  voiceUnavailableMessage,
   type MarketingVideoProject,
   type MarketingVideoShot,
 } from './marketing'
@@ -143,6 +144,27 @@ describe('marketing video helpers', () => {
         script: 'x'.repeat(340),
       }),
     ).toBe(4)
+  })
+
+  it('配音不可用时只展示卖家可理解的中文提示', () => {
+    expect(
+      voiceUnavailableMessage({
+        enabled: false,
+        provider: 'doubao',
+        reason: '语音服务未配置 GroupId',
+        model: 'seed-tts-2.0',
+        voice_id: 'voice-1',
+      }),
+    ).toBe('AI 配音暂不可用，请稍后重试')
+    expect(
+      voiceUnavailableMessage({
+        enabled: true,
+        provider: 'doubao',
+        reason: '',
+        model: 'seed-tts-2.0',
+        voice_id: 'voice-1',
+      }),
+    ).toBe('')
   })
 
   it('把 Facebook 趋势结论转换为可复用的视频创意输入', () => {

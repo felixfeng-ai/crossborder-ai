@@ -211,6 +211,12 @@ class Settings(BaseSettings):
     ASR_TOTAL_TIMEOUT_SECONDS: float = 45.0
     DOUBAO_ASR_CIRCUIT_FAILURE_THRESHOLD: int = 3
     DOUBAO_ASR_CIRCUIT_COOLDOWN_SECONDS: float = 300.0
+    # 营销视频配音使用豆包 V3 TTS；独立 Key 留空时复用即梦 Ark Key。
+    DOUBAO_TTS_API_KEY: Optional[str] = None
+    DOUBAO_TTS_BASE_URL: str = "https://openspeech.bytedance.com/api/v3"
+    DOUBAO_TTS_RESOURCE_ID: str = "seed-tts-2.0"
+    DOUBAO_TTS_VOICE_ID: str = "zh_female_shuangkuaisisi_moon_bigtts"
+    DOUBAO_TTS_TIMEOUT_SECONDS: float = 60.0
     # 第二阶段流式语音识别：与文件极速版资源分开配置，未开通时自动回退批处理。
     MOBILE_VOICE_STREAMING_ENABLED: bool = True
     DOUBAO_STREAM_ASR_API_KEY: Optional[str] = None

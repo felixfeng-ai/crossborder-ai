@@ -117,6 +117,7 @@ from app.schemas.mobile import (
     WorkItemDetailResponse,
     WorkspaceSummary,
 )
+from app.schemas.manual_todos import ManualTodoSummary
 from app.services.action_runtime import (
     ActionRunStateError,
     confirm_action_run,
@@ -187,6 +188,7 @@ from app.services.daily_plan import (
     get_agent_day,
     get_daily_plan,
 )
+from app.services.manual_todos import list_manual_todos_for_day
 from app.services.integration_events import retry_integration_event
 from app.services.notifications import (
     create_notification,
@@ -657,6 +659,7 @@ async def _daily_plan_response(
     day,
     items,
     next_actions=None,
+    manual_items: list[ManualTodoSummary] | None = None,
 ) -> DailyPlanResponse:
     work_ids = [item.work_item_id for item in items]
     work_items = (
@@ -673,15 +676,33 @@ async def _daily_plan_response(
         brief = json.loads(day.morning_brief_json or "{}")
     except json.JSONDecodeError:
         brief = {}
+    manual_rows = list(manual_items or [])
+    manual_count = sum(1 for item in manual_rows if item.status == "waiting_user")
+    manual_overdue_count = sum(
+        1
+        for item in manual_rows
+        if item.status == "waiting_user" and item.is_overdue
+    )
+    decision_count = counts["decision"]
+    overview = brief.get("overview") or "今天的计划已准备"
+    if manual_count:
+        parts = (
+            ([f"{decision_count} 件需要你决定"] if decision_count else [])
+            + [f"{manual_count} 件手动待办"]
+        )
+        overview = "今天有 " + "、".join(parts)
     return DailyPlanResponse(
         business_date=day.business_date.isoformat(),
         timezone=day.timezone,
         status=day.status,
-        overview=brief.get("overview") or "今天的计划已准备",
-        decision_count=counts["decision"],
+        overview=overview,
+        decision_count=decision_count,
         auto_count=counts["auto"],
         monitor_count=counts["monitor"],
         carryover_count=counts["carryover"],
+        manual_count=manual_count,
+        manual_overdue_count=manual_overdue_count,
+        manual_items=manual_rows,
         next_actions=list(next_actions or []),
         items=[
             DailyPlanItemSummary(
@@ -2567,12 +2588,20 @@ async def get_workspace_daily_plan(
         ),
         limit=3,
     )
+    manual_items = await list_manual_todos_for_day(
+        db,
+        context=context,
+        user_id=context.membership.user_id,
+        timezone_name=workspace_timezone,
+        business_date=selected_date,
+    )
     return await _daily_plan_response(
         db,
         workspace_id=context.workspace.id,
         day=day,
         items=items,
         next_actions=next_actions,
+        manual_items=manual_items,
     )
 
 
@@ -2641,12 +2670,20 @@ async def close_workspace_daily_plan(
         ),
         limit=3,
     )
+    manual_items = await list_manual_todos_for_day(
+        db,
+        context=context,
+        user_id=context.membership.user_id,
+        timezone_name=workspace_timezone,
+        business_date=selected_date,
+    )
     return await _daily_plan_response(
         db,
         workspace_id=context.workspace.id,
         day=day,
         items=items,
         next_actions=next_actions,
+        manual_items=manual_items,
     )
 
 

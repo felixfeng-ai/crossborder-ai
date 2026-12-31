@@ -10,6 +10,7 @@ import {
   Paperclip,
   Pencil,
   Play,
+  Sparkles,
   ShieldAlert,
   Truck,
   UserCheck,
@@ -34,9 +35,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { API_BASE_URL, PREVIEW_MODE, createFeedback } from "@/api/client";
 import {
   useConfirmWorkItemMutation,
+  useAnalyzeManualTodoMutation,
+  useCancelManualTodoMutation,
+  useCompleteManualTodoMutation,
   useLinkCustomerOrderMutation,
   useImageAssetsQuery,
   useRegenerateGeneratedMediaMutation,
+  useReopenManualTodoMutation,
   useSaveGeneratedMediaMutation,
   useSaveReplyDraftMutation,
   useTakeoverCustomerThreadMutation,
@@ -60,7 +65,12 @@ import {
   videoSaveErrorMessage,
 } from "@/features/media/native-video-save";
 import { useAuthStore } from "@/stores/auth";
+import { useAgentComposerStore } from "@/stores/agentComposer";
 import { useWorkspaceStore } from "@/stores/workspace";
+import {
+  manualTodoCategoryLabel,
+  manualTodoPriorityLabel,
+} from "@/features/manual-todos/presentation";
 
 function idempotencyKey() {
   return `command-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -198,6 +208,25 @@ export default function WorkItemScreen() {
     workItemId,
   );
   const imageAssets = useImageAssetsQuery(effectiveToken, workspaceId);
+  const completeManualMutation = useCompleteManualTodoMutation(
+    effectiveToken,
+    workspaceId,
+  );
+  const reopenManualMutation = useReopenManualTodoMutation(
+    effectiveToken,
+    workspaceId,
+  );
+  const analyzeManualMutation = useAnalyzeManualTodoMutation(
+    effectiveToken,
+    workspaceId,
+  );
+  const cancelManualMutation = useCancelManualTodoMutation(
+    effectiveToken,
+    workspaceId,
+  );
+  const requestComposerDraft = useAgentComposerStore(
+    (state) => state.requestDraft,
+  );
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [draftOpen, setDraftOpen] = useState(false);
   const [draftMode, setDraftMode] = useState<"edit" | "translate">("edit");
@@ -260,6 +289,227 @@ export default function WorkItemScreen() {
   }
 
   const item = detail.data;
+  if (item.kind === "manual_todo") {
+    const result = item.result ?? {};
+    const rawManual = result.manual_todo;
+    const meta =
+      rawManual && typeof rawManual === "object"
+        ? (rawManual as Record<string, unknown>)
+        : {};
+    const rawAnalysis = meta.analysis;
+    const analysis =
+      rawAnalysis && typeof rawAnalysis === "object"
+        ? (rawAnalysis as Record<string, unknown>)
+        : {};
+    const checklist = Array.isArray(analysis.checklist)
+      ? analysis.checklist.filter(
+          (entry): entry is string => typeof entry === "string",
+        )
+      : [];
+    const completed = item.status === "succeeded";
+    const dueText = dateTimeText(item.due_at) ?? "未安排";
+    const timezone =
+      typeof meta.timezone === "string" ? meta.timezone : "Asia/Shanghai";
+    const analysisReady = analysis.status === "completed";
+    return (
+      <SafeAreaView style={styles.safe} edges={["left", "right", "bottom"]}>
+        <ModalScreenHeader
+          title="手动待办"
+          onBack={() => router.back()}
+        />
+        <ScrollView
+          style={styles.body}
+          contentContainerStyle={styles.content}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={styles.stepRow}>
+            <View
+              style={[
+                styles.stepDot,
+                {
+                  backgroundColor: completed
+                    ? colors.green
+                    : item.priority === "urgent"
+                      ? colors.danger
+                      : colors.amberDot,
+                },
+              ]}
+            />
+            <Text style={styles.stepText}>
+              {completed ? "已完成" : "由你处理"}
+            </Text>
+          </View>
+          <Text style={styles.title}>{item.title}</Text>
+          <Text style={styles.summary}>
+            {item.summary || "没有补充说明"}
+          </Text>
+          <Text style={styles.policyReason}>
+            {manualTodoPriorityLabel(item.priority)}优先级 · {dueText}
+          </Text>
+
+          <View style={styles.sectionCard}>
+            <Text style={styles.sectionTitle}>待办说明</Text>
+            <Text style={styles.sectionText}>
+              {item.summary || "没有填写补充说明。"}
+            </Text>
+            <Text style={styles.sectionMeta}>
+              到期后会进入今日工作；逾期未完成会继续保留。
+            </Text>
+          </View>
+
+          {analysisReady ? (
+            <View style={styles.sectionCard}>
+              <View style={styles.manualAnalysisHeader}>
+                <View style={styles.manualAnalysisTitle}>
+                  <Sparkles
+                    color={colors.amberDot}
+                    size={14}
+                    strokeWidth={1.8}
+                  />
+                  <Text style={styles.sectionTitle}>小 Veya 建议</Text>
+                </View>
+                <Text style={styles.sectionMeta}>
+                  {manualTodoCategoryLabel(
+                    typeof analysis.category === "string"
+                      ? analysis.category
+                      : null,
+                  )}
+                </Text>
+              </View>
+              <Text style={styles.sectionText}>
+                {typeof analysis.summary === "string"
+                  ? analysis.summary
+                  : "已整理出下一步建议。"}
+              </Text>
+              {checklist.map((entry, index) => (
+                <Text key={entry} style={styles.manualChecklistItem}>
+                  {index + 1}. {entry}
+                </Text>
+              ))}
+              {typeof analysis.suggested_agent_prompt === "string" &&
+                analysis.suggested_agent_prompt && (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      requestComposerDraft(analysis.suggested_agent_prompt as string);
+                      router.replace("/" as Href);
+                    }}
+                    style={styles.manualAgentButton}
+                  >
+                    <Text style={styles.manualAgentButtonText}>
+                      交给小 Veya 继续
+                    </Text>
+                  </Pressable>
+                )}
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              disabled={analyzeManualMutation.isPending}
+              onPress={() =>
+                void analyzeManualMutation
+                  .mutateAsync(item.id)
+                  .catch(() => Alert.alert("分析暂不可用", "请稍后重试。"))
+              }
+              style={styles.manualAnalyzeButton}
+            >
+              <Sparkles color={colors.ink} size={16} strokeWidth={1.8} />
+              <Text style={styles.manualAnalyzeText}>
+                {analyzeManualMutation.isPending
+                  ? "正在分析"
+                  : "让 Veya 分析这条待办"}
+              </Text>
+            </Pressable>
+          )}
+
+          <Pressable
+            accessibilityRole="button"
+            onPress={() =>
+              router.push(
+                `/manual-todo?workspaceId=${encodeURIComponent(
+                  workspaceId ?? "",
+                )}&workItemId=${encodeURIComponent(
+                  item.id,
+                )}&timezone=${encodeURIComponent(timezone)}` as Href,
+              )
+            }
+            style={styles.manualEditButton}
+          >
+            <Pencil color={colors.ink} size={16} strokeWidth={1.8} />
+            <Text style={styles.manualEditText}>编辑或延期</Text>
+          </Pressable>
+
+          <Pressable
+            accessibilityRole="button"
+            disabled={cancelManualMutation.isPending}
+            onPress={() =>
+              Alert.alert(
+                "删除这条待办？",
+                "删除后不会再出现在今日工作，历史操作仍会保留。",
+                [
+                  { text: "取消", style: "cancel" },
+                  {
+                    text: "删除",
+                    style: "destructive",
+                    onPress: () => {
+                      void cancelManualMutation
+                        .mutateAsync({
+                          workItemId: item.id,
+                          expectedVersion: item.version,
+                        })
+                        .then(() => router.back())
+                        .catch(() =>
+                          Alert.alert("没有删除", "请刷新后重试。"),
+                        );
+                    },
+                  },
+                ],
+              )
+            }
+            style={styles.manualDeleteButton}
+          >
+            <Text style={styles.manualDeleteText}>删除待办</Text>
+          </Pressable>
+
+          <View style={styles.footerButtons}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setConfirmOpen(false)}
+              style={styles.secondary}
+            >
+              <Text style={styles.secondaryText}>返回</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={
+                completeManualMutation.isPending ||
+                reopenManualMutation.isPending
+              }
+              onPress={() => {
+                const operation = completed
+                  ? reopenManualMutation.mutateAsync
+                  : completeManualMutation.mutateAsync;
+                void operation({
+                  workItemId: item.id,
+                  expectedVersion: item.version,
+                }).catch(() =>
+                  Alert.alert(
+                    "没有更新",
+                    "待办可能已被其他设备更新，请刷新后重试。",
+                  ),
+                );
+              }}
+              style={styles.primary}
+            >
+              <Text style={styles.primaryText}>
+                {completed ? "重新打开" : "标记完成"}
+              </Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
   const action = item.available_actions[0];
   const latestAction = item.action_runs[item.action_runs.length - 1];
   const orderCandidates = item.customer_context?.order_candidates ?? [];
@@ -2021,6 +2271,82 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontFamily: fonts.semibold,
     fontSize: 17,
+  },
+  manualAnalysisHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  manualAnalysisTitle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  manualChecklistItem: {
+    marginTop: 8,
+    color: colors.inkSoft,
+    fontFamily: fonts.medium,
+    fontSize: 13,
+    lineHeight: 21,
+  },
+  manualAgentButton: {
+    minHeight: 44,
+    marginTop: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 22,
+    backgroundColor: colors.amber,
+  },
+  manualAgentButtonText: {
+    color: colors.amberInk,
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+  },
+  manualAnalyzeButton: {
+    minHeight: 50,
+    marginTop: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.cardBorder,
+    borderRadius: 16,
+    backgroundColor: colors.card,
+  },
+  manualAnalyzeText: {
+    color: colors.ink,
+    fontFamily: fonts.medium,
+    fontSize: 14,
+  },
+  manualEditButton: {
+    minHeight: 50,
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.cardBorder,
+    borderRadius: 16,
+    backgroundColor: colors.card,
+  },
+  manualEditText: {
+    color: colors.ink,
+    fontFamily: fonts.medium,
+    fontSize: 14,
+  },
+  manualDeleteButton: {
+    minHeight: 44,
+    marginTop: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  manualDeleteText: {
+    color: colors.danger,
+    fontFamily: fonts.medium,
+    fontSize: 13,
   },
   footerButtons: {
     flexDirection: "row",

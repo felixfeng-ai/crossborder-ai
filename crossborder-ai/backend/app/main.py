@@ -39,6 +39,7 @@ from app.routers import (
 )
 from app.routers import settings as settings_router
 from app.routers import mobile as mobile_router
+from app.routers import manual_todos as manual_todos_router
 from app.routers import mobile_voice_stream as mobile_voice_stream_router
 from app.routers import ops_metrics as ops_metrics_router
 from app.routers import task_center as task_center_router
@@ -281,6 +282,7 @@ app.include_router(admin_plans.router, prefix=API_PREFIX)
 app.include_router(admin_audit.router, prefix=API_PREFIX)
 app.include_router(ops_metrics_router.router, prefix=API_PREFIX)
 app.include_router(mobile_router.router)
+app.include_router(manual_todos_router.router)
 app.include_router(mobile_voice_stream_router.http_router)
 app.include_router(mobile_voice_stream_router.ws_router)
 

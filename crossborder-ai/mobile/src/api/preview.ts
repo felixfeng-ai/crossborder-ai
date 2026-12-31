@@ -2,6 +2,7 @@ import type {
   AgentTurnDetail,
   BootstrapResponse,
   CommandResponse,
+  DailyPlanResponse,
   TimelineResponse,
   WorkItemDetail,
 } from "./types";
@@ -33,6 +34,7 @@ const failedMediaId = "55555555-5555-4555-8555-555555555555";
 const listingId = "66666666-6666-4666-8666-666666666666";
 const inventoryId = "77777777-7777-4777-8777-777777777777";
 const refundId = "88888888-8888-4888-8888-888888888888";
+const manualTodoId = "99999999-9999-4999-8999-999999999998";
 
 function isoAt(hour: number, minute: number) {
   const value = new Date(previewAnchor);
@@ -197,16 +199,51 @@ export function getPreviewTimeline(): TimelineResponse {
   };
 }
 
-export function getPreviewDailyPlan() {
+export function getPreviewDailyPlan(): DailyPlanResponse {
   setClockAnchor(previewAnchorMs);
   return {
     business_date: businessDate,
+    timezone: "Asia/Shanghai",
     status: "active",
     overview: "今天有 1 件事需要你决定",
     decision_count: 1,
     auto_count: 1,
     monitor_count: 1,
     carryover_count: 0,
+    manual_count: 1,
+    manual_overdue_count: 0,
+    manual_items: [
+      {
+        id: manualTodoId,
+        work_item_id: manualTodoId,
+        title: "确认工厂打样进度",
+        notes: "周五前拿到样品照片和报价。",
+        status: "waiting_user",
+        priority: "attention",
+        current_step: "待处理",
+        due_at: isoAt(18, 0),
+        due_date: businessDate,
+        due_time: "18:00",
+        due_precision: "datetime",
+        timezone: "Asia/Shanghai",
+        is_overdue: false,
+        completed_at: null,
+        version: 1,
+        analysis: {
+          status: "completed",
+          provider: "deepseek",
+          summary: "供应商事项，建议先确认进度和报价。",
+          category: "supplier",
+          suggested_priority: "attention",
+          checklist: ["确认当前进度", "核对报价和样品要求"],
+          suggested_agent_prompt:
+            "请帮我整理供应商跟进要点，先只给出建议，不要直接发送消息。",
+          confidence: 0.88,
+        },
+        created_at: isoAt(9, 30),
+        updated_at: isoAt(9, 45),
+      },
+    ],
     items: [
       {
         id: "plan-decision-1",
@@ -291,6 +328,32 @@ export function getPreviewAgentTurn(_turnId: string): AgentTurnDetail {
 }
 
 export function getPreviewWorkItem(workItemId: string): WorkItemDetail {
+  if (workItemId === manualTodoId) {
+    const manual = getPreviewDailyPlan().manual_items?.[0];
+    if (manual) {
+      return {
+        id: manual.id,
+        version: manual.version,
+        kind: "manual_todo",
+        title: manual.title,
+        summary: manual.notes ?? "",
+        status: manual.status,
+        priority: manual.priority,
+        current_step: manual.current_step,
+        requires_action: "none",
+        available_actions: [],
+        action_runs: [],
+        action_preview: null,
+        result: { manual_todo: manual },
+        customer_context: null,
+        media_result: null,
+        due_at: manual.due_at ?? null,
+        expires_at: null,
+        created_at: manual.created_at,
+        updated_at: manual.updated_at,
+      };
+    }
+  }
   // 这些固定任务用于预览高风险业务流的真实页面密度与确认面板。
   if (workItemId === listingId) {
     const occurredAt = isoAt(10, 40);

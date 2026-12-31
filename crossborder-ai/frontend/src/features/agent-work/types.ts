@@ -41,8 +41,76 @@ export interface DailyPlanResponse {
   auto_count: number
   monitor_count: number
   carryover_count: number
+  manual_count?: number
+  manual_overdue_count?: number
   items: DailyPlanItem[]
+  manual_items?: ManualTodoSummary[]
   next_actions: JourneyNextAction[]
+}
+
+export type ManualTodoPriority = 'normal' | 'attention' | 'urgent'
+
+export interface ManualTodoAnalysis {
+  status: string
+  provider?: string | null
+  summary?: string | null
+  category?: string | null
+  suggested_priority?: ManualTodoPriority | null
+  related_product_id?: string | null
+  related_product_title?: string | null
+  related_campaign_id?: string | null
+  related_campaign_title?: string | null
+  checklist?: string[]
+  suggested_agent_prompt?: string | null
+  confidence?: number | null
+  analyzed_at?: string | null
+  error?: string | null
+}
+
+export interface ManualTodoSummary {
+  id: string
+  work_item_id: string
+  title: string
+  notes?: string | null
+  status: string
+  priority: ManualTodoPriority
+  current_step: string
+  due_at?: string | null
+  due_date?: string | null
+  due_time?: string | null
+  due_precision?: 'date' | 'datetime' | null
+  timezone: string
+  is_overdue: boolean
+  completed_at?: string | null
+  version: number
+  analysis: ManualTodoAnalysis
+  created_at: string
+  updated_at: string
+}
+
+export interface ManualTodoListResponse {
+  business_date: string
+  timezone: string
+  scope: 'today' | 'upcoming' | 'unscheduled' | 'all'
+  manual_count: number
+  overdue_count: number
+  upcoming_count: number
+  unscheduled_count: number
+  items: ManualTodoSummary[]
+}
+
+export interface ManualTodoCreateInput {
+  title: string
+  notes?: string | null
+  due_date?: string | null
+  due_time?: string | null
+  priority: ManualTodoPriority
+  product_id?: string | null
+  campaign_id?: string | null
+}
+
+export interface ManualTodoUpdateInput extends Partial<ManualTodoCreateInput> {
+  expected_version: number
 }
 
 export interface AvailableAction {

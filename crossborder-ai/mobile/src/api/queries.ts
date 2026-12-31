@@ -10,6 +10,7 @@ import {
   getReleaseDetail,
   getAdLaunchDrafts,
   getDailyPlan,
+  getManualTodos,
   getImageAssets,
   getCommerceStores,
   getComplianceReportDetail,
@@ -32,6 +33,13 @@ import {
   retryAgentTurn,
   submitAgentTurn,
   submitWorkItemCommand,
+  analyzeManualTodo,
+  cancelManualTodo,
+  completeManualTodo,
+  createManualTodo,
+  reopenManualTodo,
+  rescheduleManualTodo,
+  updateManualTodo,
   takeoverCustomerThread,
   updateNotificationPreferences,
 } from "./client";
@@ -53,6 +61,8 @@ import type {
   ComplianceReportListResponse,
   ValidationDetail,
   ValidationListResponse,
+  ManualTodoSummary,
+  ManualTodoListResponse,
 } from "./types";
 import type { ChannelSelection } from "@/features/commerce/channel-selection";
 import {
@@ -511,6 +521,217 @@ export function useDailyPlanQuery(
         7 * 24 * 60 * 60 * 1000,
       );
     },
+  });
+}
+
+export function useManualTodosQuery(
+  token: string | null,
+  workspaceId: string | null,
+  scope: "today" | "upcoming" | "unscheduled" | "all",
+  enabled = true,
+) {
+  return useQuery<ManualTodoListResponse>({
+    queryKey: ["mobile", "manual-todos", workspaceId, scope],
+    enabled: Boolean(token && workspaceId && enabled),
+    staleTime: 15_000,
+    refetchInterval: PREVIEW_MODE ? false : 60_000,
+    queryFn: async () => {
+      if (PREVIEW_MODE) {
+        const plan = getPreviewDailyPlan();
+        const items = plan.manual_items ?? [];
+        return {
+          business_date: plan.business_date,
+          timezone: plan.timezone ?? "Asia/Shanghai",
+          scope,
+          manual_count: items.filter((item) => item.status === "waiting_user")
+            .length,
+          overdue_count: items.filter((item) => item.is_overdue).length,
+          upcoming_count: 0,
+          unscheduled_count: 0,
+          items: scope === "upcoming" ? [] : items,
+        } satisfies ManualTodoListResponse;
+      }
+      return getManualTodos(token!, workspaceId!, scope);
+    },
+  });
+}
+
+async function invalidateManualTodoQueries(
+  queryClient: ReturnType<typeof useQueryClient>,
+  workspaceId: string | null,
+  workItemId?: string,
+) {
+  await Promise.all([
+    queryClient.invalidateQueries({
+      queryKey: ["mobile", "daily-plan", workspaceId],
+    }),
+    queryClient.invalidateQueries({
+      queryKey: ["mobile", "manual-todos", workspaceId],
+    }),
+    workItemId
+      ? queryClient.invalidateQueries({
+          queryKey: ["mobile", "work-item", workspaceId, workItemId],
+        })
+      : Promise.resolve(),
+  ]);
+}
+
+export function useCreateManualTodoMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: {
+      payload: {
+        title: string;
+        notes?: string | null;
+        due_date?: string | null;
+        due_time?: string | null;
+        priority: ManualTodoSummary["priority"];
+      };
+      idempotencyKey: string;
+    }) => {
+      if (PREVIEW_MODE) {
+        return {
+          ...input.payload,
+          id: "preview-manual-todo",
+          work_item_id: "preview-manual-todo",
+          status: "waiting_user",
+          current_step: "待处理",
+          timezone: "Asia/Shanghai",
+          is_overdue: false,
+          version: 1,
+          analysis: { status: "not_requested" },
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        } satisfies ManualTodoSummary;
+      }
+      return createManualTodo(
+        token!,
+        workspaceId!,
+        input.payload,
+        input.idempotencyKey,
+      );
+    },
+    onSuccess: (item) =>
+      invalidateManualTodoQueries(queryClient, workspaceId, item.id),
+  });
+}
+
+export function useUpdateManualTodoMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      workItemId: string;
+      payload: Record<string, unknown>;
+    }) =>
+      updateManualTodo(
+        token!,
+        workspaceId!,
+        input.workItemId,
+        input.payload,
+      ),
+    onSuccess: (item) =>
+      invalidateManualTodoQueries(queryClient, workspaceId, item.id),
+  });
+}
+
+export function useCompleteManualTodoMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { workItemId: string; expectedVersion: number }) =>
+      completeManualTodo(
+        token!,
+        workspaceId!,
+        input.workItemId,
+        input.expectedVersion,
+      ),
+    onSuccess: (item) =>
+      invalidateManualTodoQueries(queryClient, workspaceId, item.id),
+  });
+}
+
+export function useReopenManualTodoMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { workItemId: string; expectedVersion: number }) =>
+      reopenManualTodo(
+        token!,
+        workspaceId!,
+        input.workItemId,
+        input.expectedVersion,
+      ),
+    onSuccess: (item) =>
+      invalidateManualTodoQueries(queryClient, workspaceId, item.id),
+  });
+}
+
+export function useRescheduleManualTodoMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      workItemId: string;
+      dueDate: string;
+      dueTime?: string | null;
+      reason?: string | null;
+      expectedVersion: number;
+    }) =>
+      rescheduleManualTodo(token!, workspaceId!, input.workItemId, {
+        due_date: input.dueDate,
+        due_time: input.dueTime,
+        reason: input.reason,
+        expected_version: input.expectedVersion,
+      }),
+    onSuccess: (item) =>
+      invalidateManualTodoQueries(queryClient, workspaceId, item.id),
+  });
+}
+
+export function useCancelManualTodoMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { workItemId: string; expectedVersion: number }) =>
+      cancelManualTodo(
+        token!,
+        workspaceId!,
+        input.workItemId,
+        input.expectedVersion,
+      ),
+    onSuccess: (_, variables) =>
+      invalidateManualTodoQueries(
+        queryClient,
+        workspaceId,
+        variables.workItemId,
+      ),
+  });
+}
+
+export function useAnalyzeManualTodoMutation(
+  token: string | null,
+  workspaceId: string | null,
+) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (workItemId: string) =>
+      analyzeManualTodo(token!, workspaceId!, workItemId),
+    onSuccess: (item) =>
+      invalidateManualTodoQueries(queryClient, workspaceId, item.id),
   });
 }
 

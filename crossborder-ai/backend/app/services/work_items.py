@@ -169,6 +169,8 @@ async def list_work_items_for_date(
         WorkItem.workspace_id == workspace_id,
         WorkItem.created_at >= start,
         WorkItem.created_at < end,
+        # 手动待办通过 daily-plan 的独立分组展示，不混入 Agent 最近工作流。
+        WorkItem.kind != "manual_todo",
     ]
     if channel_type and channel_id:
         filters.extend(

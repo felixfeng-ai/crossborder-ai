@@ -2,6 +2,42 @@
 
 本文件统一记录 App、Web 与后端的生产变更，版本按时间倒序追加。
 
+## v1.12.10 - 2026-12-31
+
+### 交付主题
+
+在今日工作与 App 今日计划中新增用户手动待办，支持未来日期、逾期结转、完成/重开/延期/删除和只读 AI 分析建议。
+
+### 业务变化
+
+- Web 今日工作新增“今天要做”独立分组，不再把手动待办混入 Agent 主决策黑卡。
+- App 今日计划新增“今天要做”和 44pt 添加待办入口，支持在手机记录工厂、物流、投放、合规等事项。
+- 手动待办按工作区时区在到期当天进入今日工作；逾期未完成会继续结转并标记“已逾期”。
+- 支持查看未来待办、编辑标题和说明、调整日期时间、完成、重新打开和软删除。
+- 新建待办先成功保存，再异步给出 AI 分类、优先级、检查清单、关联商品/活动建议和“交给小 Veya”提示。
+- AI 建议不会自动修改待办、扣积分、创建 Agent 任务或执行任何外部动作。
+
+### 技术与数据
+
+- 复现有 `WorkItem / WorkItemEvent / WorkItem.version`，手动待办使用 `source=manual`、`kind=manual_todo`；复用现有索引，无数据库迁移。
+- 新增 `manual_todos.py` 服务与路由，提供列表、创建、修改、完成、重开、延期、删除和分析接口，严格按工作区与当前用户隔离。
+- 每日计划接口新增 `manual_items`、`manual_count`、`manual_overdue_count`；手动待办实时并入，不依赖上午计划快照，因此当天新增后会立即出现。
+- Timeline 查询排除 `manual_todo`，避免手动待办在“今日工作”和“最近工作流”重复展示。
+- 新增 `manual_todo_analysis.py`：DeepSeek 严格 JSON 分析，模型不可用或输出非法时回退保守规则；未知商品/活动 ID 会被丢弃。
+- Web 新增待办弹窗、独立列表、AI 建议区和手动待办详情；App 新增创建/编辑弹层、计划分组与详情操作。
+
+### 验证
+
+- 后端专项：`test_manual_todos.py`、`test_manual_todo_analysis.py`、`test_daily_plan.py`、`test_mobile_work_item_api.py`、`test_work_items.py` 共 48 项通过。
+- Web 全量：`110 files / 402 tests passed`；TypeScript 类型检查与 Vite 生产构建通过。
+- App 全量：`53 files / 173 tests passed`；TypeScript、ESLint 通过。
+- 覆盖时区转换、同键幂等、当天计划快照后新增、未来日期不提前出现、逾期结转、版本冲突、跨工作区隔离、模型非法输出回退、零积分扣费。
+
+### 当前边界
+
+- 本轮不包含重复日程、自然语言自动拆解多级任务、团队指派流转和外部日历同步。
+- Web 的 `npm run lint` 仍因项目未安装 ESLint 依赖而无法执行；以 TypeScript、402 项测试、生产构建和 bundle 门禁作为 Web 静态验证。
+
 ## v1.12.9 - 2026-12-29
 
 ### 交付主题

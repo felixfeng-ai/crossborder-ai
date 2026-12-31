@@ -1,10 +1,17 @@
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { X } from "lucide-react-native";
 import { Pressable, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { PREVIEW_MODE } from "@/api/client";
-import { useBootstrapQuery, useDailyPlanQuery, useTimelineQuery } from "@/api/queries";
+import {
+  useBootstrapQuery,
+  useCompleteManualTodoMutation,
+  useDailyPlanQuery,
+  useReopenManualTodoMutation,
+  useTimelineQuery,
+} from "@/api/queries";
+import type { ManualTodoSummary } from "@/api/types";
 import { ModalScreenHeader } from "@/components/ModalScreenHeader";
 import { PlanAgenda } from "@/components/PlanAgenda";
 import { colors } from "@/design/tokens";
@@ -32,6 +39,14 @@ export default function DailyPlanScreen() {
     workspaceId,
     activeChannel,
   );
+  const completeManualTodo = useCompleteManualTodoMutation(
+    effectiveToken,
+    workspaceId,
+  );
+  const reopenManualTodo = useReopenManualTodoMutation(
+    effectiveToken,
+    workspaceId,
+  );
 
   const openWorkItem = (workItemId: string) => {
     router.push({
@@ -40,6 +55,17 @@ export default function DailyPlanScreen() {
         workItemId,
         workspaceId: workspaceId ?? "",
       },
+    });
+  };
+
+  const toggleManualTodo = (todo: ManualTodoSummary) => {
+    const operation =
+      todo.status === "succeeded"
+        ? reopenManualTodo.mutateAsync
+        : completeManualTodo.mutateAsync;
+    void operation({
+      workItemId: todo.id,
+      expectedVersion: todo.version,
     });
   };
 
@@ -70,10 +96,30 @@ export default function DailyPlanScreen() {
         autoCount={plan.data?.auto_count ?? 0}
         monitorCount={plan.data?.monitor_count ?? 0}
         items={plan.data?.items ?? []}
+        manualTodos={plan.data?.manual_items ?? []}
         timeline={timeline.data?.items ?? []}
         isLoading={plan.isLoading && !plan.data}
         hasError={plan.isError}
         onOpenWorkItem={openWorkItem}
+        onAddManualTodo={() =>
+          router.push(
+            `/manual-todo?workspaceId=${encodeURIComponent(
+              workspaceId ?? "",
+            )}&timezone=${encodeURIComponent(
+              plan.data?.timezone ?? "Asia/Shanghai",
+            )}` as Href,
+          )
+        }
+        onCompleteManualTodo={toggleManualTodo}
+        onOpenManualTodo={(todo) =>
+          router.push({
+            pathname: "/task/[workItemId]",
+            params: {
+              workItemId: todo.id,
+              workspaceId: workspaceId ?? "",
+            },
+          })
+        }
       />
     </SafeAreaView>
   );

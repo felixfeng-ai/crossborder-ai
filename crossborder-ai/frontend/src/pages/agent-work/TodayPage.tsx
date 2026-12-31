@@ -10,20 +10,33 @@ import {
   Megaphone,
   PackagePlus,
   Image as ImageIcon,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react'
+import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { CrossSurfaceComposer } from '@/components/agent-work/CrossSurfaceComposer'
+import { ManualTodoDialog } from '@/components/agent-work/ManualTodoDialog'
+import { ManualTodoSection } from '@/components/agent-work/ManualTodoSection'
+import ConfirmDialog from '@/components/common/ConfirmDialog'
 import { AssistantMark } from '@/components/brand/AssistantMark'
 import { useWorkspaceContextStore } from '@/features/workspace-context/workspace-context-store'
 import {
+  createOperationIdempotencyKey,
+  useAnalyzeManualTodoMutation,
+  useCancelManualTodoMutation,
+  useCompleteManualTodoMutation,
+  useCreateManualTodoMutation,
   useDailyPlanQuery,
+  useManualTodosQuery,
+  useReopenManualTodoMutation,
   useTimelineQuery,
+  useUpdateManualTodoMutation,
 } from '@/features/agent-work/queries'
 import {
   workItemNeedsAttention,
@@ -32,8 +45,11 @@ import {
 import type {
   DailyPlanItem,
   JourneyNextAction,
+  ManualTodoCreateInput,
+  ManualTodoSummary,
   TimelineItem,
 } from '@/features/agent-work/types'
+import { toErrorMessage } from '@/utils/errorMessage'
 
 const PLAN_CATEGORY_LABELS: Record<string, string> = {
   decision: '待决定',
@@ -336,7 +352,24 @@ export default function TodayPage() {
   )
   const plan = useDailyPlanQuery(workspaceId)
   const timeline = useTimelineQuery(workspaceId)
+  const upcomingTodos = useManualTodosQuery(workspaceId, 'upcoming')
+  const createTodoMutation = useCreateManualTodoMutation(workspaceId)
+  const updateTodoMutation = useUpdateManualTodoMutation(workspaceId)
+  const completeTodoMutation = useCompleteManualTodoMutation(workspaceId)
+  const reopenTodoMutation = useReopenManualTodoMutation(workspaceId)
+  const cancelTodoMutation = useCancelManualTodoMutation(workspaceId)
+  const analyzeTodoMutation = useAnalyzeManualTodoMutation(workspaceId)
+  const [todoDialogOpen, setTodoDialogOpen] = useState(false)
+  const [editingTodo, setEditingTodo] = useState<ManualTodoSummary | null>(null)
+  const [todoError, setTodoError] = useState('')
+  const [manualActionError, setManualActionError] = useState('')
+  const [showUpcoming, setShowUpcoming] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<ManualTodoSummary | null>(null)
+  const createKey = useRef('')
   const planItems = plan.data?.items ?? []
+  const manualItems = plan.data?.manual_items ?? []
+  const upcomingItems = upcomingTodos.data?.items ?? []
+  const upcomingCount = upcomingTodos.data?.upcoming_count ?? 0
   const rawNextActions = plan.data?.next_actions ?? []
   // product.create_first 只是空工作区的起点提示，不能伪装成已有商品的经营动作。
   const nextActions = rawNextActions.filter(
@@ -377,6 +410,132 @@ export default function TodayPage() {
     void Promise.allSettled([plan.refetch(), timeline.refetch()])
   }
 
+  const openCreateTodo = () => {
+    setEditingTodo(null)
+    setTodoError('')
+    createKey.current = ''
+    setTodoDialogOpen(true)
+  }
+
+  const openEditTodo = (todo: ManualTodoSummary) => {
+    setEditingTodo(todo)
+    setTodoError('')
+    setTodoDialogOpen(true)
+  }
+
+  const submitTodo = async (input: ManualTodoCreateInput) => {
+    if (!workspaceId) return
+    setTodoError('')
+    try {
+      if (editingTodo) {
+        const updated = await updateTodoMutation.mutateAsync({
+          workItemId: editingTodo.id,
+          payload: {
+            ...input,
+            expected_version: editingTodo.version,
+          },
+        })
+        setEditingTodo(updated)
+        setTodoDialogOpen(false)
+      } else {
+        if (!createKey.current) {
+          createKey.current = createOperationIdempotencyKey()
+        }
+        const created = await createTodoMutation.mutateAsync({
+          payload: input,
+          idempotencyKey: createKey.current,
+        })
+        createKey.current = ''
+        setTodoDialogOpen(false)
+        // 待办先成功保存，再异步补充 AI 建议，模型失败不影响记录。
+        void analyzeTodoMutation.mutateAsync(created.id).catch(() => undefined)
+      }
+    } catch (reason) {
+      setTodoError(toErrorMessage(reason, '待办保存失败，请稍后重试'))
+    }
+  }
+
+  const applyTodoAnalysis = async () => {
+    if (!editingTodo || !editingTodo.analysis.suggested_priority) return
+    try {
+      const updated = await updateTodoMutation.mutateAsync({
+        workItemId: editingTodo.id,
+        payload: {
+          expected_version: editingTodo.version,
+          priority: editingTodo.analysis.suggested_priority,
+          ...(editingTodo.analysis.related_product_id
+            ? { product_id: editingTodo.analysis.related_product_id }
+            : {}),
+          ...(editingTodo.analysis.related_campaign_id
+            ? { campaign_id: editingTodo.analysis.related_campaign_id }
+            : {}),
+        },
+      })
+      setEditingTodo(updated)
+    } catch (reason) {
+      setTodoError(toErrorMessage(reason, '建议暂时无法采用'))
+    }
+  }
+
+  const analyzeEditingTodo = async () => {
+    if (!editingTodo) return
+    try {
+      const updated = await analyzeTodoMutation.mutateAsync(editingTodo.id)
+      setEditingTodo(updated)
+    } catch (reason) {
+      setTodoError(toErrorMessage(reason, '智能分析暂时不可用'))
+    }
+  }
+
+  const completeTodo = async (todo: ManualTodoSummary) => {
+    setManualActionError('')
+    try {
+      await completeTodoMutation.mutateAsync({
+        workItemId: todo.id,
+        expectedVersion: todo.version,
+      })
+    } catch (reason) {
+      setManualActionError(toErrorMessage(reason, '待办状态没有更新，请刷新后重试'))
+    }
+  }
+
+  const reopenTodo = async (todo: ManualTodoSummary) => {
+    setManualActionError('')
+    try {
+      await reopenTodoMutation.mutateAsync({
+        workItemId: todo.id,
+        expectedVersion: todo.version,
+      })
+    } catch (reason) {
+      setManualActionError(toErrorMessage(reason, '待办状态没有更新，请刷新后重试'))
+    }
+  }
+
+  const confirmDeleteTodo = async () => {
+    if (!deleteTarget) return
+    try {
+      await cancelTodoMutation.mutateAsync({
+        workItemId: deleteTarget.id,
+        expectedVersion: deleteTarget.version,
+      })
+      setDeleteTarget(null)
+    } catch (reason) {
+      setDeleteTarget(null)
+      setManualActionError(toErrorMessage(reason, '待办删除失败，请稍后重试'))
+    }
+  }
+
+  const pendingTodoIds = new Set<string>()
+  for (const mutation of [
+    completeTodoMutation,
+    reopenTodoMutation,
+    analyzeTodoMutation,
+  ]) {
+    const workItemId = (mutation.variables as { workItemId?: string } | undefined)
+      ?.workItemId
+    if (mutation.isPending && workItemId) pendingTodoIds.add(workItemId)
+  }
+
   return (
     <div className="mx-auto max-w-6xl space-y-6" data-agent-today="true">
       <header className="flex flex-col justify-between gap-4 border-b border-border pb-6 sm:flex-row sm:items-end">
@@ -399,6 +558,10 @@ export default function TodayPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={openCreateTodo}>
+            <Plus className="mr-2 h-4 w-4" />
+            添加待办
+          </Button>
           <Button
             size="icon"
             variant="ghost"
@@ -422,6 +585,14 @@ export default function TodayPage() {
 
       {hasSyncError && (
         <SyncNotice onRetry={refresh} retrying={retrying} />
+      )}
+      {manualActionError && (
+        <p
+          role="alert"
+          className="border border-destructive/30 bg-destructive/8 px-4 py-3 text-xs text-destructive"
+        >
+          {manualActionError}
+        </p>
       )}
 
       {metricTotal > 0 && (
@@ -565,6 +736,25 @@ export default function TodayPage() {
 
           {workspaceId && <CrossSurfaceComposer workspaceId={workspaceId} />}
 
+          {!loading &&
+            !planUnavailable &&
+            (manualItems.length > 0 || upcomingCount > 0 || showUpcoming) && (
+              <ManualTodoSection
+                items={manualItems}
+                upcomingItems={upcomingItems}
+                upcomingCount={upcomingCount}
+                showUpcoming={showUpcoming}
+                upcomingLoading={upcomingTodos.isLoading}
+                pendingIds={pendingTodoIds}
+                onCreate={openCreateTodo}
+                onToggleUpcoming={() => setShowUpcoming((value) => !value)}
+                onEdit={openEditTodo}
+                onComplete={(todo) => void completeTodo(todo)}
+                onReopen={(todo) => void reopenTodo(todo)}
+                onDelete={setDeleteTarget}
+              />
+            )}
+
           {loading ? (
             <section className="border-y border-border py-10 text-center">
               <Loader2 className="mx-auto h-5 w-5 animate-spin text-[var(--factory-accent)]" />
@@ -650,6 +840,37 @@ export default function TodayPage() {
               </section>
             </div>
           )}
+      <ManualTodoDialog
+        open={todoDialogOpen}
+        onOpenChange={(nextOpen) => {
+          setTodoDialogOpen(nextOpen)
+          if (!nextOpen) {
+            setEditingTodo(null)
+            setTodoError('')
+          }
+        }}
+        todo={editingTodo}
+        pending={createTodoMutation.isPending || updateTodoMutation.isPending}
+        analysisPending={analyzeTodoMutation.isPending}
+        error={todoError}
+        onSubmit={submitTodo}
+        onAnalyze={analyzeEditingTodo}
+        onApplyAnalysis={applyTodoAnalysis}
+        onOpenAgent={(prompt) => {
+          setTodoDialogOpen(false)
+          navigate(`/app/agent?prompt=${encodeURIComponent(prompt)}`)
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        title="删除这条待办？"
+        description="删除后不会再出现在今日工作，历史操作仍保留审计记录。"
+        confirmLabel="删除待办"
+        pending={cancelTodoMutation.isPending}
+        destructive
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDeleteTodo()}
+      />
     </div>
   )
 }

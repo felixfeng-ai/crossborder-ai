@@ -4,6 +4,10 @@ import type {
   CommandResponse,
   DailyPlanResponse,
   ImageAsset,
+  ManualTodoCreateInput,
+  ManualTodoListResponse,
+  ManualTodoSummary,
+  ManualTodoUpdateInput,
   TimelineResponse,
   AgentTurnDetail,
   AgentTurnResponse,
@@ -28,6 +32,119 @@ export async function getDailyPlan(
       baseURL: '',
       params: { timezone: currentTimeZone() },
     },
+  )
+  return response.data
+}
+
+export async function getManualTodos(
+  workspaceId: string,
+  scope: ManualTodoListResponse['scope'],
+): Promise<ManualTodoListResponse> {
+  const response = await apiClient.get<ManualTodoListResponse>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos`,
+    {
+      baseURL: '',
+      params: { scope },
+    },
+  )
+  return response.data
+}
+
+export async function createManualTodo(
+  workspaceId: string,
+  payload: ManualTodoCreateInput,
+  idempotencyKey: string,
+): Promise<ManualTodoSummary> {
+  const response = await apiClient.post<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos`,
+    payload,
+    {
+      baseURL: '',
+      headers: { 'Idempotency-Key': idempotencyKey },
+    },
+  )
+  return response.data
+}
+
+export async function updateManualTodo(
+  workspaceId: string,
+  workItemId: string,
+  payload: ManualTodoUpdateInput,
+): Promise<ManualTodoSummary> {
+  const response = await apiClient.patch<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}`,
+    payload,
+    { baseURL: '' },
+  )
+  return response.data
+}
+
+export async function completeManualTodo(
+  workspaceId: string,
+  workItemId: string,
+  expectedVersion: number,
+): Promise<ManualTodoSummary> {
+  const response = await apiClient.post<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}/complete`,
+    { expected_version: expectedVersion },
+    { baseURL: '' },
+  )
+  return response.data
+}
+
+export async function reopenManualTodo(
+  workspaceId: string,
+  workItemId: string,
+  expectedVersion: number,
+): Promise<ManualTodoSummary> {
+  const response = await apiClient.post<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}/reopen`,
+    { expected_version: expectedVersion },
+    { baseURL: '' },
+  )
+  return response.data
+}
+
+export async function rescheduleManualTodo(
+  workspaceId: string,
+  workItemId: string,
+  payload: {
+    due_date: string
+    due_time?: string | null
+    reason?: string | null
+    expected_version: number
+  },
+): Promise<ManualTodoSummary> {
+  const response = await apiClient.post<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}/reschedule`,
+    payload,
+    { baseURL: '' },
+  )
+  return response.data
+}
+
+export async function cancelManualTodo(
+  workspaceId: string,
+  workItemId: string,
+  expectedVersion: number,
+): Promise<void> {
+  await apiClient.delete(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}`,
+    {
+      baseURL: '',
+      params: { expected_version: expectedVersion },
+    },
+  )
+}
+
+export async function analyzeManualTodo(
+  workspaceId: string,
+  workItemId: string,
+): Promise<ManualTodoSummary> {
+  const response = await apiClient.post<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}/analyze`,
+    null,
+    { baseURL: '' },
   )
   return response.data
 }

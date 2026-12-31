@@ -35,4 +35,19 @@ describe('today agent resilience contract', () => {
     expect(page).toContain('完整对话')
     expect(page).toContain('<CrossSurfaceComposer')
   })
+
+  it('手动待办与 Agent 主决策分离并支持未来安排', () => {
+    const page = readSource('src/pages/agent-work/TodayPage.tsx')
+    const section = readSource(
+      'src/components/agent-work/ManualTodoSection.tsx',
+    )
+
+    expect(page).toContain('<ManualTodoSection')
+    expect(page).toContain('添加待办')
+    expect(page).toContain('useManualTodosQuery(workspaceId, \'upcoming\')')
+    expect(page).toContain('<ManualTodoDialog')
+    expect(section).toContain('今天要做')
+    expect(section).toContain('未来待办')
+    expect(section).toContain('已逾期')
+  })
 })

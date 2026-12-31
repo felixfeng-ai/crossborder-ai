@@ -1,10 +1,13 @@
 import {
   Box,
   CalendarDays,
+  Check,
   ChevronRight,
   CircleAlert,
   Clock3,
   MessageSquareText,
+  Plus,
+  Sparkles,
 } from "lucide-react-native";
 import {
   Pressable,
@@ -14,10 +17,19 @@ import {
   View,
 } from "react-native";
 
-import type { DailyPlanItem, TimelineItem } from "@/api/types";
+import type {
+  DailyPlanItem,
+  ManualTodoSummary,
+  TimelineItem,
+} from "@/api/types";
 import { TimeAxis } from "@/components/TimeAxis";
 import { colors, fonts, radii } from "@/design/tokens";
 import { commerceLabel } from "@/features/commerce/labels";
+import {
+  manualTodoCategoryLabel,
+  manualTodoDueLabel,
+  manualTodoPriorityLabel,
+} from "@/features/manual-todos/presentation";
 import { deadlineText, untilHour } from "@/features/time/relative";
 
 type Props = {
@@ -26,11 +38,15 @@ type Props = {
   autoCount: number;
   monitorCount: number;
   items: DailyPlanItem[];
+  manualTodos: ManualTodoSummary[];
   /** 用来补时间轴需要的 occurred_at / due_at：计划接口本身不带时间。 */
   timeline?: TimelineItem[];
   isLoading: boolean;
   hasError: boolean;
   onOpenWorkItem: (workItemId: string) => void;
+  onAddManualTodo: () => void;
+  onCompleteManualTodo: (todo: ManualTodoSummary) => void;
+  onOpenManualTodo: (todo: ManualTodoSummary) => void;
 };
 
 function formatBusinessDate(value?: string) {
@@ -109,15 +125,20 @@ export function PlanAgenda({
   autoCount,
   monitorCount,
   items,
+  manualTodos,
   timeline = [],
   isLoading,
   hasError,
   onOpenWorkItem,
+  onAddManualTodo,
+  onCompleteManualTodo,
+  onOpenManualTodo,
 }: Props) {
   const decisions = items.filter((item) => item.category === "decision");
   const processes = items.filter((item) => item.category !== "decision");
   const resolvedDecisionCount = Math.max(decisionCount, decisions.length);
-  const totalCount = resolvedDecisionCount + autoCount + monitorCount;
+  const totalCount =
+    resolvedDecisionCount + autoCount + monitorCount + manualTodos.length;
   const byWorkItem = new Map(
     timeline.map((item) => [item.id, item] as const),
   );
@@ -130,8 +151,22 @@ export function PlanAgenda({
       showsVerticalScrollIndicator={false}
     >
       <View style={styles.dateRow}>
-        <CalendarDays color={colors.muted} size={14} strokeWidth={1.8} />
-        <Text style={styles.date}>{formatBusinessDate(businessDate)}</Text>
+        <View style={styles.dateCopy}>
+          <CalendarDays color={colors.muted} size={14} strokeWidth={1.8} />
+          <Text style={styles.date}>{formatBusinessDate(businessDate)}</Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="添加手动待办"
+          onPress={onAddManualTodo}
+          style={({ pressed }) => [
+            styles.addTodoButton,
+            pressed && styles.rowPressed,
+          ]}
+        >
+          <Plus color={colors.ink} size={15} strokeWidth={2} />
+          <Text style={styles.addTodoText}>添加待办</Text>
+        </Pressable>
       </View>
       {isLoading ? (
         <View style={styles.skeleton}>
@@ -151,7 +186,7 @@ export function PlanAgenda({
             <View style={styles.summaryDot} />
             <Text style={styles.summaryText}>
               {resolvedDecisionCount} 项要你决定 · {autoCount} 项进行中 ·{" "}
-              {monitorCount} 项观察中
+              {monitorCount} 项观察中 · {manualTodos.length} 项手动待办
             </Text>
           </View>
 
@@ -229,6 +264,102 @@ export function PlanAgenda({
                 </Text>
               </View>
             </View>
+          )}
+
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>今天要做</Text>
+            <Text style={styles.sectionCount}>{manualTodos.length} 项</Text>
+          </View>
+          {manualTodos.length > 0 ? (
+            <View style={styles.manualCard}>
+              {manualTodos.map((todo, index) => {
+                const completed = todo.status === "succeeded";
+                const analysisReady = todo.analysis.status === "completed";
+                return (
+                  <View
+                    key={todo.id}
+                    style={[
+                      styles.manualRow,
+                      index === manualTodos.length - 1 && styles.processRowLast,
+                    ]}
+                  >
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        completed
+                          ? `重新打开${todo.title}`
+                          : `完成${todo.title}`
+                      }
+                      hitSlop={6}
+                      onPress={() => onCompleteManualTodo(todo)}
+                      style={({ pressed }) => [
+                        styles.manualCheck,
+                        completed && styles.manualCheckDone,
+                        pressed && styles.rowPressed,
+                      ]}
+                    >
+                      {completed ? (
+                        <Check color={colors.ink} size={16} strokeWidth={2.3} />
+                      ) : null}
+                    </Pressable>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`编辑${todo.title}`}
+                      onPress={() => onOpenManualTodo(todo)}
+                      style={({ pressed }) => [
+                        styles.manualCopy,
+                        pressed && styles.rowPressed,
+                      ]}
+                    >
+                      <View style={styles.manualTitleRow}>
+                        <Text
+                          style={[
+                            styles.manualTitle,
+                            completed && styles.manualTitleDone,
+                          ]}
+                          numberOfLines={2}
+                        >
+                          {todo.title}
+                        </Text>
+                        {todo.is_overdue && !completed ? (
+                          <Text style={styles.overdueText}>已逾期</Text>
+                        ) : null}
+                      </View>
+                      <Text style={styles.manualMeta} numberOfLines={1}>
+                        {manualTodoPriorityLabel(todo.priority)} ·{" "}
+                        {manualTodoDueLabel(todo)}
+                      </Text>
+                      {analysisReady ? (
+                        <View style={styles.manualAnalysis}>
+                          <Sparkles
+                            color={colors.amberDot}
+                            size={12}
+                            strokeWidth={1.8}
+                          />
+                          <Text style={styles.manualAnalysisText} numberOfLines={1}>
+                            {manualTodoCategoryLabel(todo.analysis.category)} ·{" "}
+                            {todo.analysis.summary}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="添加今天的手动待办"
+              onPress={onAddManualTodo}
+              style={({ pressed }) => [
+                styles.manualEmpty,
+                pressed && styles.rowPressed,
+              ]}
+            >
+              <Text style={styles.manualEmptyText}>今天没有手动待办</Text>
+              <Plus color={colors.muted} size={15} strokeWidth={1.8} />
+            </Pressable>
           )}
 
           <View style={styles.sectionHeader}>
@@ -320,6 +451,12 @@ const styles = StyleSheet.create({
   dateRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  dateCopy: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
   },
   date: {
@@ -327,6 +464,22 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 12,
     lineHeight: 18,
+  },
+  addTodoButton: {
+    minHeight: 44,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.cardBorder,
+    borderRadius: 22,
+    backgroundColor: colors.card,
+  },
+  addTodoText: {
+    color: colors.ink,
+    fontFamily: fonts.medium,
+    fontSize: 12,
   },
   titleRow: {
     marginTop: 4,
@@ -513,6 +666,101 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 12,
     lineHeight: 17,
+  },
+  manualCard: {
+    marginTop: 8,
+    overflow: "hidden",
+    borderRadius: radii.large,
+    backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.cardBorder,
+  },
+  manualRow: {
+    minHeight: 74,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
+  },
+  manualCheck: {
+    width: 28,
+    height: 28,
+    marginTop: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.cardBorder,
+    borderRadius: 14,
+    backgroundColor: colors.card,
+  },
+  manualCheckDone: {
+    backgroundColor: colors.amber,
+    borderColor: colors.amber,
+  },
+  manualCopy: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  manualTitleRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  manualTitle: {
+    flex: 1,
+    color: colors.ink,
+    fontFamily: fonts.medium,
+    fontSize: 15,
+    lineHeight: 21,
+  },
+  manualTitleDone: {
+    color: colors.faint,
+    textDecorationLine: "line-through",
+  },
+  overdueText: {
+    color: colors.danger,
+    fontFamily: fonts.medium,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  manualMeta: {
+    color: colors.muted,
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  manualAnalysis: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  manualAnalysisText: {
+    flex: 1,
+    color: colors.muted,
+    fontFamily: fonts.medium,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  manualEmpty: {
+    minHeight: 56,
+    marginTop: 8,
+    paddingHorizontal: 16,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: radii.large,
+    backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.cardBorder,
+  },
+  manualEmptyText: {
+    color: colors.muted,
+    fontFamily: fonts.medium,
+    fontSize: 13,
   },
   progressCard: {
     marginTop: 8,

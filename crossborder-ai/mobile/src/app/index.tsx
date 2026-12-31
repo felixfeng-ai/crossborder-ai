@@ -568,6 +568,9 @@ export default function HomeScreen() {
                 {dailyPlan.data.decision_count > 0
                   ? `${dailyPlan.data.decision_count} 件待你决定`
                   : dailyPlan.data.overview}
+                {dailyPlan.data.manual_count
+                  ? ` · ${dailyPlan.data.manual_count} 件手动待办`
+                  : ""}
               </Text>
               <ChevronRight color={colors.muted} size={18} strokeWidth={1.8} />
             </Pressable>

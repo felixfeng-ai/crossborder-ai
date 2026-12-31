@@ -12,6 +12,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom'
 
 import ConfirmDialog from '@/components/common/ConfirmDialog'
+import { ManualTodoWorkItemPage } from '@/components/agent-work/ManualTodoWorkItemPage'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useWorkspaceContextStore } from '@/features/workspace-context/workspace-context-store'
@@ -94,6 +95,15 @@ export default function WorkItemPage() {
           </Button>
         </div>
       </div>
+    )
+  }
+
+  if (item.kind === 'manual_todo') {
+    return (
+      <ManualTodoWorkItemPage
+        workspaceId={workspaceId}
+        workItemId={item.id}
+      />
     )
   }
 

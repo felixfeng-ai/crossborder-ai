@@ -19,6 +19,8 @@ import type {
   CommerceStore,
   ImageAsset,
   ImageCategory,
+  ManualTodoListResponse,
+  ManualTodoSummary,
   MarketingCampaign,
   NotificationItem,
   NotificationPreferences,
@@ -390,6 +392,129 @@ export async function getDailyPlan(
   return request<DailyPlanResponse>(
     `/api/mobile/v1/workspaces/${workspaceId}/daily-plan${suffix}`,
     {},
+    token,
+  );
+}
+
+export async function getManualTodos(
+  token: string,
+  workspaceId: string,
+  scope: ManualTodoListResponse["scope"],
+) {
+  return request<ManualTodoListResponse>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos?scope=${scope}`,
+    {},
+    token,
+  );
+}
+
+export async function createManualTodo(
+  token: string,
+  workspaceId: string,
+  payload: {
+    title: string;
+    notes?: string | null;
+    due_date?: string | null;
+    due_time?: string | null;
+    priority: ManualTodoSummary["priority"];
+  },
+  idempotencyKey: string,
+) {
+  return request<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos`,
+    {
+      method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify(payload),
+    },
+    token,
+  );
+}
+
+export async function updateManualTodo(
+  token: string,
+  workspaceId: string,
+  workItemId: string,
+  payload: Record<string, unknown>,
+) {
+  return request<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}`,
+    { method: "PATCH", body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export async function completeManualTodo(
+  token: string,
+  workspaceId: string,
+  workItemId: string,
+  expectedVersion: number,
+) {
+  return request<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}/complete`,
+    {
+      method: "POST",
+      body: JSON.stringify({ expected_version: expectedVersion }),
+    },
+    token,
+  );
+}
+
+export async function reopenManualTodo(
+  token: string,
+  workspaceId: string,
+  workItemId: string,
+  expectedVersion: number,
+) {
+  return request<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}/reopen`,
+    {
+      method: "POST",
+      body: JSON.stringify({ expected_version: expectedVersion }),
+    },
+    token,
+  );
+}
+
+export async function rescheduleManualTodo(
+  token: string,
+  workspaceId: string,
+  workItemId: string,
+  payload: {
+    due_date: string;
+    due_time?: string | null;
+    reason?: string | null;
+    expected_version: number;
+  },
+) {
+  return request<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}/reschedule`,
+    { method: "POST", body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export async function cancelManualTodo(
+  token: string,
+  workspaceId: string,
+  workItemId: string,
+  expectedVersion: number,
+) {
+  return request<void>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}?expected_version=${expectedVersion}`,
+    { method: "DELETE" },
+    token,
+  );
+}
+
+export async function analyzeManualTodo(
+  token: string,
+  workspaceId: string,
+  workItemId: string,
+) {
+  return request<ManualTodoSummary>(
+    `/api/mobile/v1/workspaces/${workspaceId}/manual-todos/${workItemId}/analyze`,
+    { method: "POST" },
     token,
   );
 }
